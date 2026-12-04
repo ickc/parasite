@@ -54,4 +54,41 @@ def test_tables_quotes_code_title():
 
 
 def test_postprocess():
-    assert postprocess('<table class="t" style="width:100%;">') == '<table class="t">'
+    assert postprocess('<table class="t table" style="width:100%;">') == '<table class="t table">'
+    # a table without rows in its body keeps its width, as in Quarto
+    assert postprocess('<table class="caption-top" style="width:100%;">') == '<table class="caption-top" style="width:100%;">'
+
+
+def test_callouts():
+    _, html = render('::: {.callout-note appearance="minimal"}\nA.\n:::\n\n::: {.callout-tip collapse="true" title="T"}\nB.\n:::\n\n::: callout-warning\n## H\n\nC.\n:::\n')
+    assert '<div class="callout callout-style-simple callout-note no-icon">' in html
+    assert '<div class="callout-body d-flex">' in html
+    # only a callout with a header is counted
+    assert 'data-bs-target=".callout-1-contents"' in html and 'aria-expanded="false"' in html
+    assert '<span class="screen-reader-only">Tip</span>T' in html
+    assert '<div id="callout-1" class="callout-1-contents callout-collapse collapse">' in html
+    # a heading first in a callout is its title, not a heading of the page
+    assert '<span class="screen-reader-only">Warning</span>H' in html and "<h2" not in html
+
+
+def test_figures_and_tables():
+    _, html = render('![Cap](a.png){fig-align="left"}\n\nInline ![x](b.png).\n\n| a |\n|---|\n\n| a |\n|---|\n| 1 |\n')
+    assert '<div class="quarto-figure quarto-figure-left">' in html
+    assert '<img src="a.png" class="img-fluid figure-img" />' in html and "<figcaption>Cap</figcaption>" in html
+    assert '<img src="b.png" class="img-fluid" alt="x" />' in html
+    # Bootstrap's table class only on a table with rows in its body
+    tables = [line for line in html.splitlines() if line.startswith("<table")]
+    assert tables == ['<table class="caption-top">', '<table class="caption-top table">']
+
+
+def test_dates_and_title_block():
+    from para.themes.quarto import format_date
+
+    assert format_date("2026-10-26", "long") == "October 26, 2026"
+    assert format_date("2026-10-06", "YYYY-MM-DD [at] ddd") == "2026-10-06 at Tue"
+    assert format_date("not a date", "long") is None
+    doc, _ = render("x", date=pf.MetaString("2026-10-26"))
+    assert pf.stringify(doc.metadata["date"]) == "October 26, 2026"
+    assert doc.get_metadata("quarto-title-block") is True
+    doc, _ = render("x")
+    assert doc.get_metadata("quarto-title-block") is False

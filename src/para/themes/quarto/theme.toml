@@ -60,6 +60,9 @@ search-options = """{
   }
 }"""
 
+[navigation]
+titles = "markdown"
+
 [filters.quarto-html]
 python = "para.themes.quarto:html_filter"
 at = "render"

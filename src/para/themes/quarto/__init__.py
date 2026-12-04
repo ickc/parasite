@@ -8,6 +8,13 @@ writer does not write.
 - tables get Bootstrap's ``table`` class and ``caption-top``, rows ``header``, ``odd``
   and ``even``, and no column widths if they hold a link (``tbl-colwidths: auto``);
 - block quotes get Bootstrap's ``blockquote`` class; code blocks Quarto's copy button;
+- callouts (a div ``.callout-note``, ``-tip``, ``-warning``, ``-caution`` or
+  ``-important``; ``appearance`` default, simple or minimal; ``title``, else a heading
+  first in it; ``collapse``; ``icon=false``) in Quarto's markup;
+- images are Bootstrap's ``img-fluid``; a figure (an image with a caption, alone in its
+  paragraph) is in Quarto's markup (``fig-align``, ``fig-alt``);
+- ``date`` as ``date-format`` has it (Quarto's: long, the default, full, medium, short,
+  iso, or dayjs's tokens: ``YYYY-MM-DD``); ``categories`` in the title block;
 - ``quarto-pagetitle``: a page without a title is called by its file name, lower case
   and without a number or date in front (``01-intro`` and ``2026-07-23-intro`` are
   ``intro``); a page's ``language: title-block-published`` is ``published-label``; ``author-heading``,
@@ -150,7 +157,10 @@ def sections(blocks: list[pf.Block]) -> list[pf.Block]:
 
 
 def table(elem: pf.Table) -> None:
-    for cls in ("caption-top", "table"):
+    # Bootstrap's class (and no width, in postprocess) only on a table with rows in its
+    # body: Quarto finds its tables by a body's first row (tbody > tr:first-child.odd)
+    rows = any(body.content for body in elem.content)
+    for cls in ("caption-top", "table") if rows else ("caption-top",):
         if cls not in elem.classes:
             elem.classes.append(cls)
     links = []
@@ -174,12 +184,25 @@ def _highlights(lang: str) -> bool:
     return "sourceCode" in out
 
 
-TABLE_WIDTH = re.compile(r'(<table\b[^>]*?) style="width:100%;"')
+# what may be Markdown in a page's name (else it is the text as it is)
+_MARKDOWN = re.compile(r"[`*_\\[\]<&$~^@]")
+
+
+@functools.lru_cache(maxsize=None)
+def _inline_markdown(text: str) -> str:
+    """``text``, Markdown, as inline HTML (as Quarto writes a breadcrumb's)."""
+    out = subprocess.run(  # nosec
+        ["pandoc", "--from=markdown", "--to=html", "--wrap=none"], input=text, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    return out[3:-4] if out.startswith("<p>") and out.endswith("</p>") else html.escape(text, quote=False)
+
+
+TABLE_WIDTH = re.compile(r'(<table\b[^>]*? class="(?:[^"]* )?table(?: [^"]*)?") style="width:100%;"')
 
 
 def postprocess(html: str) -> str:
     """What Quarto does to pandoc's HTML that a filter cannot: no ``width:100%`` on a
-    table whose columns' widths do not add up."""
+    table (one of Bootstrap's ``table``) whose columns' widths do not add up."""
     return TABLE_WIDTH.sub(r"\1", html)
 
 
@@ -197,15 +220,142 @@ def _date_ok(value) -> bool:
     return True
 
 
+CALLOUT_TYPES = {"note": "Note", "tip": "Tip", "warning": "Warning", "caution": "Caution", "important": "Important"}
+
+
+def callout(elem: pf.Div, number: list[int], headers: list[pf.Header]) -> list[pf.Block] | None:
+    """A callout div in Quarto's markup; ``number`` counts the callouts with a header
+    (their collapse's identifiers); a heading that is the title is not in ``headers``."""
+    kind = next((c[len("callout-") :] for c in elem.classes if c.startswith("callout-") and c[len("callout-") :] in CALLOUT_TYPES), None)
+    if kind is None:
+        return None
+    attrs = dict(elem.attributes)
+    appearance = attrs.get("appearance", "default")
+    collapse = attrs.get("collapse")
+    icon = attrs.get("icon", "true") != "false" and appearance != "minimal"
+    body = list(elem.content)
+    title: list[pf.Inline] | None = None
+    if "title" in attrs:
+        title = [pf.RawInline(_inline_markdown(attrs["title"]) if _MARKDOWN.search(attrs["title"]) else html.escape(attrs["title"], quote=False), format="html")]
+    elif body and isinstance(body[0], pf.Header):
+        heading = body.pop(0)
+        headers[:] = [h for h in headers if h is not heading]
+        title = list(heading.content)
+    titled = title is not None or appearance == "default" or collapse is not None
+    style = "simple" if appearance in ("simple", "minimal") else "default"
+    extra = [c for c in elem.classes if c != f"callout-{kind}"]
+    classes = ["callout", f"callout-style-{style}", f"callout-{kind}", *extra]
+    if not icon:
+        classes.append("no-icon")
+    if titled:
+        classes.append("callout-titled")
+    ident = f' id="{html.escape(elem.identifier)}"' if elem.identifier else ""
+    open_div = f'<div{ident} class="{" ".join(classes)}">'
+    icon_html = f'<div class="callout-icon-container">\n<i class="callout-icon{"" if icon else " no-icon"}"></i>\n</div>'
+    raw = functools.partial(pf.RawBlock, format="html")
+    if not titled:
+        return [
+            raw(f'{open_div}\n<div class="callout-body d-flex">\n{icon_html}\n<div class="callout-body-container">'),
+            *body,
+            raw("</div>\n</div>\n</div>"),
+        ]
+    number[0] += 1
+    n = number[0]
+    toggle = ""
+    if collapse is not None:
+        closed = collapse == "true"
+        toggle = (
+            f'{" collapsed" if closed else ""}" data-bs-toggle="collapse" data-bs-target=".callout-{n}-contents" '
+            f'aria-controls="callout-{n}" aria-expanded="{"false" if closed else "true"}" aria-label="Toggle callout'
+        )
+    header = f'{open_div}\n<div class="callout-header d-flex align-content-center{toggle}">\n{icon_html}\n<div class="callout-title-container flex-fill">'
+    name = CALLOUT_TYPES[kind]
+    title_inlines = [pf.RawInline(f'<span class="screen-reader-only">{name}</span>', format="html"), *title] if title else [pf.Str(name)]
+    after = "</div>"
+    if collapse is not None:
+        after += '\n<div class="callout-btn-toggle d-inline-block border-0 py-1 ps-1 pe-0 float-end"><i class="callout-toggle"></i></div>'
+    after += "\n</div>"
+    if collapse is not None:
+        after += f'\n<div id="callout-{n}" class="callout-{n}-contents callout-collapse collapse{"" if collapse == "true" else " show"}">'
+    after += '\n<div class="callout-body-container callout-body">'
+    end = "</div>\n</div>" + ("\n</div>" if collapse is not None else "")
+    return [raw(header), pf.Plain(*title_inlines), raw(after), *body, raw(end)]
+
+
+def figure(elem: pf.Figure) -> list[pf.Block] | None:
+    """A figure of one image (or a linked image) in Quarto's markup."""
+    if len(elem.content) != 1 or not isinstance(elem.content[0], pf.Plain) or len(elem.content[0].content) != 1:
+        return None
+    inner = elem.content[0].content[0]
+    image = inner.content[0] if isinstance(inner, pf.Link) and len(inner.content) == 1 else inner
+    if not isinstance(image, pf.Image) or elem.identifier.startswith("fig-"):
+        return None
+    align = image.attributes.pop("fig-align", "center")
+    alt = image.attributes.pop("fig-alt", None)
+    image.content = [pf.Str(alt)] if alt else []
+    image.classes.append("figure-img")
+    caption = [i for b in elem.caption.content for i in (b.content if isinstance(b, (pf.Plain, pf.Para)) else [])]
+    raw = functools.partial(pf.RawBlock, format="html")
+    return [
+        raw(f'<div class="quarto-figure quarto-figure-{html.escape(align)}">\n<figure class="figure">'),
+        pf.Para(inner),
+        pf.Plain(pf.RawInline("<figcaption>", format="html"), *caption, pf.RawInline("</figcaption>", format="html")),
+        raw("</figure>\n</div>"),
+    ]
+
+
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+DATE_FORMATS = {"full": "dddd, MMMM D, YYYY", "long": "MMMM D, YYYY", "medium": "MMM D, YYYY", "short": "M/D/YY", "iso": "YYYY-MM-DD"}
+DATE_TOKENS = re.compile(r"\[([^\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|dd|d|HH|H|hh|h|mm|m|ss|s|A|a")
+
+
+def format_date(value: str, fmt: str) -> str | None:
+    """``value``, a date Quarto reads, as ``fmt`` (Quarto's names, or dayjs's tokens),
+    in English; None if it is not a date."""
+    from datetime import datetime
+
+    try:
+        when = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    fmt = DATE_FORMATS.get(fmt, fmt)
+    hour12 = when.hour % 12 or 12
+
+    def token(match: re.Match[str]) -> str:
+        t = match.group(0)
+        if match.group(1) is not None:
+            return match.group(1)
+        return {
+            "YYYY": f"{when.year:04d}", "YY": f"{when.year % 100:02d}",
+            "MMMM": MONTHS[when.month - 1], "MMM": MONTHS[when.month - 1][:3], "MM": f"{when.month:02d}", "M": str(when.month),
+            "DD": f"{when.day:02d}", "D": str(when.day),
+            "dddd": DAYS[when.weekday()], "ddd": DAYS[when.weekday()][:3], "dd": DAYS[when.weekday()][:2], "d": str((when.weekday() + 1) % 7),
+            "HH": f"{when.hour:02d}", "H": str(when.hour), "hh": f"{hour12:02d}", "h": str(hour12),
+            "mm": f"{when.minute:02d}", "m": str(when.minute), "ss": f"{when.second:02d}", "s": str(when.second),
+            "A": "AM" if when.hour < 12 else "PM", "a": "am" if when.hour < 12 else "pm",
+        }[t]
+
+    return DATE_TOKENS.sub(token, fmt)
+
+
 COPY_BUTTON = '<button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>'
 
 
 def html_filter(doc: pf.Doc) -> pf.Doc:
     headers: list[pf.Header] = []
+    callouts = [0]
 
     def action(elem: pf.Element, doc: pf.Doc):
         if isinstance(elem, pf.Header):
             headers.append(elem)
+        elif isinstance(elem, pf.Div):
+            return callout(elem, callouts, headers)
+        elif isinstance(elem, pf.Image):
+            if "img-fluid" not in elem.classes:
+                elem.classes.insert(0, "img-fluid")
+        elif isinstance(elem, pf.Figure):
+            return figure(elem)
         elif isinstance(elem, pf.Table):
             table(elem)
         elif isinstance(elem, pf.BlockQuote):
@@ -235,12 +385,34 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
         doc.metadata["quarto-column"] = pf.MetaString(column)
     # a page called as the site is not "Title – Title"
     title, site = doc.get_metadata("title"), doc.get_metadata("title-prefix")
-    doc.metadata["quarto-title-suffix"] = pf.MetaBool(bool(site) and pf.stringify(doc.metadata["title"]) != str(site) if title else bool(site))
-    if "date" in doc.metadata.content and not _date_ok(doc.get_metadata("date")):
-        # what Quarto shows for a date it cannot read
-        doc.metadata["date"] = pf.MetaString("Invalid Date")
+    # nor is the home page without a title of its own (Quarto calls it as the site)
+    home = stem == "index" and str(doc.get_metadata("root-prefix", "")) == ""
+    if home and title and not doc.get_metadata("source-title", False):
+        doc.metadata["quarto-title-suffix"] = pf.MetaBool(False)
+    else:
+        doc.metadata["quarto-title-suffix"] = pf.MetaBool(bool(site) and pf.stringify(doc.metadata["title"]) != str(site) if title else bool(site))
+    if "date" in doc.metadata.content:
+        date = str(doc.get_metadata("date"))
+        if not _date_ok(date):
+            # what Quarto shows for a date it cannot read
+            doc.metadata["date"] = pf.MetaString("Invalid Date")
+        elif (shown := format_date(date, str(doc.get_metadata("date-format", "long")))) is not None:
+            doc.metadata["date"] = pf.MetaString(shown)
+    # the title block, for any of what it shows
+    doc.metadata["quarto-title-block"] = pf.MetaBool(any(k in doc.metadata.content for k in ("title", "subtitle", "author", "date", "categories")))
     crumbs = doc.metadata.content.get("breadcrumbs")
+    sidebar = doc.metadata.content.get("sidebar")
+    if isinstance(sidebar, pf.MetaList) and sidebar.content and not (isinstance(crumbs, pf.MetaList) and crumbs.content) and title:
+        # a page the sidebar does not list is its own breadcrumb
+        crumbs = pf.MetaList(pf.MetaMap(text=doc.metadata["title"], href=pf.MetaString("")))
+        doc.metadata["breadcrumbs"] = crumbs
     doc.metadata["title-breadcrumbs"] = pf.MetaBool(isinstance(crumbs, pf.MetaList) and len(crumbs.content) > 1)
+    if isinstance(crumbs, pf.MetaList):
+        # a page's name in the breadcrumbs is Markdown (the sidebar shows it as it is)
+        for crumb in crumbs.content:
+            text = crumb.content.get("text") if isinstance(crumb, pf.MetaMap) else None
+            if isinstance(text, pf.MetaString) and _MARKDOWN.search(text.text):
+                crumb.content["text"] = pf.MetaInlines(pf.RawInline(_inline_markdown(text.text), format="html"))
     toc = doc.get_metadata("toc", True)
     if toc and toc not in ("false", "no"):
         depth = int(doc.get_metadata("toc-depth", 3))

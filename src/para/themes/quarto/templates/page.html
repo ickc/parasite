@@ -53,12 +53,16 @@ $endif$
 <link href="${root-prefix}${bootstrap-dark-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark" />
 <link href="${root-prefix}${bootstrap-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light" />
 <script id="quarto-search-options" type="application/json">$search-options$</script>
-$if(math)$
-$math$
-$endif$
 $for(header-includes)$
 $header-includes$
 $endfor$
+$if(math)$
+$if(mathjax)$
+<script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+$endif$
+$math$
+<script type="text/javascript">${ typeset-math.js() }</script>
+$endif$
 $for(css)$
 <link rel="stylesheet" href="$css$" />
 $endfor$
@@ -161,6 +165,7 @@ $if(quarto-margin-empty)$
 $endif$
 <!-- main -->
 <main class="content$if(quarto-column)$ $quarto-column$$endif$" id="quarto-document-content" tabindex="-1">
+$if(quarto-title-block)$
 <header id="title-block-header" class="quarto-title-block default">
 $if(title-breadcrumbs)$
 <nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb">$for(breadcrumbs)$<li class="breadcrumb-item">$if(breadcrumbs.href)$<a href="$breadcrumbs.href$">$breadcrumbs.text$</a>$else$$breadcrumbs.text$$endif$</li>$endfor$</ol></nav>
@@ -171,6 +176,13 @@ $if(title)$
 $endif$
 $if(subtitle)$
 <p class="subtitle lead">$subtitle$</p>
+$endif$
+$if(categories)$
+<div class="quarto-categories">
+$for(categories)$
+<div class="quarto-category">$categories$</div>
+$endfor$
+</div>
 $endif$
 </div>
 $if(description)$
@@ -201,6 +213,12 @@ $if(date)$
 $endif$
 </div>
 </header>
+$elseif(title-breadcrumbs)$
+<!-- no title: the header Quarto adds for the breadcrumbs -->
+<header id="title-block-header" class="quarto-title-block">
+<nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb">$for(breadcrumbs)$<li class="breadcrumb-item">$if(breadcrumbs.href)$<a href="$breadcrumbs.href$">$breadcrumbs.text$</a>$else$$breadcrumbs.text$$endif$</li>$endfor$</ol></nav>
+</header>
+$endif$
 $body$
 </main> <!-- /main -->
 $for(include-after)$
