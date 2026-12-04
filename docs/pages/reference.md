@@ -107,8 +107,10 @@ globs = []
 # Quarto's website.sidebar.contents; links to a source are written to its output.
 # `page-navigation`: links to the previous and next page of the sidebar.
 # `collapse-level`: the sections shown open, by depth (and the one holding the page)
+# A page whose front matter says `sidebar: false` has none (Quarto's).
 [navigation]
-# the pages' links: a list of items, or "auto" (every page, as a tree of its folders)
+# the pages' links: a list of items, or "auto" (every page, as a tree of its folders),
+# or a YAML file of them (a site's generated sidebar: website: sidebar: contents)
 sidebar = []
 # named sidebars, Quarto's: [[navigation.sidebars]] with id, title, contents (as
 # `sidebar`'s) and collapse-level; a page has the one that lists it, and a navbar item
@@ -125,6 +127,9 @@ collapse-level = 2
 # the navbar: links and { text, menu = [ … ] }, at its left and right (Quarto's
 # website.navbar)
 navbar = { left = [], right = [] }
+# icons beside the sidebar's title (Quarto's sidebar tools): { href, icon, aria-label,
+# text } as the sidebar's links
+tools = []
 # a site without an index page: index.html redirects to the sidebar's first page
 index-redirect = false
 
@@ -190,7 +195,8 @@ citeproc = ""
 # The filters a site may use, in the order they run (a site's [filters] table sets the
 # order: its filters first, in its order, then the defaults it does not mention). `python` is an importable
 # "module:function" taking and returning a panflute Doc; `at` is "read" (after reading,
-# for every output) or "render" (named by a profile, for its output only); `inputs`
+# for every output), "render" (named by a profile, for its output only) or "pre-render"
+# (the same, before the other render filters, seeing the output's FORMAT); `inputs`
 # limits a read filter to some input formats; `default` runs it on every document.
 [filters.lightgallery-from-dir]
 python = "para.panflute_filters:lightgallery_from_dir_filter"

@@ -12,7 +12,8 @@
   (`[theme] vars`).
 - **The quarto theme:** the look of a Quarto website (Quarto 1.11.9's), for sites moving
   from Quarto; its pages have the same document as Quarto's: its navigation, title
-  block (dates as `date-format`, categories), callouts, figures, tables, footnotes,
+  block (dates as `date-format`, categories, keywords), Open Graph and Twitter cards,
+  callouts, figures, tables, footnotes,
   mermaid cells, column layouts, numbered code lines, layout panels, equation
   cross-references, references in the appendix, notebooks, the 404 page, reveal.js
   decks (a `revealjs` profile), a page's Other Formats, raw HTML tables,
@@ -66,6 +67,8 @@
   `sidebar = "auto"`) is a tree of the folders' sections, ordered and named as Quarto's;
   `[navigation] titles = "markdown"` names its pages as Quarto does. A link to a file of
   the site's that is not a page (a PDF) is written from the page's root.
+  `[navigation] tools` are icons beside the sidebar's title (Quarto's sidebar tools); a
+  page whose front matter says `sidebar: false` has no sidebar.
 - **A source's own reader:** front matter `from: markdown+hard_line_breaks` reads the
   source with that pandoc format and extensions (Quarto's `from`).
 - **Search under a path:** results linked to the site's path twice when the site was not

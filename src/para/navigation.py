@@ -112,11 +112,13 @@ class Item:
     label: str = ""
     # a file of the site's that is not a page (a PDF): external, its URL from the root
     local: bool = False
+    # an icon's tooltip: the text it was given, else its page's title (Quarto's tools)
+    title: str = ""
 
     def to_json(self) -> Any:
         return [
             self.text, self.url, self.external, self.section, self.id,
-            [c.to_json() for c in self.children], self.header, self.divider, self.icon, self.label, self.local,
+            [c.to_json() for c in self.children], self.header, self.divider, self.icon, self.label, self.local, self.title,
         ]
 
 
@@ -422,8 +424,9 @@ def resolve(spec: Any, records: Mapping[str, Record], titles: Mapping[str, str] 
                 item = link(value["href"], str(value.get("text", "")), as_given)
                 if "icon" in value:
                     item.icon = str(value["icon"])
-                    # an icon alone has no text
+                    # an icon alone has no text; its tooltip is its page's title
                     item.text = as_given(str(value.get("text", "")))
+                    item.title = item.text or ("" if item.external else link(value["href"]).text)
                 item.label = str(value.get("aria-label", ""))
                 res.append(item)
             elif str(value.get("text", "")).strip() == "---":
@@ -482,8 +485,10 @@ def page_metadata(
     root: str,
     collapse_level: int = 2,
     navbar: Optional[Mapping[str, Sequence[Item]]] = None,
+    tools: Sequence[Item] = (),
 ) -> dict[str, Any]:
-    """A page's navigation, as data for its template (see the module's docstring)."""
+    """A page's navigation, as data for its template (see the module's docstring);
+    ``tools``, the icons beside the sidebar's title (Quarto's sidebar tools)."""
 
     def target(item: Item) -> str:
         return item.url if (item.external and not item.local) or not item.url else href(root, item.url)
@@ -510,6 +515,7 @@ def page_metadata(
             "external": item.external,
             "icon": item.icon,
             "label": item.label,
+            "title": item.title,
             # a section with a link of its own, and one with nothing in it
             "linked": item.section and bool(item.url),
             "empty": item.section and not item.children,
@@ -534,6 +540,8 @@ def page_metadata(
 
     walk(items, 1, [])
     res: dict[str, Any] = {"sidebar": entries}
+    if tools:
+        res["sidebar-tools"] = [entry(item, 1, "link") for item in tools]
     if navbar:
         in_sidebar = set(_urls(items))
         leads = next((u for side in ("left", "right") for u in _urls(navbar.get(side, [])) if u in in_sidebar), None)

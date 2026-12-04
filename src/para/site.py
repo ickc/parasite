@@ -567,6 +567,7 @@ class Config(LiveConfig):
             return out
 
         navbar = {side: navbar_side(nav["navbar"].get(side, [])) for side in ("left", "right")}
+        tools = navigation.resolve(nav.get("tools", []), by_source, titles, markdown_text)
         navbar = navbar if any(navbar.values()) else {}
         sidebar_urls = {name: set(navigation.page_urls(items)) for name, (items, _, _) in sidebars.items()}
 
@@ -581,6 +582,7 @@ class Config(LiveConfig):
                 [i.to_json() for i in sidebar],
                 {k: [i.to_json() for i in v[0]] for k, v in sidebars.items()},
                 {k: [i.to_json() for i in v] for k, v in navbar.items()},
+                [i.to_json() for i in tools],
                 nav["page-navigation"],
                 nav["collapse-level"],
             ]
@@ -606,8 +608,13 @@ class Config(LiveConfig):
             if not sidebar and not sidebars and not navbar:
                 return
             items, collapse_level = page_sidebar(url)
-            meta = navigation.page_metadata(items, url, root, collapse_level, navbar)
-            if nav["page-navigation"]:
+            # a page without the sidebar (its front matter's sidebar: false, Quarto's)
+            if ast.get_metadata("sidebar", None) is False:
+                items = []
+            meta = navigation.page_metadata(items, url, root, collapse_level, navbar, tools if items else ())
+            # the navigation's text is Markdown (a theme's breadcrumbs too)
+            meta["navigation-markdown"] = markdown_text
+            if nav["page-navigation"] and items:
                 meta["page-navigation"] = True
             else:
                 meta.pop("prev", None)

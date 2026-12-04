@@ -89,6 +89,7 @@ $endif$
 <a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
 <script id="quarto-html-before-body" type="application/javascript">${ before-body.js() }</script>
 <div id="quarto-search-results"></div>
+$if(quarto-header)$
 <header id="quarto-header" class="headroom fixed-top">
 $if(quarto-announcement-above)$
 $quarto-announcement-above$
@@ -146,6 +147,7 @@ $if(quarto-announcement-below)$
 $quarto-announcement-below$
 $endif$
 </header>
+$endif$
 <!-- content -->
 <div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-$quarto-layout$$if(navbar)$ page-navbar$endif$">
 $if(sidebar)$
@@ -156,7 +158,10 @@ $else$
   <div class="pt-lg-2 mt-2 text-left sidebar-header">
     <div class="sidebar-title mb-0 py-0">
       <a href="${root-slash}">$title-prefix$</a>
-      <div class="sidebar-tools-main">
+      <div class="sidebar-tools-main$if(sidebar-tools-wide)$ tools-wide$endif$">
+$for(sidebar-tools)$
+        <a href="$it.href$" title="$it.title$" class="quarto-navigation-tool px-1" aria-label="$if(it.label)$$it.label$$else$$it.title$$endif$"><i class="bi bi-$it.icon$"></i></a>
+$endfor$
         <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
       </div>
     </div>
@@ -252,6 +257,14 @@ $if(date-modified)$
   </div>
 $endif$
 </div>
+$if(keywords)$
+<div>
+  <div class="keywords">
+    <div class="block-title">$keywords-label$</div>
+    <p>$for(keywords)$$it$$sep$, $endfor$</p>
+  </div>
+</div>
+$endif$
 </header>
 $else$
 <!-- no title: the header Quarto adds anyway, with the breadcrumbs -->

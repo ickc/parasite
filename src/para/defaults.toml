@@ -97,6 +97,7 @@ globs = []
 # Quarto's website.sidebar.contents; links to a source are written to its output.
 # `page-navigation`: links to the previous and next page of the sidebar.
 # `collapse-level`: the sections shown open, by depth (and the one holding the page)
+# A page whose front matter says `sidebar: false` has none (Quarto's).
 [navigation]
 # the pages' links: a list of items, or "auto" (every page, as a tree of its folders),
 # or a YAML file of them (a site's generated sidebar: website: sidebar: contents)
@@ -116,6 +117,9 @@ collapse-level = 2
 # the navbar: links and { text, menu = [ … ] }, at its left and right (Quarto's
 # website.navbar)
 navbar = { left = [], right = [] }
+# icons beside the sidebar's title (Quarto's sidebar tools): { href, icon, aria-label,
+# text } as the sidebar's links
+tools = []
 # a site without an index page: index.html redirects to the sidebar's first page
 index-redirect = false
 

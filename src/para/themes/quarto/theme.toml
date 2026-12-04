@@ -47,6 +47,8 @@ document-css = false
 published-label = "Published"
 # and of the date modified (title-block-modified)
 modified-label = "Modified"
+# and of the page's keywords (title-block's keywords)
+keywords-label = "Keywords"
 # the page footer, raw HTML: page-footer true, and its left, center and right (each
 # a non-breaking space if empty)
 page-footer = false
@@ -70,6 +72,8 @@ announcement-dismissable = true
 # Quarto's open-graph: each page's og: meta tags (its title, description, image),
 # from the site's description (Markdown) when the page has none
 open-graph = false
+# Quarto's twitter-card: each page's twitter: meta tags (as its open-graph ones)
+twitter-card = false
 site-description = ""
 # where the search box is: the sidebar's (Quarto's sidebar search) and the navbar's
 search-sidebar = true

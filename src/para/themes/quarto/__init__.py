@@ -108,7 +108,8 @@ def _alternate_formats(doc: pf.Doc) -> str:
 
 def _toc(headers: list[pf.Header], depth: int, title: str, expand: object = None, after: str = "") -> str:
     """Quarto's table of contents: the sections as pandoc nests them (a heading holds the
-    deeper ones after it), down to level ``depth``, but those ``.unlisted``. A list
+    deeper ones after it), down to level ``depth``, but those ``.unlisted`` (whose own
+    sections take its place: a page's heading that is its title). A list
     nested ``depth - 1`` deep or more is collapsed (Quarto selects them as ``ul ul …``);
     ``expand`` is Quarto's ``toc-expand``."""
     tree: list[tuple[pf.Header, list]] = []
@@ -124,7 +125,10 @@ def _toc(headers: list[pf.Header], depth: int, title: str, expand: object = None
     def items(nodes: list, level: int = 1) -> list[str]:
         out = []
         for h, children in nodes:
-            if h.level > depth or "unlisted" in h.classes:
+            if h.level > depth:
+                continue
+            if "unlisted" in h.classes:
+                out += items(children, level)
                 continue
             if not h.identifier:
                 # a heading without an identifier: its text, no link (pandoc's)
@@ -263,9 +267,26 @@ def _first_paragraph(doc: pf.Doc) -> str:
             while depth and depth[-1] >= block.level:
                 depth.pop()
             depth.append(block.level)
-        elif isinstance(block, pf.Para) and len(depth) <= 1 and (text := pf.stringify(block).strip()):
+        elif isinstance(block, pf.Para) and len(depth) <= 1 and (text := _page_text(block).strip()):
             return text
     return ""
+
+
+def _page_text(elem: pf.Element) -> str:
+    """``elem``'s text as the page shows it (pandoc's stringify, but its notes left
+    out and its maths as MathJax reads it, ``\\(…\\)``)."""
+    if isinstance(elem, (pf.Note, pf.RawInline)):
+        return ""
+    if isinstance(elem, pf.Math):
+        return f"\\({elem.text}\\)" if elem.format == "InlineMath" else f"\\[{elem.text}\\]"
+    if isinstance(elem, pf.Quoted):
+        return '"' + "".join(_page_text(e) for e in elem.content) + '"'
+    if hasattr(elem, "text"):
+        return elem.text
+    if isinstance(elem, (pf.Space, pf.LineBreak, pf.SoftBreak)):
+        return " "
+    content = getattr(elem, "content", None)
+    return "".join(_page_text(e) for e in content) if content is not None else ""
 
 
 def _block_markdown(text: str) -> str:
@@ -282,14 +303,17 @@ def _plain_markdown(text: str) -> str:
     ).stdout.strip()
 
 
-def open_graph(doc: pf.Doc) -> str:
-    """Quarto's open-graph meta tags of a page: its title (with the site's), its
-    description (else the site's, else its first paragraph's), its image (else its
-    preview image) by the site's URL, the site's name."""
+def social_meta(doc: pf.Doc, og: bool = True, twitter: bool = False) -> str:
+    """Quarto's open-graph (``og``) and twitter-card (``twitter``) meta tags of a page:
+    its title (its pagetitle, else its title with the site's), its description (else the
+    site's, else its first paragraph's), its image (else its preview image) by the
+    site's URL, the site's name; the twitter card after the open-graph tags."""
     site = _meta_text(doc, "title-prefix")
     untitled = doc.get_metadata("shifted-title", False)
     title = pf.stringify(doc.metadata.content["title"]) if "title" in doc.metadata.content and not untitled else ""
     page_title = title if title == site and title else f"{title} \u2013 {site}" if title and site else title or site
+    if "pagetitle" in doc.metadata.content and (own := pf.stringify(doc.metadata.content["pagetitle"]).strip()):
+        page_title = own
     if not page_title:
         return ""
     description = ""
@@ -319,7 +343,10 @@ def open_graph(doc: pf.Doc) -> str:
         alt = img.attributes.get("fig-alt") or ("" if in_figure else pf.stringify(img))
     if image and url and not re.match(r"^[a-z][a-z0-9+.-]*:", image):
         import posixpath
+        from urllib.parse import unquote
 
+        # (a local URL's spaces as they are, as the page's own links)
+        image = unquote(image)
         rel = image.lstrip("/") if image.startswith("/") else posixpath.normpath(posixpath.join(folder, image))
         size = _image_size(Path(rel))
         image = url.rstrip("/") + "/" + rel
@@ -331,7 +358,14 @@ def open_graph(doc: pf.Doc) -> str:
         tags.append(("image:alt", alt))
     if size:
         tags += [("image:height", str(size[1])), ("image:width", str(size[0]))]
-    return "\n".join(f'<meta property="og:{k}" content="{html.escape(v)}" />' for k, v in tags)
+    out = [f'<meta property="og:{k}" content="{html.escape(v)}" />' for k, v in tags] if og else []
+    if twitter:
+        cards = [("title", page_title)] + ([("description", description)] if description else [])
+        cards += [("image", image)] if image else []
+        cards += [("image:alt", alt)] if image and alt else []
+        cards.append(("card", "summary_large_image" if image else "summary"))
+        out += [f'<meta name="twitter:{k}" content="{html.escape(v)}" />' for k, v in cards]
+    return "\n".join(out)
 
 
 def _attrs(identifier: str, classes: list[str], attributes: dict[str, str]) -> str:
@@ -371,6 +405,9 @@ def sections(blocks: list[pf.Block]) -> list[pf.Block]:
     out: list[pf.Block] = []
     open_levels: list[int] = []
     for block in blocks:
+        # a notebook's cell (pandoc's ipynb reader's) has sections of its own, as pandoc's
+        if _plain_div(block):
+            block.content = sections(list(block.content))
         if isinstance(block, pf.Header):
             while open_levels and open_levels[-1] >= block.level:
                 open_levels.pop()
@@ -392,6 +429,21 @@ def sections(blocks: list[pf.Block]) -> list[pf.Block]:
         out.append(block)
     out += [pf.RawBlock("</section>", format="html") for _ in open_levels]
     return out
+
+
+def _top_level(elem: pf.Element) -> bool:
+    """Whether ``elem`` is in the page's top level, or in a notebook's cells there (in
+    the table of contents: a callout's or a tabset's headings are not)."""
+    parent = elem.parent
+    while _plain_div(parent):
+        parent = parent.parent
+    return isinstance(parent, pf.Doc)
+
+
+def _plain_div(elem: pf.Element) -> bool:
+    """A div pandoc's reader made, not one of Quarto's (a callout, a tabset, a layout,
+    which have classes): a notebook's cell, or one without classes."""
+    return isinstance(elem, pf.Div) and (not elem.classes or "cell" in elem.classes)
 
 
 def tabset(elem: pf.Div, count: list[int]) -> list[pf.Block]:
@@ -785,7 +837,16 @@ def postprocess(html: str) -> str:
     html = LOCAL_URL.sub(lambda m: m.group(1) + m.group(2).replace("%20", " ") + '"', html)
     # a numbered code block's line links are labelled with their numbers
     html = NUMBERED_LINE.sub(r'<span id="\1"><a href="#\1" aria-label="\2">', html)
+    # a URL from the site's root (raw HTML's, an include's) from the page's (Quarto's
+    # offset), so the site works under a path too; the 404 page's offset is the root
+    if (offset := OFFSET_META.search(html)) and offset.group(1) != "/":
+        root = offset.group(1)
+        html = ROOT_URL.sub(lambda m: f'{m.group(1)}{root}{m.group(2)}"', html)
     return html
+
+
+OFFSET_META = re.compile(r'<meta name="quarto:offset" content="([^"]*)"')
+ROOT_URL = re.compile(r'(\s(?:href|src)=")/(?!/)([^"]*)"')
 
 
 REFS = re.compile(r'<div id="refs" class="references csl-bib-body[^"]*"[^>]*>')
@@ -932,7 +993,9 @@ def figure(elem: pf.Figure) -> list[pf.Block] | None:
     caption = [i for b in elem.caption.content for i in (b.content if isinstance(b, (pf.Plain, pf.Para)) else [])]
     raw = functools.partial(pf.RawBlock, format="html")
     return [
-        raw(f'<div class="quarto-figure quarto-figure-{html.escape(align)}">\n<figure class="figure">'),
+        # (its identifier, not a cross-reference's fig-, classes and attributes on the
+        # figure, as pandoc's)
+        raw(f'<div class="quarto-figure quarto-figure-{html.escape(align)}">\n<figure{_attrs(elem.identifier, ["figure", *elem.classes], dict(elem.attributes))}>'),
         pf.Para(inner),
         pf.Plain(pf.RawInline("<figcaption>", format="html"), *caption, pf.RawInline("</figcaption>", format="html")),
         raw("</figure>\n</div>"),
@@ -1144,8 +1207,15 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     if numbered and numbered not in ("false", "no"):
         number_sections(doc)
     # (of the page as written: its images before figures are made)
-    if _meta_text(doc, "open-graph") not in ("", "false") and (tags := open_graph(doc)):
+    og = _meta_text(doc, "open-graph") not in ("", "false")
+    twitter = _meta_text(doc, "twitter-card") not in ("", "false")
+    if (og or twitter) and (tags := social_meta(doc, og, twitter)):
         doc.metadata["quarto-open-graph"] = pf.MetaBlocks(pf.RawBlock(tags, format="html"))
+    # Quarto's sidebar tools wrap below its title when there are more than two icons
+    # (the dark-mode toggle's among them)
+    tools = doc.metadata.content.get("sidebar-tools")
+    if isinstance(tools, pf.MetaList) and len(tools.content) + 1 > 2:
+        doc.metadata["sidebar-tools-wide"] = pf.MetaBool(True)
     fmt = doc.metadata.content.get("format")
     options = fmt.content.get("html") if isinstance(fmt, pf.MetaMap) else None
     if isinstance(options, pf.MetaMap):
@@ -1179,7 +1249,12 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             if not isinstance(elem.parent, pf.Plain | pf.Link) and (alt := elem.attributes.pop("fig-alt", None)) is not None:
                 elem.content = [pf.Str(alt)]
         elif isinstance(elem, pf.Figure):
-            return figure(elem)
+            if (made := figure(elem)) is not None:
+                return made
+            # any other figure is Bootstrap's too (Quarto's)
+            if "figure" not in elem.classes:
+                elem.classes.insert(0, "figure")
+            return None
         elif isinstance(elem, pf.Table):
             table(elem)
         elif isinstance(elem, pf.BlockQuote):
@@ -1206,6 +1281,9 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             # the root's)
             if isinstance(elem, (pf.Link, pf.Image)) and elem.url.startswith("./"):
                 elem.url = "/" + (elem.url if elem.url != "./" else ".")
+            # and a link to a page of the site's written as its output's path
+            elif isinstance(elem, (pf.Link, pf.Image)) and elem.url and not re.match(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#)", elem.url):
+                elem.url = "/" + elem.url
 
         doc.walk(from_root)
 
@@ -1295,13 +1373,13 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
         crumbs = pf.MetaList(pf.MetaMap(text=doc.metadata["title"], href=pf.MetaString("")))
         doc.metadata["breadcrumbs"] = crumbs
     doc.metadata["title-breadcrumbs"] = pf.MetaBool(isinstance(crumbs, pf.MetaList) and len(crumbs.content) > 1)
-    if isinstance(crumbs, pf.MetaList):
+    if isinstance(crumbs, pf.MetaList) and doc.get_metadata("navigation-markdown", True):
         # a page's name in the breadcrumbs is Markdown (the sidebar shows it as it is)
         for crumb in crumbs.content:
             text = crumb.content.get("text") if isinstance(crumb, pf.MetaMap) else None
             if isinstance(text, pf.MetaString) and _MARKDOWN.search(text.text):
                 crumb.content["text"] = pf.MetaInlines(pf.RawInline(_inline_markdown(text.text), format="html"))
-    headers[:] = [h for h in headers if isinstance(h.parent, pf.Doc)]
+    headers[:] = [h for h in headers if _top_level(h)]
     toc = doc.get_metadata("toc", True)
     # a listing's categories are in the margin too
     margin = "quarto-listing-margin" in doc.metadata.content
@@ -1333,6 +1411,15 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
         )
         key = "quarto-announcement-below" if position == "below-navbar" else "quarto-announcement-above"
         doc.metadata[key] = pf.MetaBlocks(pf.RawBlock(markup, format="html"))
+    # Quarto's header: of a page with a navbar, a sidebar or an announcement
+    sidebar_entries = doc.metadata.content.get("sidebar")
+    if (
+        doc.get_metadata("navbar", False)
+        or (isinstance(sidebar_entries, pf.MetaList) and sidebar_entries.content)
+        or "quarto-announcement-above" in doc.metadata.content
+        or "quarto-announcement-below" in doc.metadata.content
+    ):
+        doc.metadata["quarto-header"] = pf.MetaBool(True)
     if not doc.get_metadata("quarto-raw-tables", False):
         # (no raw table in the source: Quarto reads none, a filter's included)
         def keep(elem: pf.Element, doc: pf.Doc) -> None:
