@@ -17,7 +17,7 @@ import panflute as pf
 from .apps import post_to_html, post_to_pdf, profile_metadata, read_md_to_ast
 from .data import Pages, Posts, format_years, front_matter, root_of
 from .helpers import report_urls, to_feed, to_sitemap
-from . import deps
+from . import deps, navigation
 from .lang import lookup, matches
 from .lang import name as lang_name
 from .live import Config as LiveConfig
@@ -49,6 +49,26 @@ def bundle(inputs: List[str], output_path: str, output: Output) -> None:
     """Concatenate ``inputs`` into ``output_path``; written only if changed."""
     data = "\n".join(Path(i).read_text(encoding="utf-8") for i in inputs).encode("utf-8")
     output.write(Path(output_path), data, "bundle")
+
+
+def resource_files(globs: Iterable[str], skip: set[Path]) -> list[Path]:
+    """The files matching ``globs`` (from the working directory; ``!glob`` leaves out
+    what it matches), sorted; nothing under ``skip`` or in a hidden folder."""
+    import fnmatch
+
+    keep = [g for g in globs if not g.startswith("!")]
+    drop = [g[1:] for g in globs if g.startswith("!")]
+    if not keep:
+        return []
+    res = []
+    for dirpath, dirnames, filenames in os.walk("."):
+        here = Path(dirpath)
+        dirnames[:] = [n for n in dirnames if not n.startswith(".") and (here / n).resolve() not in skip]
+        for n in filenames:
+            rel = (here / n).as_posix().removeprefix("./")
+            if any(fnmatch.fnmatchcase(rel, g) for g in keep) and not any(fnmatch.fnmatchcase(rel, g) for g in drop):
+                res.append(Path(rel))
+    return sorted(res)
 
 
 def cites(doc: pf.Doc) -> bool:
@@ -252,6 +272,11 @@ class Config(LiveConfig):
             for in_dir, out_sub_dir in self.files_folders.items()
             for src, dest in output.claim_tree(Path(in_dir), self.output_dir / out_sub_dir, f"files_folders {in_dir}")
         ]
+        # resources: files copied as they are, to the same path
+        for src in resource_files(self.resources, skip={self.output_dir.resolve(), self.store_path.parent.resolve()}):
+            dest = self.output_dir / src
+            output.claim(dest, "resources")
+            files.append((src, dest, "resources"))
         bundles = [
             pool.submit(bundle, paths, out_path, output)
             for out_path, paths in {**self.bundle_css, **self.bundle_js}.items()
@@ -415,6 +440,21 @@ class Config(LiveConfig):
         reports = report_urls(all_records)
         years = site_years(all_records)
         years_str = format_years(years)
+        # links to sources and the sidebar: a page's render depends on the URLs of the
+        # sources it links to, and on the whole sidebar if there is one
+        urls = {record.source: record.url for record in primaries}
+        nav = self.navigation
+        sidebar = navigation.resolve(nav["sidebar"], {r.source: r for r in primaries}) if nav["sidebar"] else []
+        nav_key = json.dumps([[i.to_json() for i in sidebar], nav["page-navigation"], nav["collapse-level"]])
+
+        def navigate(ast: pf.Doc, url: str, root: str) -> None:
+            if not sidebar:
+                return
+            meta = navigation.page_metadata(sidebar, url, root, nav["collapse-level"])
+            if not nav["page-navigation"]:
+                meta.pop("prev", None)
+                meta.pop("next", None)
+            navigation.annotate(ast, meta)
         # Step 4: what crosses pages comes from the records alone. Step 5 renders the
         # derived pages, and each page in its own task; rendering changes the page's AST
         # (includes, output filters), and nothing else reads it any more.
@@ -428,6 +468,8 @@ class Config(LiveConfig):
         def derived(ast: pf.Doc, root: str, out_path: Path, owner: str, template: Path | None) -> None:
             """Render a derived page, unless it was rendered from the same AST last time."""
             rel = Path(os.path.relpath(out_path, self.output_dir)).as_posix()
+            url = rel.removesuffix("index.html") if listing_profile.pretty else rel
+            navigate(ast, url, root)
             renders[rel] = render_key = hash_key(key, rel, root, years_str, json.dumps(ast.to_json(), sort_keys=True))
             if store.renders.get(rel) == render_key and out_path.exists():
                 output.claim(out_path, owner)
@@ -521,9 +563,12 @@ class Config(LiveConfig):
             fragment = store.fragment(record.source) if in_feed else None
             todo = []
             links = versions.get(record.source, [])
+            targets = navigation.linked_targets(record, urls)
+            if sidebar:
+                targets.append(nav_key)
             for profile, out_path in page.outputs:
                 report = out_path.as_posix() in reports
-                render_key = hash_key(page.read_key, profile.name, years_, report, json.dumps(links))
+                render_key = hash_key(page.read_key, profile.name, years_, report, json.dumps(links), *targets)
                 if store.rendered(record.source, profile.name, render_key) and (self.output_dir / out_path).exists():
                     output.claim(self.output_dir / out_path, record.source)
                 else:
@@ -543,6 +588,8 @@ class Config(LiveConfig):
                 else:
                     # rendering changes the AST: a copy for all but the last output
                     ast = pf.load(io.StringIO(json.dumps(page.ast.to_json())))
+                navigation.rewrite_links(ast, record.source, root_of(out_path), urls)
+                navigate(ast, record.url, root_of(out_path))
                 self.output_links(ast, profile, page.outputs, out_path, report)
                 if links:
                     self.version_links(ast, links, profile.name, out_path, record)

@@ -241,8 +241,22 @@ class Config:
 
     @property
     def files_folders(self) -> Dict[str, str]:
-        """Folders of site files, copied whole: source → output folder."""
-        return dict(self.settings["files"])
+        """Folders of site files, copied whole: source → output folder; the theme's
+        first."""
+        return {**self.settings["theme"]["files"], **self.settings["files"]}
+
+    @property
+    def resources(self) -> List[str]:
+        """Globs of files copied as they are (``[resources]``)."""
+        return list(self.settings["resources"]["globs"])
+
+    @property
+    def navigation(self) -> Dict[str, Any]:
+        return dict(self.settings["navigation"])
+
+    @property
+    def theme_vars(self) -> Dict[str, Any]:
+        return dict(self.settings["theme"]["vars"])
 
     @property
     def media_folders(self) -> Dict[str, str]:

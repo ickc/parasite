@@ -6,7 +6,11 @@ search form, …), and a ``[theme]`` table of its own:
 
 - ``templates``: the pandoc templates by name (``post``, ``index``, ``slides``, …),
   relative to the folder: a profile's ``template`` names one of them, or is a path;
-- ``nav``: the classes of the nav's HTML (:func:`para.helpers.nav`).
+- ``nav``: the classes of the nav's HTML (:func:`para.helpers.nav`);
+- ``files``: folders of the theme copied whole into the output: theme folder = output
+  folder;
+- ``vars``: template variables of every page (a page's own metadata wins), raw HTML or
+  booleans; ``{root}`` in a string becomes the page's root.
 
 The theme's files (style sheets named in ``[bundle.css]``, …) are found in its folder
 when the site has no file of its own at that path. para.site's themes are folders here,
@@ -66,6 +70,8 @@ def load(name: str, base: Path = Path()) -> dict[str, Any]:
     theme["dir"] = str(dir)
     theme["templates"] = {k: str(dir / v) for k, v in theme.get("templates", {}).items()}
     theme.setdefault("nav", {})
+    theme["files"] = {str(dir / k): v for k, v in theme.get("files", {}).items()}
+    theme.setdefault("vars", {})
     res["theme"] = theme
     return res
 

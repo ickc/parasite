@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import fnmatch
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
@@ -392,6 +394,19 @@ class Post(Page):
     """A listed page: dated, in the listings and feeds."""
 
 
+def sources(folder: Path, ext: str, skip: set[Path]) -> list[Path]:
+    """The files with extension ``ext`` under ``folder``, sorted (the filesystem's order
+    would leak into the output: posts of one date keep it in listings, and the search
+    index lists pages); not in hidden folders, nor hidden, nor under ``skip``, and
+    without following links to folders."""
+    res = []
+    for dirpath, dirnames, filenames in os.walk(folder):
+        here = Path(dirpath)
+        dirnames[:] = [n for n in dirnames if not n.startswith(".") and (here / n).resolve() not in skip]
+        res += [here / n for n in filenames if n.endswith(ext) and not n.startswith(".")]
+    return sorted(res)
+
+
 @dataclass
 class Pages:
     pages: Sequence[Page]
@@ -405,15 +420,16 @@ class Pages:
         if there is no ``x.md``."""
         listed = cls is not Pages
         languages = {lang.lower(): lang for lang in config.translations}
+        # never a source: what a build writes (a collection may be the site's folder)
+        skip = {config.output_dir.resolve(), config.store_path.parent.resolve()}
         res: list[Page] = []
         for collection in config.collections:
             if collection.listed is not listed:
                 continue
             for ext in collection.ext:
-                # sorted: the filesystem's order would leak into the output (posts of
-                # one date keep this order in listings, and the search index lists pages)
-                for path in sorted(collection.dir.glob(f"**/*{ext}")):
-                    if any(path.match(exclude) for exclude in collection.exclude):
+                for path in sources(collection.dir, ext, skip):
+                    rel = path.relative_to(collection.dir).as_posix()
+                    if any(path.match(e) or fnmatch.fnmatchcase(rel, e) for e in collection.exclude):
                         continue
                     page = cls.page_class(
                         path,

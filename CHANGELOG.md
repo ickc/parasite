@@ -7,7 +7,19 @@
   its files, named by `[site] theme`: one of para.site's, or a path to the site's own.
   bootblog4, the only one so far and the default, moved from `para/templates` and
   `para/theme` to `para/themes/bootblog4`, with the style sheets, scripts and search form
-  `defaults.toml` had. Sites build byte for byte as before.
+  `defaults.toml` had. Sites build byte for byte as before. A theme can also copy
+  folders into the output (`[theme] files`) and give every page template variables
+  (`[theme] vars`).
+- **Links to sources** (`../a/b.md#x`) are written to their outputs, from the site's
+  root (`{root}/a/b.html#x`), as Quarto does.
+- **Navigation:** `[navigation] sidebar` (Quarto's `website.sidebar.contents`: paths,
+  sections, `auto` globs) reaches each page's template flat, with breadcrumbs and, with
+  `page-navigation`, the previous and next page.
+- **Resources:** `[resources] globs`, files copied as they are (Quarto's
+  `project.resources`).
+- **Sources are found without entering hidden folders, the output or the store**, so a
+  collection may be the site's own folder (`dir = "."`); an `exclude` glob also matches
+  from the collection's folder (`.pixi/**`).
 
 ## v0.3.0
 

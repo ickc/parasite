@@ -289,6 +289,14 @@ def post_to_html(
     ast.metadata["nav"] = pf.RawBlock(part("nav"))
     if root:
         ast.metadata["root"] = root
+    # the theme's variables, unless the page sets its own
+    for name, value in config.theme_vars.items():
+        if name in ast.metadata.content:
+            continue
+        if isinstance(value, bool):
+            ast.metadata[name] = pf.MetaBool(value)
+        else:
+            ast.metadata[name] = pf.MetaInlines(pf.RawInline(str(value).replace("{root}", root), format="html"))
 
     extra_args = list(profile.options) + [f"--css={c.replace('{root}', root)}" for c in profile.css]
     extra_args += variables(ast, profile.name)

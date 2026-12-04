@@ -91,6 +91,22 @@ colours = 7
 # convert PDF media embedded in sources (e.g. notebook outputs) to SVG
 convert-pdf = true
 
+# files copied as they are, to the same path: globs from the site's folder (Quarto's
+# project.resources); one starting with "!" leaves out what it matches
+[resources]
+globs = []
+
+# the site's navigation, for a theme that shows it. `sidebar`: a list of a source's path,
+# { href, text } (a source or a URL; the text is the page's title by default),
+# { section, href, contents = [ … ] } and { auto = "glob" } (sources, in path order), as
+# Quarto's website.sidebar.contents; links to a source are written to its output.
+# `page-navigation`: links to the previous and next page of the sidebar.
+# `collapse-level`: the sections shown open, by depth (and the one holding the page)
+[navigation]
+sidebar = []
+page-navigation = false
+collapse-level = 2
+
 # folders of media, copied by reference: only the files pages use (their images, links,
 # raw HTML, `image`, and what those files reference); source folder = output folder
 [media.folders]
