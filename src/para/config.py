@@ -21,16 +21,12 @@ from .filters import Filter, FilterError
 from .helpers import nav as nav_html
 from .lang import convert_text, lookup, tag
 from .lang import name as lang_name
-from .templates import INDEX_TEMPLATE, POST_TEMPLATE, SLIDE_TEMPLATE
+from . import themes
 
 if TYPE_CHECKING:
     from typing import Dict, List, Optional
 
     from .data import Page
-
-TEMPLATES = {"post": POST_TEMPLATE, "index": INDEX_TEMPLATE, "slides": SLIDE_TEMPLATE}
-# the default theme's files (theme/README.md)
-THEME = Path(__file__).parent / "theme"
 
 
 class SettingsError(ValueError):
@@ -38,7 +34,7 @@ class SettingsError(ValueError):
 
 
 def defaults() -> dict[str, Any]:
-    """para.site's defaults (defaults.toml)."""
+    """para.site's defaults (defaults.toml), without a theme's (see :mod:`para.themes`)."""
     return tomllib.loads(resources.files(__package__).joinpath("defaults.toml").read_text(encoding="utf-8"))
 
 
@@ -187,7 +183,7 @@ class Config:
     """
 
     # the merged parasite.toml (see para.settings); a site's class sets its own
-    settings: ClassVar[dict[str, Any]] = defaults()
+    settings: ClassVar[dict[str, Any]] = themes.apply(defaults(), {})
 
     site_url: str = ""
     blog_email: str = ""
@@ -255,9 +251,9 @@ class Config:
 
     @property
     def bundle_css(self) -> Dict[str, List[str]]:  # output file, input files
-        """Style sheets to bundle: a site's own file, else the default theme's."""
+        """Style sheets to bundle: a site's own file, else the theme's."""
         return {
-            f"{self.output_dir}/{k}": [path if Path(path).exists() else str(THEME / path) for path in v]
+            f"{self.output_dir}/{k}": [path if Path(path).exists() else str(self.theme_dir / path) for path in v]
             for k, v in self.settings["bundle"].get("css", {}).items()
         }
 
@@ -266,8 +262,18 @@ class Config:
         return {f"{self.output_dir}/{k}": v for k, v in self.settings["bundle"].get("js", {}).items()}
 
     @property
+    def theme_dir(self) -> Path:
+        """The folder of the site's theme (see :mod:`para.themes`)."""
+        return Path(self.settings["theme"]["dir"])
+
+    @property
+    def templates(self) -> Dict[str, Path]:
+        """The theme's templates, by name."""
+        return {k: Path(v) for k, v in self.settings["theme"]["templates"].items()}
+
+    @property
     def index_template(self) -> Optional[Path]:
-        return INDEX_TEMPLATE
+        return self.templates.get("index")
 
     # sources and profiles ####################################################
 
@@ -335,7 +341,7 @@ class Config:
                 name=name,
                 to=p["to"],
                 label=p.get("label") or name.title(),
-                template=TEMPLATES.get(p["template"]) or (Path(p["template"]) if p["template"] else None),
+                template=self.templates.get(p["template"]) or (Path(p["template"]) if p["template"] else None),
                 url=p["url"],
                 options=math_method(tuple(p["options"]) + writer_options(p)),
                 filters=tuple(p["filters"]),
@@ -347,7 +353,10 @@ class Config:
                 include_before=p["include-before"],
                 include_after=p["include-after"],
                 script_include_after=p["script-include-after"],
-                nav={lang: nav_html(_nav_data(items)) if items else "" for lang, items in navs.items()},
+                nav={
+                    lang: nav_html(_nav_data(items), **self.settings["theme"]["nav"]) if items else ""
+                    for lang, items in navs.items()
+                },
                 footer=p["footer"],
                 search_form=p["search-form"],
             )

@@ -3,14 +3,14 @@ title: Every key
 description: para.site's defaults.toml, which a site's parasite.toml is merged over.
 ---
 
-<!-- written by docs/makefile from src/para/defaults.toml: do not edit -->
+<!-- written by docs/makefile from src/para/defaults.toml and src/para/themes/bootblog4/theme.toml: do not edit -->
 
-A site's `parasite.toml` is merged over this file (see [parasite.toml](../configuration/)).
+A site's `parasite.toml` is merged over the theme's `theme.toml`, merged over this file (see [parasite.toml](../configuration/)).
 
 ```toml
-# para.site's defaults. A site's parasite.toml is merged over this: tables key by key,
-# everything else (strings, numbers, lists) replaced whole, and so are [files] and
-# [bundle.*], which list the site's own entries. In strings, {root} becomes
+# para.site's defaults. The site's theme's theme.toml is merged over this, and the site's
+# parasite.toml over that: tables key by key, everything else (strings, numbers, lists)
+# replaced whole, and so are [files] and [bundle.*], which list the site's own entries. In strings, {root} becomes
 # the relative path from the page to the site's root, and {years} the copyright years.
 
 [site]
@@ -29,6 +29,9 @@ copyright = "Contents © {years} {author}"
 output = "output"
 date-format = "%Y-%m-%d"
 drafts = false
+# how pages look: one of para.site's themes (bootblog4), or a path to a folder with a
+# theme.toml (see para.themes), whose settings are merged between these and the site's
+theme = "bootblog4"
 
 # the site's other languages, a table each: [translations.zh-Hans]. A source
 # x.zh-Hans.md is the translation of x.md, written beside it (x/index.zh-hans.html, its
@@ -97,17 +100,9 @@ media = "media"
 [files]
 files = ""
 
-# concatenated into the output: output path = [source files]
+# concatenated into the output: output path = [source files]; a source file the site does
+# not have is the theme's
 [bundle.css]
-"assets/css/all-nocdn.css" = [
-    "_css/bootstrap.css",
-    "_css/rst_base.css",
-    "_css/nikola_rst.css",
-    "_css/code.css",
-    "_css/theme.css",
-    "_css/bootblog.css",
-    "_css/custom.css",
-]
 
 [bundle.js]
 
@@ -156,7 +151,7 @@ at = "render"
 python = "para.panflute_filters:mathjax_bold_ell_filter"
 at = "render"
 
-# Output profiles: the writer (`to`), the template (a built-in name: post, index,
+# Output profiles: the writer (`to`), the template (a name of the theme's: post, index,
 # slides; or a path), the URL of a source's output ({stem} is its name; "{stem}/" is
 # {stem}/index.html), pandoc's options, the render filters, and the page's parts.
 [profiles.html]
@@ -168,27 +163,15 @@ url = "{stem}/"
 options = ["--mathjax", "--wrap=none"]
 filters = ["lightgallery", "mathjax-bold-ell"]
 show-image = true
-css = [
-    "{root}/assets/css/all-nocdn.css",
-    "https://fonts.googleapis.com/css?family=Playfair+Display:700,900",
-]
-js = [
-    "https://cdn.jsdelivr.net/npm/jquery@3/dist/jquery.min.js",
-    "https://cdn.jsdelivr.net/npm/bootstrap@4/dist/js/bootstrap.bundle.min.js",
-    "https://cdn.jsdelivr.net/npm/tocbot@4/dist/tocbot.min.js",
-    "https://cdn.jsdelivr.net/npm/lightgallery@2/lightgallery.umd.js",
-    "https://cdn.jsdelivr.net/npm/lightgallery@2/plugins/thumbnail/lg-thumbnail.umd.js",
-    "https://cdn.jsdelivr.net/npm/justifiedGallery@3/dist/js/jquery.justifiedGallery.min.js",
-]
+# the page's parts (the theme's, unless the site sets them): style sheets and scripts
+# (URLs), raw HTML in the head, at the start and end of the body, and a script after the
+# scripts; the nav, the footer and the search form
+css = []
+js = []
 header-includes = ""
 include-before = ""
 include-after = ""
-script-include-after = """tocbot.init({
-  tocSelector: '.js-toc',
-  contentSelector: '.entry-content',
-  headingSelector: 'h1, h2, h3, h4, h5, h6',
-  collapseDepth: 1,
-});"""
+script-include-after = ""
 # a list of { text, href } and { text, menu = [ … ] }, or a table of them by language
 nav = [
     { text = "Home", href = "{root}/index.html" },
@@ -199,11 +182,7 @@ nav = [
     ] },
 ]
 footer = 'Contents © {years}         <a href="mailto:{email}">{author}</a>'
-search-form = """<form class="navbar-form navbar-left" action="{root}/search/" role="search">
-    <div class="form-group">
-        <input type="text" class="form-control" name="q" placeholder="Search" autocomplete="off" />
-    </div>
-</form>"""
+search-form = ""
 
 [profiles.slides]
 to = "slidy"
@@ -245,4 +224,55 @@ script-include-after = ""
 nav = []
 footer = ""
 search-form = ""
+```
+
+The default theme's, bootblog4's:
+
+```toml
+# bootblog4: the look of Nikola's bootblog4 theme (Bootstrap 4), para.site's default
+# theme (README.md). Merged over para.site's defaults.toml, and under a site's
+# parasite.toml, which overrides any of it.
+
+[theme]
+# the pandoc templates, by the names profiles give in `template`
+templates = { post = "templates/post.html", index = "templates/index.html", slides = "templates/slidy.html" }
+
+# the classes of the nav's HTML: para.helpers.nav's defaults, which are Bootstrap 4's
+[theme.nav]
+
+[bundle.css]
+"assets/css/all-nocdn.css" = [
+    "_css/bootstrap.css",
+    "_css/rst_base.css",
+    "_css/nikola_rst.css",
+    "_css/code.css",
+    "_css/theme.css",
+    "_css/bootblog.css",
+    "_css/custom.css",
+]
+
+[profiles.html]
+css = [
+    "{root}/assets/css/all-nocdn.css",
+    "https://fonts.googleapis.com/css?family=Playfair+Display:700,900",
+]
+js = [
+    "https://cdn.jsdelivr.net/npm/jquery@3/dist/jquery.min.js",
+    "https://cdn.jsdelivr.net/npm/bootstrap@4/dist/js/bootstrap.bundle.min.js",
+    "https://cdn.jsdelivr.net/npm/tocbot@4/dist/tocbot.min.js",
+    "https://cdn.jsdelivr.net/npm/lightgallery@2/lightgallery.umd.js",
+    "https://cdn.jsdelivr.net/npm/lightgallery@2/plugins/thumbnail/lg-thumbnail.umd.js",
+    "https://cdn.jsdelivr.net/npm/justifiedGallery@3/dist/js/jquery.justifiedGallery.min.js",
+]
+script-include-after = """tocbot.init({
+  tocSelector: '.js-toc',
+  contentSelector: '.entry-content',
+  headingSelector: 'h1, h2, h3, h4, h5, h6',
+  collapseDepth: 1,
+});"""
+search-form = """<form class="navbar-form navbar-left" action="{root}/search/" role="search">
+    <div class="form-group">
+        <input type="text" class="form-control" name="q" placeholder="Search" autocomplete="off" />
+    </div>
+</form>"""
 ```

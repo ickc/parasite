@@ -1,5 +1,14 @@
 # Revision history for `para`
 
+## Unreleased
+
+- **Themes:** how pages look is a theme, a folder with a `theme.toml` (its settings,
+  merged between para.site's defaults and the site's `parasite.toml`), its templates and
+  its files, named by `[site] theme`: one of para.site's, or a path to the site's own.
+  bootblog4, the only one so far and the default, moved from `para/templates` and
+  `para/theme` to `para/themes/bootblog4`, with the style sheets, scripts and search form
+  `defaults.toml` had. Sites build byte for byte as before.
+
 ## v0.3.0
 
 Breaking: `[minify.*]` is now `[bundle.*]`, and `--watch-with` is gone.
