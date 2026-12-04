@@ -13,8 +13,9 @@
 - **The quarto theme:** the look of a Quarto website (Quarto 1.11.9's), for sites moving
   from Quarto; its pages have the same document as Quarto's: its navigation, title
   block (dates as `date-format`, categories), callouts, figures, tables, footnotes,
-  mermaid cells, column layouts, numbered code lines,
-  listings (a page's `listing`, of the table or the default type: sortable,
+  mermaid cells, column layouts, numbered code lines, layout panels, equation
+  cross-references, references in the appendix, notebooks, the 404 page,
+  listings (a page's `listing`, of the table, the default or a site's own type: sortable,
   filterable, with categories, `listings.json`, and descriptions and thumbnails read
   from the listed pages' output) and Quarto's `{{< include >}}`.
 - **A theme's hooks:** `[theme] site-hook`, called once a build with the site's pages,
@@ -24,7 +25,15 @@
 - **Named sidebars:** `[[navigation.sidebars]]` (Quarto's `website.sidebar` as a
   list): a page has the one that lists it, and a navbar item `"sidebar:id"` is a menu
   of one.
-- **`.qmd` sources** are read as Markdown.
+- **`.qmd` sources** are read as Markdown; a theme's preprocess may also read a notebook
+  as Markdown (the quarto theme's: Quarto's cells and outputs).
+- **Citations where there is a bibliography:** `[read] citeproc = "auto"` runs citeproc
+  on a source whose front matter names one, from the source's folder.
+- **Excludes from the folder:** an `exclude` starting with `/` matches from the
+  collection's folder only.
+- **Well-formed pages:** an attribute without a value in a source's raw HTML
+  (`<video controls>`) gets an empty one.
+- **A notebook's linked files** are found from its folder.
 - **A theme's Lua API:** `[theme] lua-api`, run before each of the site's own Lua
   filters with the source's and the site's paths (the quarto theme's: the parts of
   Quarto's `quarto` table such filters use).

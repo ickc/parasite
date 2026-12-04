@@ -67,6 +67,8 @@ def _inline_html(elems: Iterable[pf.Element]) -> str:
         elif isinstance(e, pf.Cite):
             ids = " ".join(c.id for c in e.citations)
             out.append(f'<span class="citation" data-cites="{html.escape(ids)}">{_inline_html(e.content)}</span>')
+        elif isinstance(e, pf.Span) and (e.identifier or e.classes or e.attributes):
+            out.append(f"<span{_attrs(e.identifier, list(e.classes), dict(e.attributes))}>{_inline_html(e.content)}</span>")
         elif isinstance(e, (pf.Link, pf.Span, pf.Quoted, pf.SmallCaps, pf.Strikeout, pf.Underline, pf.Superscript, pf.Subscript)):
             inner = _inline_html(e.content)
             if isinstance(e, pf.Quoted):
@@ -102,11 +104,15 @@ def _toc(headers: list[pf.Header], depth: int, title: str, expand: object = None
     def items(nodes: list, level: int = 1) -> list[str]:
         out = []
         for h, children in nodes:
-            if not h.identifier or h.level > depth or "unlisted" in h.classes:
+            if h.level > depth or "unlisted" in h.classes:
                 continue
-            cls = "nav-link active" if first[0] else "nav-link"
-            first[0] = False
-            link = f'<a href="#{h.identifier}" id="toc-{h.identifier}" class="{cls}" data-scroll-target="#{h.identifier}">{_inline_html(h.content)}</a>'
+            if not h.identifier:
+                # a heading without an identifier: its text, no link (pandoc's)
+                link = _inline_html(h.content)
+            else:
+                cls = "nav-link active" if first[0] else "nav-link"
+                first[0] = False
+                link = f'<a href="#{h.identifier}" id="toc-{h.identifier}" class="{cls}" data-scroll-target="#{h.identifier}">{_inline_html(h.content)}</a>'
             inner = items(children, level + 1)
             ul = '<ul class="collapse">' if depth > 1 and level + 1 >= depth - 1 else "<ul>"
             out.append("<li>" + link + ("\n" + ul + "\n" + "\n".join(inner) + "\n</ul>" if inner else "") + "</li>")
@@ -132,7 +138,7 @@ def _attrs(identifier: str, classes: list[str], attributes: dict[str, str]) -> s
     if classes:
         res += f' class="{html.escape(" ".join(classes))}"'
     for k, v in attributes.items():
-        res += f' {k if k.startswith("data-") or k in ("lang", "dir", "title") else "data-" + k}="{html.escape(v)}"'
+        res += f' {k if k.startswith("data-") or k in ("lang", "dir", "title", "style") else "data-" + k}="{html.escape(v)}"'
     return res
 
 
@@ -149,12 +155,14 @@ def sections(blocks: list[pf.Block]) -> list[pf.Block]:
             attrs = _attrs(block.identifier, [*block.classes, f"level{block.level}"], dict(block.attributes))
             out.append(pf.RawBlock(f"<section{attrs}>", format="html"))
             identifier = block.identifier
+            kept = [c for c in block.classes if c == "unnumbered"]
             block.identifier = ""
             block.classes = []
             block.attributes = {}
-            if block.level >= 2 and identifier:
+            if block.level >= 2:
                 block.classes.append("anchored")
                 block.attributes["data-anchor-id"] = identifier
+            block.classes += kept
             open_levels.append(block.level)
         out.append(block)
     out += [pf.RawBlock("</section>", format="html") for _ in open_levels]
@@ -169,7 +177,8 @@ def table(elem: pf.Table) -> None:
         if cls not in elem.classes:
             elem.classes.append(cls)
     links = []
-    elem.walk(lambda e, doc: links.append(e) if isinstance(e, pf.Link) else None)
+    # a link of a citation (link-citations) does not count
+    elem.walk(lambda e, doc: links.append(e) if isinstance(e, pf.Link) and not isinstance(e.parent, pf.Cite) else None)
     if links:
         elem.colspec = [(align, "ColWidthDefault") for align, _ in elem.colspec]
     if elem.head is not None:
@@ -205,10 +214,81 @@ def _inline_markdown(text: str) -> str:
 INCLUDE = re.compile(r"\{\{<\s*include\s+(\S+?)\s*>\}\}")
 
 
-def preprocess(text: str, path: Path, depth: int = 0) -> str:
+def _fence(text: str, char: str = "`") -> str:
+    """A code fence longer than any run of ``char`` in ``text``."""
+    longest = max((len(m) for m in re.findall(f"{re.escape(char)}+", text)), default=0)
+    return char * max(3, longest + 1)
+
+
+def notebook_markdown(text: str) -> str:
+    """A notebook as the Markdown Quarto makes of it (its jupyter engine, outputs kept):
+    the first raw cell's YAML its front matter, Markdown cells as they are, a code cell
+    a ``.cell`` div (its id, ``execution_count``) of its code (``.cell-code``) and its
+    outputs (``.cell-output-stdout``/``-stderr``, ``.cell-output-display`` for text)."""
+    import json
+
+    nb = json.loads(text)
+    language = nb.get("metadata", {}).get("kernelspec", {}).get("language") or nb.get("metadata", {}).get("language_info", {}).get("name", "python")
+    out = []
+
+    def source(cell: dict) -> str:
+        value = cell.get("source", "")
+        return "".join(value) if isinstance(value, list) else str(value)
+
+    cells = list(nb.get("cells", []))
+    if cells and cells[0].get("cell_type") == "raw" and source(cells[0]).lstrip().startswith("---"):
+        out.append(source(cells[0]).strip())
+        cells = cells[1:]
+    for cell in cells:
+        kind = cell.get("cell_type")
+        body = source(cell)
+        if kind == "markdown":
+            out.append(body)
+        elif kind == "raw":
+            out.append(body)
+        elif kind == "code":
+            attrs = []
+            if cell.get("id"):
+                attrs.append(f"#{cell['id']}")
+            attrs.append(".cell")
+            if cell.get("execution_count") is not None:
+                attrs.append(f'execution_count="{cell["execution_count"]}"')
+            parts = [f"::: {{{' '.join(attrs)}}}"]
+            fence = _fence(body)
+            parts.append(f"{fence} {{.{language} .cell-code}}\n{body}\n{fence}")
+            # consecutive streams of one name are one output (as Jupyter merges them)
+            outputs: list[dict] = []
+            for o in cell.get("outputs", []):
+                if o.get("output_type") == "stream":
+                    stream = "".join(o["text"]) if isinstance(o.get("text"), list) else str(o.get("text", ""))
+                    if outputs and outputs[-1].get("output_type") == "stream" and outputs[-1].get("name") == o.get("name"):
+                        outputs[-1] = {**outputs[-1], "text": outputs[-1]["text"] + stream}
+                        continue
+                    o = {**o, "text": stream}
+                outputs.append(o)
+            for o in outputs:
+                if o.get("output_type") == "stream":
+                    stream = o["text"]
+                    # its last newline ends the block; another is a blank line in it
+                    stream = stream[:-1] if stream.endswith("\n") else stream
+                    fence = _fence(stream)
+                    parts.append(f"::: {{.cell-output .cell-output-{o.get('name', 'stdout')}}}\n{fence}\n{stream}\n{fence}\n:::")
+                elif "text/plain" in o.get("data", {}):
+                    plain = o["data"]["text/plain"]
+                    plain = "".join(plain) if isinstance(plain, list) else str(plain)
+                    fence = _fence(plain)
+                    parts.append(f"::: {{.cell-output .cell-output-display}}\n{fence}\n{plain.rstrip(chr(10))}\n{fence}\n:::")
+            parts.append(":::")
+            out.append("\n\n".join(parts))
+    return "\n\n".join(out) + "\n"
+
+
+def preprocess(text: str, path: Path, depth: int = 0) -> str | tuple[str, str]:
     """Quarto's ``{{< include file >}}``: the file's text, from the including file's
     folder (``/file`` from the site's), inside code blocks too, its own includes
-    expanded."""
+    expanded; a notebook as Quarto's Markdown (:func:`notebook_markdown`)."""
+    if path.suffix == ".ipynb":
+        return notebook_markdown(text), "markdown"
     from para import deps
 
     def expand(match: re.Match[str]) -> str:
@@ -220,10 +300,13 @@ def preprocess(text: str, path: Path, depth: int = 0) -> str:
         return preprocess(included, target, depth + 1) if depth < 10 else included
 
     text = INCLUDE.sub(expand, text)
+    # references the author placed (::: {#refs}) stay where they are (postprocess)
+    text = POSITIONED_REFS.sub(r'{#refs data-quarto-positioned="true"\1', text)
     # a mermaid cell, which pandoc reads as inline code: a code block for the filter
     return MERMAID_FENCE.sub(r"\1\2 {.quarto-mermaid}", text)
 
 
+POSITIONED_REFS = re.compile(r"\{#refs(\s|\})")
 MERMAID_FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]*\{mermaid\}[ \t]*$", re.M)
 MERMAID_CELL = (
     '<div class="cell" data-layout-align="default">\n<div class="cell-output-display">\n<div>\n'
@@ -240,6 +323,7 @@ FOOTNOTES = re.compile(
 )
 
 
+CELL_CODE = re.compile(r'<div class="sourceCode" id="(cb\d+)"><pre class="([^"]*\bcell-code\b[^"]*)">')
 LOCAL_URL = re.compile(r'(\s(?:href|src)=")((?![a-zA-Z][a-zA-Z0-9+.-]*:|//)[^"]*%20[^"]*)"')
 NUMBERED_LINE = re.compile(r'<span id="(cb\d+-(\d+))"><a href="#\1">')
 TOKEN = re.compile(
@@ -316,6 +400,8 @@ def postprocess(html: str) -> str:
     footnotes in the appendix, under a heading; the grid around column layouts; the
     numbered code lines' labels."""
     html = appendix(column_grid(TABLE_WIDTH.sub(r"\1", html)))
+    # a notebook's code cell: cell-code on the div, as Quarto writes it
+    html = CELL_CODE.sub(lambda m: f'<div class="sourceCode cell-code" id="{m.group(1)}"><pre class="{" ".join(c for c in m.group(2).split() if c != "cell-code")}">', html)
     # a local URL's spaces as they are (pandoc writes %20)
     html = LOCAL_URL.sub(lambda m: m.group(1) + m.group(2).replace("%20", " ") + '"', html)
     # a numbered code block's line links are labelled with their numbers
@@ -399,7 +485,8 @@ def callout(elem: pf.Div, number: list[int], headers: list[pf.Header]) -> list[p
     body = list(elem.content)
     title: list[pf.Inline] | None = None
     if "title" in attrs:
-        title = [pf.RawInline(_inline_markdown(attrs["title"]) if _MARKDOWN.search(attrs["title"]) else html.escape(attrs["title"], quote=False), format="html")]
+        smart = _MARKDOWN.search(attrs["title"]) or re.search(r"['\"]|--|\.\.\.", attrs["title"])
+        title = [pf.RawInline(_inline_markdown(attrs["title"]) if smart else html.escape(attrs["title"], quote=False), format="html")]
     elif body and isinstance(body[0], pf.Header):
         heading = body.pop(0)
         headers[:] = [h for h in headers if h is not heading]
@@ -518,10 +605,43 @@ def _raw_text(value: pf.MetaValue | None) -> str:
     return pf.stringify(value) if value is not None else ""
 
 
-def _refs_divs(block: pf.Element) -> list[pf.Div]:
-    found: list[pf.Div] = []
-    block.walk(lambda e, d: found.append(e) if isinstance(e, pf.Div) and e.identifier == "refs" else None)
-    return found
+def layout_panel(elem: pf.Div, headers: list[pf.Header]) -> list[pf.Block] | None:
+    """A div with ``layout-ncol`` as Quarto's layout panel: rows of cells, each a block
+    of the div (a div's content); a cell starting with a heading is its section. Its
+    headings are not in the table of contents."""
+    ncol = elem.attributes.get("layout-ncol")
+    if not ncol or not str(ncol).isdigit() or int(ncol) < 1:
+        return None
+    n = int(ncol)
+    raw = functools.partial(pf.RawBlock, format="html")
+    style = f"flex-basis: {100 / n:.1f}%;justify-content: flex-start;"
+    attrs = {k: v for k, v in elem.attributes.items() if k != "layout-ncol"}
+    out = [raw(f"<div{_attrs(elem.identifier, ['quarto-layout-panel', *elem.classes], {**attrs, 'data-layout-ncol': str(n)})}>")]
+    cells = list(elem.content)
+    for start in range(0, len(cells), n):
+        out.append(raw('<div class="quarto-layout-row">'))
+        for cell in cells[start : start + n]:
+            content = list(cell.content) if isinstance(cell, pf.Div) else [cell]
+            first = content[0] if content else None
+            if isinstance(first, pf.Header):
+                headers[:] = [h for h in headers if h is not first]
+                section = _attrs(first.identifier, [*first.classes, f"level{first.level}", "quarto-layout-cell"], {**first.attributes, "style": style})
+                # the heading as raw tags around its text: a top-level heading would be
+                # made a section of its own (sections())
+                level = first.level
+                heading = [
+                    pf.Plain(
+                        pf.RawInline(f'<h{level} class="anchored" data-anchor-id="{html.escape(first.identifier)}">', format="html"),
+                        *first.content,
+                        pf.RawInline(f"</h{level}>", format="html"),
+                    )
+                ]
+                out += [raw(f"<section{section}>"), *heading, *content[1:], raw("</section>")]
+            else:
+                out += [raw(f'<div class="quarto-layout-cell" style="{style}">'), *content, raw("</div>")]
+        out.append(raw("</div>"))
+    out.append(raw("</div>"))
+    return out
 
 
 def listing_div(listing_id: str, listing: pf.MetaMap, div: pf.Div | None) -> pf.RawBlock:
@@ -534,9 +654,55 @@ def listing_div(listing_id: str, listing: pf.MetaMap, div: pf.Div | None) -> pf.
     return pf.RawBlock(f'<div id="listing-{html.escape(listing_id)}" class="{" ".join(classes)}"{attrs}>\n{inner}</div>', format="html")
 
 
+EQ_LABEL = re.compile(r"^\{#(eq-[\w:.-]+)\}$")
+
+
+def equations(doc: pf.Doc) -> None:
+    """Quarto's equation cross-references: a display equation followed by ``{#eq-x}`` is
+    numbered (``\\tag{n}``) in a span of that id, and ``@eq-x`` is a link, Equation n."""
+    numbers: dict[str, int] = {}
+
+    def label(elem: pf.Element, doc: pf.Doc) -> None:
+        if not isinstance(elem, (pf.Para, pf.Plain)):
+            return
+        content = list(elem.content)
+        out: list[pf.Inline] = []
+        i = 0
+        while i < len(content):
+            e = content[i]
+            if isinstance(e, pf.Math) and e.format == "DisplayMath":
+                j = i + 1
+                while j < len(content) and isinstance(content[j], (pf.Space, pf.SoftBreak)):
+                    j += 1
+                if j < len(content) and isinstance(content[j], pf.Str) and (m := EQ_LABEL.match(content[j].text)):
+                    numbers[m.group(1)] = n = len(numbers) + 1
+                    out.append(pf.Span(pf.Math(f"{e.text}\\tag{{{n}}}", format="DisplayMath"), identifier=m.group(1)))
+                    i = j + 1
+                    continue
+            out.append(e)
+            i += 1
+        if len(out) != len(content):
+            elem.content = out
+
+    doc.walk(label)
+    if not numbers:
+        return
+
+    def ref(elem: pf.Element, doc: pf.Doc):
+        if isinstance(elem, pf.Cite) and len(elem.citations) == 1 and elem.citations[0].id in numbers:
+            key = elem.citations[0].id
+            # -@eq-x: the number alone
+            words = str(numbers[key]) if elem.citations[0].mode == "SuppressAuthor" else f"Equation&#160;{numbers[key]}"
+            return pf.RawInline(f'<a href="#{key}" class="quarto-xref">{words}</a>', format="html")
+        return None
+
+    doc.walk(ref)
+
+
 def html_filter(doc: pf.Doc) -> pf.Doc:
     headers: list[pf.Header] = []
     callouts = [0]
+    equations(doc)
     listings_meta = doc.metadata.content.get("quarto-listings")
     listings = dict(listings_meta.content) if isinstance(listings_meta, pf.MetaMap) else {}
 
@@ -546,6 +712,8 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
         elif isinstance(elem, pf.Div):
             if elem.identifier in listings:
                 return listing_div(elem.identifier, listings.pop(elem.identifier), elem)
+            if "layout-ncol" in elem.attributes:
+                return layout_panel(elem, headers)
             return callout(elem, callouts, headers)
         elif isinstance(elem, pf.Image):
             if "img-fluid" not in elem.classes:
@@ -571,6 +739,31 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
 
     doc.walk(action)
     stem = str(doc.get_metadata("page-stem", ""))
+    if stem == "404" and str(doc.get_metadata("root-prefix", "")) == "":
+        # Quarto's 404 page links from the site's root: it is served at any URL
+        doc.metadata["root-prefix"] = pf.MetaString("/")
+        doc.metadata["root-slash"] = pf.MetaString("/")
+
+        def from_root(elem: pf.Element, doc: pf.Doc) -> None:
+            if isinstance(elem, (pf.Link, pf.Image)) and elem.url.startswith("./"):
+                elem.url = "/" + (elem.url[2:] or ".")
+
+        doc.walk(from_root)
+
+        def nav_from_root(value: pf.MetaValue) -> None:
+            if isinstance(value, pf.MetaList):
+                for v in value.content:
+                    nav_from_root(v)
+            elif isinstance(value, pf.MetaMap):
+                href = value.content.get("href")
+                if isinstance(href, pf.MetaString) and href.text.startswith("./"):
+                    value.content["href"] = pf.MetaString("/" + (href.text[2:] or "."))
+                for v in value.content.values():
+                    nav_from_root(v)
+
+        for key in ("navbar-left", "navbar-right", "sidebar", "breadcrumbs", "prev", "next"):
+            if key in doc.metadata.content:
+                nav_from_root(doc.metadata.content[key])
     doc.metadata["quarto-pagetitle"] = pf.MetaString(re.sub(r"^(\d{4}-\d{2}-\d{2}-|\d+-)", "", stem).lower())
     # the page's own words for the title block (Quarto's language: title-block-published)
     language = doc.get_metadata("language", {})
@@ -586,7 +779,13 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     if layout == "full":
         # beside a sidebar, the page's right part; else all of it
         sidebar = doc.metadata.content.get("sidebar")
-        column = "column-page-right" if isinstance(sidebar, pf.MetaList) and sidebar.content else "column-page"
+        if isinstance(sidebar, pf.MetaList) and sidebar.content:
+            column = "column-page-right"
+        elif "quarto-listing-margin" in doc.metadata.content:
+            # beside the margin's categories
+            column = "column-page-left"
+        else:
+            column = "column-page"
         doc.metadata["quarto-column"] = pf.MetaString(column)
     # a page called as the site is not "Title – Title"
     title, site = doc.get_metadata("title"), doc.get_metadata("title-prefix")
@@ -629,6 +828,7 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             text = crumb.content.get("text") if isinstance(crumb, pf.MetaMap) else None
             if isinstance(text, pf.MetaString) and _MARKDOWN.search(text.text):
                 crumb.content["text"] = pf.MetaInlines(pf.RawInline(_inline_markdown(text.text), format="html"))
+    headers[:] = [h for h in headers if isinstance(h.parent, pf.Doc)]
     toc = doc.get_metadata("toc", True)
     # a listing's categories are in the margin too
     margin = "quarto-listing-margin" in doc.metadata.content
@@ -644,11 +844,6 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     elif layout == "article":
         doc.metadata["quarto-fullcontent"] = pf.MetaBool(True)
     doc.metadata["quarto-margin"] = pf.MetaBool(margin)
-    # references the author placed (::: {#refs}) stay there; pandoc's own, at the end of
-    # the document, go to the appendix (postprocess)
-    for block in doc.content[:-1]:
-        for div in _refs_divs(block):
-            div.attributes["data-quarto-positioned"] = "true"
     doc.content = sections(list(doc.content))
     if "quarto-listing" in doc.metadata.content:
         # a listing page has Quarto's maths scripts, maths or not: pandoc writes them

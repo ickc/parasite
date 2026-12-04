@@ -92,8 +92,12 @@ class Item:
     """A listed page: its front matter's values, and what Quarto adds."""
 
     values: dict[str, Any]
-    # its output, from the site's root
+    # its output, from the site's root (a YAML item's: its path, as it is)
     url: str
+    # an item of a YAML file, not a page of the site's
+    external: bool = False
+    # a file of the site's that is not a page (not in listings.json)
+    raw: bool = False
 
 
 @dataclass
@@ -109,6 +113,7 @@ class Listing:
     page_size: int = 25
     sort_ui: bool = False
     filter_ui: bool = False
+    display: dict[str, str] = field(default_factory=dict)
 
 
 def _yaml(text: Optional[str]) -> dict[str, Any]:
@@ -154,6 +159,11 @@ def _js_string(value: Any) -> str:
 def read_item(page: Any, site_dir: Path) -> Optional[Item]:
     """A page as an item of a listing (Quarto's listItemFromFile)."""
     text = page.path.read_text(encoding="utf-8")
+    if page.path.suffix == ".ipynb":
+        # a notebook's front matter is its first raw cell (Quarto's Markdown of it)
+        from . import notebook_markdown
+
+        text = notebook_markdown(text)
     front, lines = split_front_matter(text)
     meta = _yaml(front)
     if meta.get("draft"):
@@ -182,6 +192,13 @@ def read_item(page: Any, site_dir: Path) -> Optional[Item]:
     values["filename"] = posixpath.basename(page.source)
     mtime = page.path.stat().st_mtime_ns // 1_000_000
     values["file-modified"] = (datetime.fromtimestamp(mtime / 1000), mtime)
+    if page.path.suffix == ".ipynb":
+        # a notebook's words: its Markdown cells' (Quarto's partitioned Markdown of it)
+        import json
+
+        cells = json.loads(page.path.read_text(encoding="utf-8")).get("cells", [])
+        markdown = "\n\n".join("".join(c["source"]) if isinstance(c.get("source"), list) else str(c.get("source", "")) for c in cells if c.get("cell_type") == "markdown")
+        rest = extract_heading(markdown.splitlines())[1]
     words = "\n".join(rest).count(" ") + 1
     values["word-count"] = words
     values["reading-time"] = -(-words // WORDS_PER_MINUTE)
@@ -259,6 +276,49 @@ def _contents(page: Any, spec: dict[str, Any], by_source: Mapping[str, Any]) -> 
     return out
 
 
+def raw_items(page: Any, spec: dict[str, Any], by_source: Mapping[str, Any], resources: Sequence[str]) -> list[Item]:
+    """The site's files (its resources, not pages) a listing's ``contents`` names, as
+    Quarto lists a raw file: a link to it, its name and modification time."""
+    fake = {r: None for r in resources if r not in by_source and not r.endswith((".yml", ".yaml"))}
+    out = []
+    contents = spec.get("contents", "*")
+    globs = contents if isinstance(contents, list) else [contents]
+    matched = _contents(page, {"contents": globs}, {r: r for r in fake})
+    for rel in matched:
+        path = Path(rel)
+        mtime = path.stat().st_mtime_ns // 1_000_000
+        values = {"path": "/" + rel, "filename": path.name, "file-modified": (datetime.fromtimestamp(mtime / 1000), mtime)}
+        out.append(Item(values=values, url=rel, raw=True))
+    return out
+
+
+def yaml_items(page: Any, spec: dict[str, Any]) -> list[Item]:
+    """The items of the YAML files a listing's ``contents`` names (Quarto's
+    listItemFromMeta): each an entry of the file, its ``path`` a link as it is."""
+    contents = spec.get("contents", [])
+    globs = contents if isinstance(contents, list) else [contents]
+    out = []
+    for glob in globs:
+        if not isinstance(glob, str) or glob.startswith("!") or not glob.endswith((".yml", ".yaml")):
+            continue
+        path = page.path.parent / glob
+        if not path.is_file():
+            continue
+        import yaml
+
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for meta in data if isinstance(data, list) else [data]:
+            if not isinstance(meta, dict):
+                continue
+            values = dict(meta)
+            if "author" in values and not isinstance(values["author"], list):
+                values["author"] = [values["author"]]
+            if "date" in values:
+                values["date"] = _when(values["date"])
+            out.append(Item(values=values, url=str(meta.get("path", "")), external=True))
+    return out
+
+
 def _order(items: list[Item], sort: list[tuple[str, str]]) -> list[Item]:
     """lodash's orderBy: by each field in turn, an item without the field last (first
     when descending), else stable."""
@@ -287,7 +347,8 @@ def hydrate(listing: Listing) -> None:
     if spec.get("categories") and kind in ("grid", "default") and "categories" not in fields:
         fields.append("categories")
     listing.fields = list(spec.get("fields", fields))
-    listing.sort_fields = list(spec.get("sort-fields", suggested if kind == "table" else DEFAULT_SORT_FIELDS))
+    listing.sort_fields = list(spec.get("sort-fields", suggested if kind in ("table", "custom") else DEFAULT_SORT_FIELDS))
+    listing.display = {**DISPLAY_NAMES, **{str(k): str(v) for k, v in (spec.get("field-display-names") or {}).items()}}
     listing.filter_fields = list(spec.get("filter-fields", fields))
     listing.links = list(spec.get("field-links", ["title", "filename"] if kind == "table" else []))
     listing.page_size = int(spec.get("page-size", PAGE_SIZE.get(kind, 25)))
@@ -315,7 +376,7 @@ def _sortable(listing: Listing) -> list[tuple[str, str, str]]:
     for name in listing.sort_fields:
         if name not in listing.fields:
             continue
-        shown = DISPLAY_NAMES.get(name, name)
+        shown = listing.display.get(name, name)
         kind = FIELD_TYPES.get(name)
         if kind == "date":
             out += [(f"listing-{name}-sort", "asc", f"{shown} - {LANGUAGE['date-asc']}"), (f"listing-{name}-sort", "desc", f"{shown} - {LANGUAGE['date-desc']}")]
@@ -376,6 +437,62 @@ def _cell(listing: Listing, item: Item, name: str, href: str, date_format: Optio
     return f'<span class="listing-{name}">{text}</span>'
 
 
+def custom_markdown(listing: Listing, root: str, date_format: Optional[str], render: Any) -> str:
+    """A listing of a site's own template (``template``), as Quarto writes it: the
+    filter and sort bar, the template's Markdown (``render``, the site's port of its EJS:
+    items, metadataAttrs, b64encode), the pagination."""
+    counter = iter(range(len(listing.items)))
+    by_id = {}
+    records = []
+    for item in listing.items:
+        record = dict(item.values)
+        record["path"] = item.url if item.external else f"{root}/{item.url}"
+        for name in FIELD_TYPES:
+            if FIELD_TYPES[name] == "date" and isinstance(record.get(name), tuple):
+                record[name] = _shown(listing, item, name, date_format)
+        if isinstance(record.get("author"), list):
+            record["author"] = ", ".join(str(a) for a in record["author"]) or None
+        if "description" in record or not item.external:
+            record["description"] = _description(listing, item) if item.values.get("description") is not None else None
+        record = {k: v for k, v in record.items() if v is not None}
+        by_id[id(record)] = item
+        records.append(record)
+    attrs = lambda record: _attrs(listing, by_id[id(record)], next(counter))
+    body = render(records, attrs, _b64)
+    body = re.sub(r"(\r\n|\r|\n){2,}", lambda m: m.group(1) * 2, body)
+    filter_bar = filter_markdown(listing)
+    end = f'```{{=html}}\n<div class="listing-no-matching d-none">{LANGUAGE["no-matches"]}</div>'
+    if listing.page_size < len(listing.items):
+        end += f'\n<nav id="{listing.id}-pagination" class="listing-pagination" aria-label="Page Navigation">\n<ul class="pagination"></ul>\n</nav>'
+    return "\n".join([filter_bar, body, end + "\n```"])
+
+
+def filter_markdown(listing: Listing) -> str:
+    """Quarto's _filter.ejs.md: the sort menu and the filter box."""
+    out = []
+    sortable = _sortable(listing)
+    if listing.sort_ui or listing.filter_ui:
+        out.append("```{=html}\n<div class=\"listing-actions-group\">")
+        if listing.sort_ui and sortable:
+            out.append(
+                '<div class="input-group input-group-sm quarto-listing-sort">\n<span class="input-group-text"><i class="bi bi-sort-down"></i></span>\n'
+                f'<select id="listing-{listing.id}-sort" class="form-select" aria-label="{LANGUAGE["order-by"]}" '
+                f"onChange=\"window['quarto-listings']['listing-{listing.id}'].sort(this.options[this.selectedIndex].value, {{ order: this.options[this.selectedIndex].getAttribute('data-direction')}})\">\n"
+                f'<option value="" disabled="" selected="" hidden="">{LANGUAGE["order-by"]}</option>\n'
+                f'<option value="index" data-direction="asc">{LANGUAGE["order-by-default"]}</option>'
+            )
+            for target, direction, words in sortable:
+                out.append(f'<option value="{target}" data-direction="{direction}">\n{html.escape(words)}\n</option>')
+            out.append("</select>\n</div>")
+        if listing.filter_ui:
+            out.append(
+                '<div class="input-group input-group-sm quarto-listing-filter">\n<span class="input-group-text"><i class="bi bi-search"></i></span>\n'
+                f'<input type="text" class="search form-control" placeholder="{LANGUAGE["filter"]}" />\n</div>'
+            )
+        out.append("</div>\n```\n")
+    return "\n".join(out)
+
+
 def table_markdown(listing: Listing, root: str, date_format: Optional[str]) -> str:
     """The table listing's Markdown, as Quarto's templates write it (_filter.ejs.md,
     listing-table.ejs.md, _pagination.ejs.md)."""
@@ -403,7 +520,7 @@ def table_markdown(listing: Listing, root: str, date_format: Optional[str]) -> s
     sort_targets = {t for t, _, _ in sortable}
     head = []
     for name in listing.fields:
-        shown = html.escape(DISPLAY_NAMES.get(name, name))
+        shown = html.escape(listing.display.get(name, name))
         target = f"listing-{name}-sort" if _use_sort_target(listing, name) else f"listing-{name}"
         # Quarto's hasSort: the field, or its listing-name(-sort), among the sort menu's
         if listing.sort_ui and ({name, f"listing-{name}", f"listing-{name}-sort"} & sort_targets):
@@ -584,11 +701,34 @@ def categories_html(listings: Sequence[Listing], style: str) -> str:
     return "".join(out)
 
 
+def _template(page: Any, listing: Listing, config: Any) -> Any:
+    """The site's port of a listing's EJS template: ``[theme.listing-templates]`` maps
+    the template (from the site's folder) to ``file.py:function``, the site's own code
+    (``[site] local-code``)."""
+    import importlib.util
+
+    name = posixpath.normpath(posixpath.join(posixpath.dirname(page.source), listing.spec["template"]))
+    spec = getattr(config, "settings", {}).get("theme", {}).get("listing-templates", {}).get(name)
+    if spec is None:
+        return None
+    if not config.settings.get("site", {}).get("local-code", False):
+        raise ValueError(f"[theme.listing-templates] {name!r} is the site's own code: it runs only with [site] local-code = true")
+    file, _, function = str(spec).partition(":")
+    module_spec = importlib.util.spec_from_file_location(f"para_listing_template_{abs(hash(file))}", Path(file).resolve())
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return getattr(module, function or "render")
+
+
 def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
     """The listings of the site's pages: their variables, listings.json and Quarto's
     scripts (see the module's docstring)."""
     by_source = {p.source: p for p in pages}
     by_url = {p.url: p for p in pages}
+    # the site's files that are not pages ([resources] globs), which a listing may name
+    resources = sorted(
+        {p.as_posix() for g in getattr(config, "settings", {}).get("resources", {}).get("globs", []) for p in Path(".").glob(g) if p.is_file()}
+    )
     finishing: list[str] = []
     items: dict[str, Optional[Item]] = {}
     site_dir = Path(".")
@@ -604,12 +744,15 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         spec = _yaml(front).get("listing")
         listings = []
         for one in _listings(spec):
-            listing = Listing(id=str(one["id"]), type=str(one.get("type", "default")), spec=one)
+            kind = "custom" if isinstance(one.get("template"), str) else str(one.get("type", "default"))
+            listing = Listing(id=str(one["id"]), type=kind, spec=one)
             for other in _contents(page, one, by_source):
                 if other.source not in items:
                     items[other.source] = read_item(other, site_dir)
                 if items[other.source] is not None:
                     listing.items.append(items[other.source])
+            listing.items += raw_items(page, one, by_source, resources)
+            listing.items += yaml_items(page, one)
             hydrate(listing)
             listings.append(listing)
         if not listings:
@@ -625,6 +768,8 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
                 markdown = table_markdown(listing, root, fmt)
             elif listing.type == "default":
                 markdown = default_markdown(listing, root, fmt)
+            elif listing.type == "custom" and (render := _template(page, listing, config)) is not None:
+                markdown = custom_markdown(listing, root, fmt, render)
             else:
                 continue
             rendered[listing.id] = {"type": listing.type, "html": _to_html(markdown)}
@@ -649,6 +794,8 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         seen, hrefs = set(), []
         for listing in listings:
             for item in listing.items:
+                if item.external or item.raw:
+                    continue
                 if item.values["path"] not in seen:
                     seen.add(item.values["path"])
                     hrefs.append("/" + item.url)

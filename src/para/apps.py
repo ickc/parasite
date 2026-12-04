@@ -57,17 +57,30 @@ def _cdata(match: re.Match) -> str:
     return f"{open_tag}//<![CDATA[\n{body}\n//]]>{close}"
 
 
+# a start tag, and in its attributes a quoted value or a name without one
+START_TAG = re.compile(r"<([A-Za-z][\w:-]*)(\s[^<>]*?)(/?)>")
+BARE_ATTRIBUTE = re.compile(r"(\"[^\"]*\"|'[^']*')|(?<=\s)([A-Za-z_:][-\w:.]*)(?!\s*=)(?=[\s/]|$)")
+
+
+def _valued(match: re.Match[str]) -> str:
+    """A start tag whose attributes without a value (a source's <video controls>) have
+    an empty one, as HTML reads them (``controls=""``)."""
+    attrs = BARE_ATTRIBUTE.sub(lambda m: m.group(1) or f'{m.group(2)}=""', match.group(2))
+    return f"<{match.group(1)}{attrs}{match.group(3)}>"
+
+
 def xml_safe(html: str) -> str:
     """Drop what makes a page not well-formed XML: terminal escapes, C0 controls, and
     pandas' <style scoped> (an obsolete attribute without a value); close void elements
-    (``<link …>`` in a source's raw HTML) outside scripts and styles; and put inline
+    (``<link …>`` in a source's raw HTML) and give attributes without a value an empty
+    one (``<video controls>``), outside scripts and styles; and put inline
     JavaScript with ``<`` or ``&`` in a CDATA section, behind ``//`` comments, so that
     both an XML and an HTML parser read the same script."""
     html = XML_INVALID.sub("", ANSI_ESCAPE.sub("", html))
     html = SCRIPT.sub(_cdata, html)
     # void elements closed (raw HTML in a source: <link …>), but in scripts and styles
     parts = RAW_TEXT.split(html)
-    html = "".join(part if i % 2 else VOID.sub(r"<\1\2 />", part) for i, part in enumerate(parts))
+    html = "".join(part if i % 2 else VOID.sub(r"<\1\2 />", START_TAG.sub(_valued, part)) for i, part in enumerate(parts))
     return html.replace("<style scoped>", "<style>")
 
 
@@ -123,8 +136,8 @@ def read_md_to_ast(
     heading identifiers, crossref's numbers and citeproc's bibliography are the
     output's own), or for a notebook after parsing and before pandoc's filters.
     ``pandoc_filters`` False leaves out pandoc's filters (crossref, citeproc, Lua).
-    ``preprocess`` (the theme's) takes a Markdown source's text and path, and gives the
-    text pandoc reads; ``lua_api`` (the theme's) is run before the site's own Lua filters;
+    ``preprocess`` (the theme's) takes a Markdown source's or a notebook's text and path,
+    and gives the text pandoc reads (or the text and its format: a notebook as Markdown); ``lua_api`` (the theme's) is run before the site's own Lua filters;
     ``citeproc_auto`` runs citeproc on a source whose front matter names a bibliography.
     ``filters`` is the site's allow-list: the read filters the document chooses run
     after pandoc's (see :mod:`para.filters`).
@@ -138,10 +151,12 @@ def read_md_to_ast(
 
     with open(path, "r") as f:
         text = f.read()
-    if preprocess is not None and ext in MARKDOWN_EXTS:
-        text = preprocess(text, path)
     input_format = "markdown" if ext in MARKDOWN_EXTS else ext[1:]
-    front = front_matter_text(text) if ext in MARKDOWN_EXTS else None
+    if preprocess is not None and (ext in MARKDOWN_EXTS or ext == ".ipynb"):
+        # the theme's: Markdown, or a notebook made Markdown (text and its format)
+        made = preprocess(text, path)
+        text, input_format = made if isinstance(made, tuple) else (made, input_format)
+    front = front_matter_text(text) if input_format.startswith("markdown") else None
     if front is not None and re.search(r"^from\s*:", front, re.M):
         # the source's own reader, with its extensions (front matter `from`, as Quarto reads it)
         meta = convert_text(text, input_format=input_format, standalone=True).get_metadata("from", None)
@@ -158,14 +173,16 @@ def read_md_to_ast(
     if not pandoc_filters:
         # e.g. to list the media of every output of a source with content per profile
         options, _ = split_filter_options(options)
-    extra_args = options if out_dir is None else options + extract_media_options(ext, out_dir)
-    if ext in EMBEDDED_MEDIA_EXTS:
+    # a notebook made Markdown (the theme's preprocess) embeds nothing
+    embedded = ext in EMBEDDED_MEDIA_EXTS and input_format == ext[1:]
+    extra_args = options if out_dir is None or not embedded else options + extract_media_options(ext, out_dir)
+    if embedded:
         # pandoc reads the text from stdin: what the source links to is from its folder
         # (then the site's), as for a file pandoc reads itself
         extra_args = extra_args + [f"--resource-path={path.parent}{os.pathsep}."]
-    if select is not None and ext != ".ipynb":
+    if select is not None and input_format != "ipynb":
         text = select_text(text, select)
-    if select is None or ext != ".ipynb":
+    if select is None or input_format != "ipynb":
         doc = convert_text(text, input_format=input_format, standalone=True, extra_args=extra_args)
     else:
         # a notebook's cells are JSON: selected on its AST, before pandoc's filters

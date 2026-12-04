@@ -111,3 +111,12 @@ def test_select_text():
     profiles = Config().profiles
     assert select_text(text, profiles["html"]) == "# A\n\n# B\n\n::: {.columns}\nx\n:::\n\n\n# C\n"
     assert select_text(text, profiles["slides"]) == "# A\n\n\n# B\n\n```\n:::\n```\n\n# C\n"
+
+
+def test_xml_safe_bare_attributes():
+    from para.apps import xml_safe
+
+    out = xml_safe('<video controls preload="metadata" src="a.mp4"></video><input type="file" hidden><script>if (a<b) x("<i hidden>")</script>')
+    assert '<video controls="" preload="metadata" src="a.mp4">' in out and '<input type="file" hidden="" />' in out
+    # not in a script
+    assert '"<i hidden>"' in out
