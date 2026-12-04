@@ -87,3 +87,17 @@ def test_a_sites_own_lua_filter_needs_local_code(tmp_path, monkeypatch):
         Filter.from_spec("x", {"lua": "filters/x.lua"})
     f = Filter.from_spec("x", {"lua": "filters/x.lua"}, local_code=True)
     assert f.local and f.path == (tmp_path / "filters" / "x.lua").resolve()
+
+
+def test_lua_context(tmp_path):
+    from para.filters import LuaContext
+
+    site_filter = tmp_path / "f.lua"
+    site_filter.write_text("return {}\n")
+    api = tmp_path / "api.lua"
+    api.write_text("quarto = {}\n")
+    out = tmp_path / "w"
+    out.mkdir()
+    wrapper = LuaContext('/a "b"/x.md', "/site", str(api)).wrap(site_filter, out).read_text()
+    assert 'PARA = { input_file = "/a \\"b\\"/x.md", project_directory = "/site" }' in wrapper
+    assert f'dofile("{api}")' in wrapper and wrapper.rstrip().endswith(f'return dofile("{site_filter}")')

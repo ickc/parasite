@@ -107,6 +107,9 @@ sidebars = []
 # what names a page `auto` lists: "page", its title; "markdown", its front matter's
 # title, else its first heading's Markdown as written (as Quarto's auto names it)
 titles = "page"
+# the text the configuration gives (an item's `text`, a section's name) is Markdown:
+# smart punctuation, as Quarto writes it
+text-markdown = false
 page-navigation = false
 collapse-level = 2
 # the navbar: links and { text, menu = [ … ] }, at its left and right (Quarto's

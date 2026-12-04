@@ -16,6 +16,9 @@ search form, …), and a ``[theme]`` table of its own:
   written: what pages show of other pages (the quarto theme's listings);
 - ``preprocess``: an importable ``module:function`` taking a Markdown source's text and
   path, giving the text pandoc reads (Quarto's includes);
+- ``lua-api``: a Lua file, relative to the folder, run before each of a site's own Lua
+  filters, with ``PARA`` set (``input_file``, ``project_directory``): the API those
+  filters expect (the quarto theme's: Quarto's ``quarto`` table);
 - ``files``: folders of the theme copied whole into the output: theme folder = output
   folder;
 - ``vars``: template variables of every page (a page's own metadata wins), raw HTML or
@@ -81,6 +84,8 @@ def load(name: str, base: Path = Path()) -> dict[str, Any]:
     theme["templates"] = {k: str(dir / v) for k, v in theme.get("templates", {}).items()}
     theme.setdefault("nav", {})
     theme["files"] = {str(dir / k): v for k, v in theme.get("files", {}).items()}
+    if "lua-api" in theme:
+        theme["lua-api"] = str(dir / theme["lua-api"])
     theme.setdefault("vars", {})
     res["theme"] = theme
     return res

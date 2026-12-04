@@ -38,6 +38,7 @@ is the text as an identifier), and ``navbar``, true if there is one.
 
 from __future__ import annotations
 
+import functools
 import posixpath
 import re
 from dataclasses import dataclass, field
@@ -335,14 +336,31 @@ def _contents(entry: Mapping[str, Any]) -> dict[str, Any]:
     return {"href": entry["href"], "text": entry["title"]}
 
 
-def resolve(spec: Any, records: Mapping[str, Record], titles: Mapping[str, str] = {}) -> list[Item]:
+@functools.lru_cache(maxsize=None)
+def smart(text: str) -> str:
+    """``text`` with pandoc's smart punctuation (Markdown read, plain text written):
+    curly quotes, dashes, ellipses."""
+    import subprocess  # nosec
+
+    if not re.search(r"['\"]|--|\.\.\.", text):
+        return text
+    out = subprocess.run(  # nosec
+        ["pandoc", "--from=markdown", "--to=plain", "--wrap=none"], input=text, capture_output=True, text=True, check=True
+    ).stdout
+    return out.strip() or text
+
+
+def resolve(spec: Any, records: Mapping[str, Record], titles: Mapping[str, str] = {}, markdown: bool = False) -> list[Item]:
     """The sidebar's items from ``[navigation] sidebar``; ``records`` by source;
-    ``titles``, by source, the names ``auto`` gives them (else their titles)."""
+    ``titles``, by source, the names ``auto`` gives them (else their titles); with
+    ``markdown``, the text the configuration gives has smart punctuation (Quarto's)."""
     counter = [0]
+    given = smart if markdown else (lambda text: text)
     if isinstance(spec, str):
         spec = [{"auto": True if spec == "auto" else spec}]
 
-    def link(value: Any, text: str = "") -> Item:
+    def link(value: Any, text: str = "", as_given: Any = given) -> Item:
+        text = as_given(text) if text else text
         source = posixpath.normpath(value)
         record = records.get(source)
         if record is not None:
@@ -351,34 +369,36 @@ def resolve(spec: Any, records: Mapping[str, Record], titles: Mapping[str, str] 
         local = not urlsplit(value).scheme and not value.startswith(("/", "#"))
         return Item(text=text or value, url=value, external=True, local=local)
 
-    def items(values: Sequence[Any]) -> list[Item]:
+    def items(values: Sequence[Any], raw: bool = False) -> list[Item]:
+        # what auto makes is named as it is (its pages' names, not the configuration's)
+        as_given = (lambda text: text) if raw else given
         res: list[Item] = []
         for value in values:
             if isinstance(value, str):
-                res.append(link(value))
+                res.append(link(value, as_given=as_given))
             elif not isinstance(value, dict):
                 raise NavigationError(f"[navigation] sidebar: {value!r} is not a path or a table")
             elif "auto" in value:
-                res.extend(items(auto_contents(value["auto"], records, titles)))
+                res.extend(items(auto_contents(value["auto"], records, titles), raw=True))
             elif "section" in value or "contents" in value or "menu" in value:
                 counter[0] += 1
-                item = Item(text=str(value.get("section", value.get("text", ""))), section=True, id=counter[0])
+                item = Item(text=as_given(str(value.get("section", value.get("text", "")))), section=True, id=counter[0])
                 if "href" in value:
                     item.url = link(value["href"]).url
-                item.children = items(value.get("contents", value.get("menu", [])))
+                item.children = items(value.get("contents", value.get("menu", [])), raw)
                 res.append(item)
             elif "href" in value:
-                item = link(value["href"], str(value.get("text", "")))
+                item = link(value["href"], str(value.get("text", "")), as_given)
                 if "icon" in value:
                     item.icon = str(value["icon"])
                     # an icon alone has no text
-                    item.text = str(value.get("text", ""))
+                    item.text = as_given(str(value.get("text", "")))
                 item.label = str(value.get("aria-label", ""))
                 res.append(item)
             elif str(value.get("text", "")).strip() == "---":
                 res.append(Item(text="", divider=True))
             elif "text" in value:
-                res.append(Item(text=str(value["text"]), header=True))
+                res.append(Item(text=as_given(str(value["text"])), header=True))
             else:
                 raise NavigationError(f"[navigation] sidebar: {value!r} has no href, section or auto")
         return res

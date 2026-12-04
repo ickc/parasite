@@ -207,11 +207,14 @@ INCLUDE = re.compile(r"\{\{<\s*include\s+(\S+?)\s*>\}\}")
 
 def preprocess(text: str, path: Path, depth: int = 0) -> str:
     """Quarto's ``{{< include file >}}``: the file's text, from the including file's
-    folder (inside code blocks too), its own includes expanded."""
+    folder (``/file`` from the site's), inside code blocks too, its own includes
+    expanded."""
     from para import deps
 
     def expand(match: re.Match[str]) -> str:
-        target = (path.parent / match.group(1).strip("'\"")).resolve()
+        name = match.group(1).strip("'\"")
+        # from the project's root (the site's folder) if it starts with /
+        target = (Path.cwd() / name.lstrip("/") if name.startswith("/") else path.parent / name).resolve()
         deps.touch(target)
         included = target.read_text(encoding="utf-8")
         return preprocess(included, target, depth + 1) if depth < 10 else included
@@ -237,6 +240,7 @@ FOOTNOTES = re.compile(
 )
 
 
+LOCAL_URL = re.compile(r'(\s(?:href|src)=")((?![a-zA-Z][a-zA-Z0-9+.-]*:|//)[^"]*%20[^"]*)"')
 NUMBERED_LINE = re.compile(r'<span id="(cb\d+-(\d+))"><a href="#\1">')
 TOKEN = re.compile(
     r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<(script|style)\b[^>]*>.*?</\1\s*>|<(/?)([A-Za-z][\w:-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>",
@@ -312,6 +316,8 @@ def postprocess(html: str) -> str:
     footnotes in the appendix, under a heading; the grid around column layouts; the
     numbered code lines' labels."""
     html = column_grid(TABLE_WIDTH.sub(r"\1", html))
+    # a local URL's spaces as they are (pandoc writes %20)
+    html = LOCAL_URL.sub(lambda m: m.group(1) + m.group(2).replace("%20", " ") + '"', html)
     # a numbered code block's line links are labelled with their numbers
     html = NUMBERED_LINE.sub(r'<span id="\1"><a href="#\1" aria-label="\2">', html)
     return FOOTNOTES.sub(
@@ -490,7 +496,8 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
         elif isinstance(elem, pf.Image):
             if "img-fluid" not in elem.classes:
                 elem.classes.insert(0, "img-fluid")
-            if (alt := elem.attributes.pop("fig-alt", None)) is not None and not isinstance(elem.parent, pf.Plain | pf.Link):
+            # outside a figure (whose own alt figure() sets)
+            if not isinstance(elem.parent, pf.Plain | pf.Link) and (alt := elem.attributes.pop("fig-alt", None)) is not None:
                 elem.content = [pf.Str(alt)]
         elif isinstance(elem, pf.Figure):
             return figure(elem)

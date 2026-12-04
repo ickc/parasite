@@ -408,6 +408,7 @@ class Config(LiveConfig):
                     extra_options=extra,
                     conversion=page.convert,
                     preprocess=preprocess,
+                    lua_api=str(self.settings["theme"].get("lua-api", "")),
                 )
 
         def read(page: Page, post: bool) -> Record:
@@ -537,11 +538,16 @@ class Config(LiveConfig):
             if nav.get("titles") == "markdown"
             else {}
         )
-        sidebar = navigation.resolve(nav["sidebar"], by_source, titles) if nav["sidebar"] else []
+        markdown_text = bool(nav.get("text-markdown", False))
+        sidebar = navigation.resolve(nav["sidebar"], by_source, titles, markdown_text) if nav["sidebar"] else []
         # the named sidebars (Quarto's website.sidebar as a list): a page has the one
         # that lists it (else none), and a navbar item "sidebar:id" is a menu of one
         sidebars = {
-            str(one["id"]): (navigation.resolve(one.get("contents", []), by_source, titles), str(one.get("title", one["id"])), int(one.get("collapse-level", nav["collapse-level"])))
+            str(one["id"]): (
+                navigation.resolve(one.get("contents", []), by_source, titles, markdown_text),
+                navigation.smart(str(one.get("title", one["id"]))) if markdown_text else str(one.get("title", one["id"])),
+                int(one.get("collapse-level", nav["collapse-level"])),
+            )
             for one in nav.get("sidebars", [])
         }
 
@@ -553,7 +559,7 @@ class Config(LiveConfig):
                     items, title, _ = sidebars[ref[len("sidebar:") :]]
                     out.append(navigation.sidebar_menu(items, title))
                 else:
-                    out += navigation.resolve([value], by_source, titles)
+                    out += navigation.resolve([value], by_source, titles, markdown_text)
             return out
 
         navbar = {side: navbar_side(nav["navbar"].get(side, [])) for side in ("left", "right")}

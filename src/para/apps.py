@@ -22,7 +22,7 @@ from .media import (
     relative_root_urls,
 )
 from .data import MARKDOWN_EXTS, front_matter_text
-from .filters import chosen, run
+from .filters import LuaContext, chosen, run
 from .lang import convert
 from .panflute_filters import meta_append, select_content, select_text
 
@@ -108,6 +108,7 @@ def read_md_to_ast(
     extra_options: Sequence[str] = (),
     conversion: str = "",
     preprocess: Optional[Callable[[str, Path], str]] = None,
+    lua_api: str = "",
 ) -> pf.elements.Doc:
     """Read from markdown to panflute AST
 
@@ -121,7 +122,7 @@ def read_md_to_ast(
     output's own), or for a notebook after parsing and before pandoc's filters.
     ``pandoc_filters`` False leaves out pandoc's filters (crossref, citeproc, Lua).
     ``preprocess`` (the theme's) takes a Markdown source's text and path, and gives the
-    text pandoc reads.
+    text pandoc reads; ``lua_api`` (the theme's) is run before the site's own Lua filters.
     ``filters`` is the site's allow-list: the read filters the document chooses run
     after pandoc's (see :mod:`para.filters`).
     ``extra_options`` are the page's own pandoc options (its language, its primary's
@@ -176,7 +177,8 @@ def read_md_to_ast(
             claim=claim,
         )
 
-    doc = run(chosen(filters, "read", doc.get_metadata("filters"), str(path), ext=ext), doc)
+    context = LuaContext(str(path.resolve()), str(Path.cwd()), lua_api)
+    doc = run(chosen(filters, "read", doc.get_metadata("filters"), str(path), ext=ext), doc, context)
     if out_dir is not None:
         doc = relative_root_urls(doc, out_dir, output_dir)
     if conversion:

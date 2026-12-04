@@ -19,7 +19,6 @@ type, grid and custom templates are not.
 from __future__ import annotations
 
 import base64
-import calendar
 import functools
 import hashlib
 import html
@@ -126,13 +125,12 @@ def _yaml(text: Optional[str]) -> dict[str, Any]:
 
 def _when(value: Any) -> Optional[tuple[datetime, int]]:
     """A date of the front matter, as Quarto reads it: the time shown (local) and its
-    milliseconds since the epoch. A YAML date is midnight UTC (js-yaml's), a string's
-    date midnight local time."""
+    milliseconds since the epoch; a date is midnight local time."""
     if isinstance(value, datetime):
         return value, int(value.timestamp() * 1000)
     if isinstance(value, date):
-        ms = calendar.timegm(value.timetuple()) * 1000
-        return datetime.fromtimestamp(ms / 1000), ms
+        when = datetime(value.year, value.month, value.day)
+        return when, int(time.mktime(when.timetuple()) * 1000)
     if isinstance(value, str):
         try:
             when = datetime.fromisoformat(value.strip())
@@ -371,7 +369,8 @@ def _cell(listing: Listing, item: Item, name: str, href: str, date_format: Optio
     if name == "description":
         text = _description(listing, item)
     else:
-        text = html.escape(_js_string(value)) if value not in (None, "") else "&nbsp;"
+        # as Markdown, unescaped (as Quarto's templates write a value)
+        text = _js_string(value) if value not in (None, "") else "&nbsp;"
     if name in listing.links:
         return f'<a href="{href}" class="{name} listing-{name}">{text}</a>'
     return f'<span class="listing-{name}">{text}</span>'
@@ -441,7 +440,7 @@ def _description(listing: Listing, item: Item) -> str:
     paragraph of its page (filled in after the build: :func:`finish`)."""
     value = item.values.get("description")
     if value is not None and value is not PLACEHOLDER:
-        return html.escape(_js_string(value))
+        return _js_string(value)
     return DESCRIPTION.format(max=int(listing.spec.get("max-description-length", MAX_DESCRIPTION)), file=item.url)
 
 
@@ -476,9 +475,9 @@ def default_markdown(listing: Listing, root: str, date_format: Optional[str]) ->
             out.append(f'```{{=html}}\n<div class="thumbnail"><a href="{href}" class="no-external-icon">\n{inner}\n</a></div>\n```\n')
         out.append("::: {.body}\n")
         if "title" in fields:
-            out.append(f'<h3 class="no-anchor listing-title"><a href="{href}" class="no-external-icon">{html.escape(_js_string(item.values.get("title") or ""))}</a></h3>')
+            out.append(f'<h3 class="no-anchor listing-title"><a href="{href}" class="no-external-icon">{_js_string(item.values.get("title") or "")}</a></h3>')
             if "subtitle" in fields and text(item.values.get("subtitle")):
-                out.append(f'<div class="listing-subtitle"><a href="{href}" class="no-external-icon">{html.escape(_js_string(item.values["subtitle"]))}</a></div>')
+                out.append(f'<div class="listing-subtitle"><a href="{href}" class="no-external-icon">{_js_string(item.values["subtitle"])}</a></div>')
             out.append("")
         if "categories" in fields and item.values.get("categories"):
             cats = "\n".join(
@@ -491,14 +490,14 @@ def default_markdown(listing: Listing, root: str, date_format: Optional[str]) ->
         if has_meta:
             out.append(f'```{{=html}}\n<a href="{href}" class="no-external-icon">\n```\n')
         if "date" in fields and shown.get("date"):
-            out.append(f'<div class="listing-date">{html.escape(str(shown["date"]))}</div>\n')
+            out.append(f'<div class="listing-date">{shown["date"]}</div>\n')
         if "author" in fields and shown.get("author"):
-            out.append(f'<div class="listing-author">{html.escape(str(shown["author"]))}</div>\n')
+            out.append(f'<div class="listing-author">{shown["author"]}</div>\n')
         if "reading-time" in fields and shown.get("reading-time"):
             out.append(f'```{{=html}}\n<div class="listing-reading-time">{html.escape(str(shown["reading-time"]))}</div>\n```\n')
         for f in other:
             if shown.get(f) is not None:
-                out.append(f'<div class="metadata-value listing-{f}">{html.escape(_js_string(shown[f]))}</div>\n')
+                out.append(f'<div class="metadata-value listing-{f}">{_js_string(shown[f])}</div>\n')
         if has_meta:
             out.append("```{=html}\n</a>\n```\n")
         out.append(":::\n\n:::\n")

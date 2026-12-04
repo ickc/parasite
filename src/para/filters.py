@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
 from panflute.tools import convert_text
 
@@ -180,21 +180,60 @@ def chosen(
     return res
 
 
-def run(chain: Iterable[Filter], doc: Doc) -> Doc:
+@dataclass(frozen=True)
+class LuaContext:
+    """What a site's own Lua filter is run with: the source's and the site's folders,
+    and the theme's Lua API (``[theme] lua-api``), run before it."""
+
+    input_file: str
+    project_directory: str
+    api: str = ""
+
+    def wrap(self, path: Path, folder: Path) -> Path:
+        """A Lua filter in ``folder`` that sets ``PARA``, runs the API, then the filter
+        ``path`` (its returned filters, else its global functions)."""
+        def q(text: object) -> str:
+            """A Lua string literal (UTF-8 as it is)."""
+            return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+        lines = [f"PARA = {{ input_file = {q(self.input_file)}, project_directory = {q(self.project_directory)} }}"]
+        if self.api:
+            lines.append(f"dofile({q(self.api)})")
+        lines.append(f"return dofile({q(path)})")
+        out = folder / f"{len(list(folder.iterdir()))}-{path.name}"
+        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return out
+
+
+def lua_filter_args(chain: Iterable[Filter], context: Optional[LuaContext], folder: Optional[Path]) -> list[str]:
+    """The ``--lua-filter`` options of ``chain``'s Lua filters, a site's own wrapped in
+    ``context`` (written into ``folder``)."""
+    return [
+        f"--lua-filter={context.wrap(f.path, folder) if f.local and context is not None and folder is not None else f.path}"
+        for f in chain
+        if f.lua
+    ]
+
+
+def run(chain: Iterable[Filter], doc: Doc, context: Optional[LuaContext] = None) -> Doc:
     """``doc`` through ``chain``: Python in process, consecutive Lua filters in one pandoc
-    call."""
-    lua: list[str] = []
+    call; a site's own Lua filters with ``context`` (:class:`LuaContext`)."""
+    import tempfile
 
-    def flush(doc: Doc) -> Doc:
-        if not lua:
-            return doc
-        args = [f"--lua-filter={path}" for path in lua]
-        lua.clear()
-        return convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=args)
+    lua: list[Filter] = []
 
-    for f in chain:
-        if f.lua:
-            lua.append(str(f.path))
-        else:
-            doc = f.function(flush(doc))
-    return flush(doc)
+    with tempfile.TemporaryDirectory() as tmp:
+
+        def flush(doc: Doc) -> Doc:
+            if not lua:
+                return doc
+            args = lua_filter_args(lua, context, Path(tmp))
+            lua.clear()
+            return convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=args)
+
+        for f in chain:
+            if f.lua:
+                lua.append(f)
+            else:
+                doc = f.function(flush(doc))
+        return flush(doc)

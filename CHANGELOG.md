@@ -25,6 +25,11 @@
   list): a page has the one that lists it, and a navbar item `"sidebar:id"` is a menu
   of one.
 - **`.qmd` sources** are read as Markdown.
+- **A theme's Lua API:** `[theme] lua-api`, run before each of the site's own Lua
+  filters with the source's and the site's paths (the quarto theme's: the parts of
+  Quarto's `quarto` table such filters use).
+- **Navigation text as Markdown:** `[navigation] text-markdown` gives the text the
+  configuration names (not the pages' titles) pandoc's smart punctuation (Quarto's).
 - **Folders' metadata:** `[read] directory-metadata` names a file (Quarto's
   `_metadata.yml`) whose metadata every source below its folder has, under its own.
 - **Pages are well-formed XML** in more cases: inline JavaScript with `<` or `&` is in a

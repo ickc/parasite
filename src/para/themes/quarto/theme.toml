@@ -8,6 +8,8 @@ templates = { post = "templates/page.html", index = "templates/page.html", slide
 files = { site_libs = "site_libs" }
 # what Quarto does to pandoc's HTML that a filter cannot (an installed module:function)
 postprocess = "para.themes.quarto:postprocess"
+# Quarto's Lua API (its `quarto` table), for a site's own Lua filters
+lua-api = "lua/quarto.lua"
 # Quarto's includes ({{< include file >}}), before pandoc reads a source
 preprocess = "para.themes.quarto:preprocess"
 # Quarto's listings: what a page's listing shows of the pages it lists
@@ -71,6 +73,7 @@ search-options = """{
 
 [navigation]
 titles = "markdown"
+text-markdown = true
 
 # a folder's metadata, Quarto's
 [read]

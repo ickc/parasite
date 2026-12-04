@@ -101,3 +101,10 @@ def test_sidebar_menu():
     assert [(i.text, i.url, i.header) for i in menu.children] == [
         ("Notes", "", True), ("A", "notes/a.html", False), ("Sub", "notes/sub/c.html", False), ("Other", "other.html", False)
     ]
+
+
+def test_smart_text():
+    from para.navigation import smart
+
+    assert smart("Maintainer's guide") == "Maintainer’s guide"
+    assert smart("plain") == "plain"
