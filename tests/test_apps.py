@@ -50,7 +50,7 @@ def test_xml_safe():
     assert apps.xml_safe("<script>a()</script>") == "<script>a()</script>"
     # a comment holds no "--" nor ends with "-"; a script's are its own
     assert apps.xml_safe("<!-- pandoc --to=html ---><!-- ok -->") == "<!-- pandoc - -to=html - --><!-- ok -->"
-    assert apps.xml_safe("<script><!-- a--b --></script>") == "<script><!-- a--b --></script>"
+    assert apps.xml_safe("<script><!-- a--b --></script>") == "<script>//<![CDATA[\n<!-- a--b -->\n//]]></script>"
 
 
 def test_mathjax_bold_ell():
