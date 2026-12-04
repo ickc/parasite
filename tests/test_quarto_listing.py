@@ -30,7 +30,7 @@ def test_site_hook(tmp_path):
     a = page(tmp_path, "notes/a.md", "---\ndate: 2026-11-06\ncategories: [x, y]\n---\n\n# A heading\n\nfour words in here\n")
     b = page(tmp_path, "notes/b.md", "---\ntitle: B\ndate: 2026-11-07\n---\n")
     c = page(tmp_path, "notes/sub/c.md", "---\ntitle: C\ndate: '2026-11-08'\n---\n")
-    made = listing.site_hook([index, a, b, c], SimpleNamespace(theme_vars={"date-format": "YYYY-MM-DD"}))
+    made = listing.site_hook([index, a, b, c], SimpleNamespace(theme_vars={"date-format": "YYYY-MM-DD"}, site_url=""))
     variables = made["pages"]["notes/index.md"]
     table = variables["quarto-listings"]["listing"]["html"]
     # newest first, the excluded page out, the title from the first heading
@@ -47,7 +47,7 @@ def test_site_hook(tmp_path):
 def test_default_listing_and_finish(tmp_path):
     index = page(tmp_path, "a/index.qmd", "---\ntitle: A\nlisting: default\n---\n")
     item = page(tmp_path, "a/b.md", "---\ntitle: B\nsubtitle: The b\n---\n\nFirst, [linked](x.html) paragraph.\n")
-    made = listing.site_hook([index, item], SimpleNamespace(theme_vars={}))
+    made = listing.site_hook([index, item], SimpleNamespace(theme_vars={}, site_url=""))
     html = made["pages"]["a/index.qmd"]["quarto-listings"]["listing"]["html"]
     assert 'class="quarto-post image-right"' in html and '<div class="listing-subtitle">' in html
     assert "<!-- desc(5A0113B34292)[max=175]:a/b.html -->" in html
@@ -68,3 +68,14 @@ def test_default_listing_and_finish(tmp_path):
 def test_truncate():
     assert listing.truncate_text("one two three four", 9) == "one two…"
     assert listing.truncate_text("short", 9) == "short"
+
+
+def test_sitemap(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    a = page(tmp_path, "a.md", "# A\n")
+    b = page(tmp_path, "b.md", "---\ndraft: true\n---\n")
+    made = listing.site_hook([a, b], SimpleNamespace(theme_vars={}, site_url="https://e.org/x/"))
+    xml = made["files"]["sitemap.xml"]
+    assert "<loc>https://e.org/x/a.html</loc>" in xml and "b.html" not in xml
+    assert made["files"]["robots.txt"] == "Sitemap: https://e.org/x/sitemap.xml\n"
+    assert made["pages"]["a.md"]["quarto-site-url-regex"] == "https:\\/\\/e\\.org\\/x"
