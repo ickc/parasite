@@ -29,7 +29,7 @@ import re
 import subprocess  # nosec
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import quote
@@ -656,6 +656,14 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         index.append({"listing": "/" + page.url, "items": hrefs})
     if finishing:
         out["finish"] = functools.partial(finish, sorted(set(finishing)))
+    # Quarto's sitemap and robots.txt, for a site with a URL ([site] url, its site-url),
+    # and its links to the site's URL internal
+    if config.site_url:
+        out["files"].update(sitemap(pages, str(config.site_url)))
+        # (para.site ends the URL with a slash; site-url is written without one)
+        pattern = str(config.site_url).rstrip("/").replace(".", "\\.").replace("/", "\\/")
+        for page in pages:
+            out["pages"].setdefault(page.source, {})["quarto-site-url-regex"] = pattern
     # mermaid's scripts, in a site with a mermaid cell
     if any(p.path.suffix in (".md", ".qmd") and MERMAID.search(p.path.read_text(encoding="utf-8")) for p in pages):
         for lib in sorted(DIAGRAM_LIBS.rglob("*")):
@@ -861,3 +869,23 @@ def finish(pages: Sequence[str], output_dir: Path) -> None:
                 new = new.replace(placeholder, empty, 1)
         if new != text:
             path.write_text(new, encoding="utf-8")
+
+
+def sitemap(pages: Sequence[Any], site_url: str) -> dict[str, str]:
+    """Quarto's sitemap.xml (each page's URL, and its source's modification time) and
+    robots.txt (unless the site has its own); the pages in their sources' order."""
+    base = site_url if site_url.endswith("/") else site_url + "/"
+    entries = []
+    for page in sorted(pages, key=lambda p: p.source):
+        meta = _yaml(split_front_matter(page.path.read_text(encoding="utf-8"))[0]) if page.path.suffix in (".md", ".qmd") else {}
+        if meta.get("draft"):
+            continue
+        mtime = page.path.stat().st_mtime_ns // 1_000_000
+        when = datetime.fromtimestamp(mtime / 1000, tz=timezone.utc)
+        lastmod = when.strftime("%Y-%m-%dT%H:%M:%S.") + f"{mtime % 1000:03d}Z"
+        loc = html.escape(html.escape(base + page.url))
+        entries.append(f"  <url>\n    <loc>{loc}</loc>\n    <lastmod>{lastmod}</lastmod>\n  </url>\n")
+    files = {"sitemap.xml": '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(entries) + "</urlset>\n"}
+    if not Path("robots.txt").is_file():
+        files["robots.txt"] = f"Sitemap: {base}sitemap.xml\n"
+    return files

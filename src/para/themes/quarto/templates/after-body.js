@@ -119,7 +119,11 @@
     }
       var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
       var mailtoRegex = new RegExp(/^mailto:/);
+$if(quarto-site-url-regex)$
+        var filterRegex = new RegExp("$quarto-site-url-regex$");
+$else$
         var filterRegex = new RegExp('/' + window.location.host + '/');
+$endif$
       var isInternal = (href) => {
           return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
       }
