@@ -171,7 +171,8 @@ def rebase_relative_urls(
             if not is_image:
                 return None
             new = copy_media(file, out_dir, convert_pdf=convert_pdf, claim=claim).name
-        if new == url_path:
+        # (the URL as written if it names the same file: ./a.svg stays ./a.svg)
+        if new in (url_path, posixpath.normpath(url_path)):
             return None
         # keep the quoting style of the original
         return parts._replace(path=quote(new) if "%" in parts.path else new).geturl()

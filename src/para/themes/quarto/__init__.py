@@ -268,6 +268,13 @@ def _first_paragraph(doc: pf.Doc) -> str:
     return ""
 
 
+def _block_markdown(text: str) -> str:
+    """Markdown as HTML blocks."""
+    return subprocess.run(  # nosec
+        ["pandoc", "--from=markdown", "--to=html", "--wrap=none"], input=text, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
 def _plain_markdown(text: str) -> str:
     """Markdown as plain text (smart quotes and all)."""
     return subprocess.run(  # nosec
@@ -640,10 +647,16 @@ RAW_TABLE = re.compile(r"<table\b([^>]*)>(.*?)</table>", re.S)
 TR_TAG = re.compile(r"<tr\b([^>]*)>")
 
 
+# a raw table Quarto leaves as it is (made by a filter on a page whose source has none)
+RAW_TABLE_KEEP = " data-quarto-keep-table"
+
+
 def _raw_table(m: re.Match[str]) -> str:
     """A table of a source's raw HTML (pandoc's carry caption-top) as Quarto writes the
     table it reads it as: Bootstrap's classes, the rows' classes, the header cells' role."""
     attrs, inner = m.group(1), m.group(2)
+    if RAW_TABLE_KEEP in attrs:
+        return m.group(0).replace(RAW_TABLE_KEEP, "", 1)
     cls = CLASS_ATTR.search(attrs)
     classes = cls.group(1).split() if cls else []
     # a listing's table is placed after Quarto reads the page's tables
@@ -1298,6 +1311,28 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
         doc.metadata["quarto-fullcontent"] = pf.MetaBool(True)
     doc.metadata["quarto-margin"] = pf.MetaBool(margin)
     # the repo actions in the footer too: only on a small screen if in the TOC
+    if announcement := _meta_text(doc, "announcement"):
+        import hashlib
+
+        icon = _meta_text(doc, "announcement-icon")
+        position = _meta_text(doc, "announcement-position") or "above-navbar"
+        markup = (
+            f'<div id="quarto-announcement" data-announcement-id="{hashlib.md5(announcement.encode("utf-8")).hexdigest()}" '  # nosec
+            f'class="alert alert-{html.escape(_meta_text(doc, "announcement-type") or "primary")} hidden">'
+            + (f'<i class="bi bi-{html.escape(icon)} quarto-announcement-icon"></i>' if icon else "")
+            + f'<div class="quarto-announcement-content">\n{_block_markdown(announcement)}\n</div>'
+            + ('<i class="bi bi-x-lg quarto-announcement-action"></i>' if _meta_text(doc, "announcement-dismissable") != "false" else "")
+            + "</div>"
+        )
+        key = "quarto-announcement-below" if position == "below-navbar" else "quarto-announcement-above"
+        doc.metadata[key] = pf.MetaBlocks(pf.RawBlock(markup, format="html"))
+    if not doc.get_metadata("quarto-raw-tables", False):
+        # (no raw table in the source: Quarto reads none, a filter's included)
+        def keep(elem: pf.Element, doc: pf.Doc) -> None:
+            if isinstance(elem, pf.RawBlock) and elem.format == "html" and "<table" in elem.text.lower():
+                elem.text = re.sub(r"<table\b", "<table" + RAW_TABLE_KEEP, elem.text, flags=re.I)
+
+        doc.walk(keep)
     if actions := _repo_actions(doc, footer=True):
         doc.metadata["quarto-repo-footer"] = pf.MetaBlocks(pf.RawBlock(actions, format="html"))
     doc.content = sections(list(doc.content))

@@ -249,7 +249,8 @@ def _sort(raw: Any) -> Optional[list[tuple[str, str]]]:
 
 def _contents(page: Any, spec: dict[str, Any], by_source: Mapping[str, Any]) -> list[Any]:
     """The pages a listing's ``contents`` names, from the listing page's folder; a
-    folder is all below it; ``!`` excludes."""
+    folder is all below it; ``!`` excludes. In the order of the globs (Quarto's, which
+    ``sort: false`` keeps), each one's in its sources' order."""
     contents = spec.get("contents", "*")
     globs = contents if isinstance(contents, list) else [contents]
     here = posixpath.dirname(page.source)
@@ -269,13 +270,15 @@ def _contents(page: Any, spec: dict[str, Any], by_source: Mapping[str, Any]) -> 
         if any(s.startswith(path + "/") for s in by_source):
             path += "/**"
         (exclude if negate else include).append(_glob_regex(path if "/" in path else "./" + path))
-    out = []
-    for source in sorted(by_source):
-        if source == page.source:
-            continue
-        candidate = source if "/" in source else "./" + source
-        if any(r.match(candidate) for r in include) and not any(r.match(candidate) for r in exclude):
-            out.append(by_source[source])
+    out, seen = [], set()
+    for regex in include:
+        for source in sorted(by_source):
+            if source == page.source or source in seen:
+                continue
+            candidate = source if "/" in source else "./" + source
+            if regex.match(candidate) and not any(r.match(candidate) for r in exclude):
+                seen.add(source)
+                out.append(by_source[source])
     return out
 
 
@@ -805,6 +808,17 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         index.append({"listing": "/" + page.url, "items": hrefs})
     if finishing:
         out["finish"] = functools.partial(finish, sorted(set(finishing)))
+    out["files"].update(aliases(pages))
+    # the pages whose own source has raw HTML tables, which Quarto reads as tables (its
+    # flags, before any filter: a table a filter makes is left as it is)
+    from . import preprocess
+
+    for page in pages:
+        if page.path.suffix not in (".md", ".qmd", ".ipynb"):
+            continue
+        made = preprocess(page.path.read_text(encoding="utf-8"), page.path)
+        if RAW_TABLE_START.search(made[0] if isinstance(made, tuple) else made):
+            out["pages"].setdefault(page.source, {})["quarto-raw-tables"] = True
     # each page's source and the site's URL, for its repo actions and open-graph tags
     theme_vars = config.theme_vars
     if theme_vars.get("repo-url") or theme_vars.get("open-graph"):
@@ -1033,6 +1047,58 @@ def finish(pages: Sequence[str], output_dir: Path) -> None:
                 new = new.replace(placeholder, empty, 1)
         if new != text:
             path.write_text(new, encoding="utf-8")
+
+
+RAW_TABLE_START = re.compile(r"<table\b", re.I)
+
+REDIRECT = """<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <title>Redirect</title>
+  <script type="text/javascript">
+    var redirects = {redirects};
+    var hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
+    var redirect = redirects[hash] || redirects[""] || "/";
+    window.document.title = 'Redirect to  ' +  redirect;
+    if (!redirects[hash]) {{
+      redirect = redirect + window.location.hash;
+    }}
+    redirect = redirect + window.location.search;
+    window.location.replace(redirect);
+  </script>
+</head>
+<body>
+</body>
+</html>"""
+
+
+def aliases(pages: Sequence[Any]) -> dict[str, str]:
+    """Quarto's aliases: for each of a page's ``aliases`` (from its folder, or from the
+    site's root with /; a folder's is its index.html; #hash, a section), a page there
+    that redirects to it, but where a page is."""
+    targets: dict[str, list[tuple[str, str]]] = {}
+    for page in sorted(pages, key=lambda p: p.source):
+        if page.path.suffix not in (".md", ".qmd"):
+            continue
+        front, _ = split_front_matter(page.path.read_text(encoding="utf-8"))
+        if front is None or not re.search(r"^aliases\s*:", front, re.M):
+            continue
+        names = _yaml(front).get("aliases")
+        for alias in names if isinstance(names, list) else []:
+            href, _, anchor = str(alias).partition("#")
+            if href.endswith("/"):
+                href += "index.html"
+            elif not posixpath.splitext(href)[1]:
+                href += "/index.html"
+            target = href[1:] if href.startswith("/") else posixpath.normpath(posixpath.join(posixpath.dirname(page.url), href))
+            targets.setdefault(target, []).append((page.url, anchor))
+    urls = {p.url for p in pages}
+    files = {}
+    for target, links in targets.items():
+        if target in urls:
+            continue
+        redirects = {anchor: posixpath.relpath(url, posixpath.dirname(target) or ".") for url, anchor in links}
+        files[target] = REDIRECT.format(redirects=json.dumps(redirects, ensure_ascii=False, separators=(",", ":"))) + "\n"
+    return files
 
 
 def sitemap(pages: Sequence[Any], site_url: str) -> dict[str, str]:

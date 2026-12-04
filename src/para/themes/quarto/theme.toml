@@ -60,6 +60,13 @@ repo-actions = ""
 # the site's URL as its site-url is written (with or without the slash para.site's
 # [site] url ends with), where Quarto writes it: its links' filter; empty, without it
 site-url = ""
+# Quarto's announcement (Markdown) above or below the navbar: its type (an alert's: info,
+# warning, …), its icon (Bootstrap's), whether it can be dismissed
+announcement = ""
+announcement-type = "primary"
+announcement-icon = ""
+announcement-position = "above-navbar"
+announcement-dismissable = true
 # Quarto's open-graph: each page's og: meta tags (its title, description, image),
 # from the site's description (Markdown) when the page has none
 open-graph = false

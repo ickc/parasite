@@ -90,6 +90,9 @@ $endif$
 <script id="quarto-html-before-body" type="application/javascript">${ before-body.js() }</script>
 <div id="quarto-search-results"></div>
 <header id="quarto-header" class="headroom fixed-top">
+$if(quarto-announcement-above)$
+$quarto-announcement-above$
+$endif$
 $if(navbar)$
   <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
     <div class="navbar-container container-fluid">
@@ -138,6 +141,9 @@ $if(search-sidebar)$
 $endif$
     </div>
   </nav>
+$endif$
+$if(quarto-announcement-below)$
+$quarto-announcement-below$
 $endif$
 </header>
 <!-- content -->
@@ -309,6 +315,8 @@ $endif$
     </div>
   </div>
 </footer>
+$elseif(quarto-repo-footer)$
+<footer class="footer"><div class="nav-footer"><div class="nav-footer-center">$quarto-repo-footer$</div></div></footer>
 $endif$
 </body>
 </html>

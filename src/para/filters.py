@@ -203,6 +203,8 @@ class LuaContext:
             return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
         lines = [f"PARA = {{ input_file = {q(self.input_file)}, project_directory = {q(self.project_directory)} }}"]
+        # the filter's own path, as pandoc sets it (the wrapper is elsewhere)
+        lines.append(f"PANDOC_SCRIPT_FILE = {q(path)}")
         if self.format:
             # a filter run before the output's call (pre-render) sees the output's format
             lines.append(f"FORMAT = {q(self.format)}")

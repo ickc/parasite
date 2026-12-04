@@ -177,7 +177,8 @@ class Page:
         rel = self.out_base_path / (self.primary or self.path).relative_to(self.base_path)
         res = profile.out_path(rel.parent, rel.stem)
         if name := self.output_files.get(profile.name):
-            res = res.with_name(name)
+            # without an extension, the output's (Quarto's: output-file: cluster)
+            res = res.with_name(name if Path(name).suffix else name + res.suffix)
         if self.translation:
             # beside the primary's: the same folder, so relative links and media work
             res = res.with_name(f"{res.stem}.{self.translation.lower()}{res.suffix}")
@@ -395,6 +396,9 @@ class Page:
     def check_metadata(self) -> None:
         """Warn about front matter from parasite ≤ 0.1, which is ignored now."""
         for key, replacement in RETIRED_KEYS.items():
+            # (a status of the site's own, not parasite's draft or featured, is data)
+            if key == "status" and str(self.ast.get_metadata("status", "")) not in ("draft", "featured"):
+                continue
             if key in self.ast.metadata.content:
                 logger.warning("%s: %s is retired, use %s", self.path, key, replacement)
         for elem in self.ast.content:
