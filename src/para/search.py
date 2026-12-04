@@ -171,8 +171,9 @@ def write_pagefind(records: Sequence[Record], output_dir: Path, output: Output, 
 
 
 def search_page_ast(root: str, lang: str = "en") -> pf.Doc:
-    """The search page: Pagefind's UI, searching for ``?q=`` on arrival. Results link
-    relative to the page, so the site works under any path."""
+    """The search page: Pagefind's UI, searching for ``?q=`` on arrival. Results link by
+    absolute path, from the site's root as the page finds it, so the site works under any
+    path."""
     return pf.Doc(
         pf.RawBlock('<div id="search"></div>', format="html"),
         metadata={
@@ -186,10 +187,11 @@ def search_page_ast(root: str, lang: str = "en") -> pf.Doc:
                     f'<script src="{root}/{BUNDLE}/pagefind-ui.js"></script>\n'
                     "<script>\n"
                     "window.addEventListener('DOMContentLoaded', function () {\n"
-                    # Pagefind resolves a relative bundlePath against its own script
+                    # Pagefind resolves a relative bundlePath against its own script; it
+                    # prefixes the records' URLs (from the root, /a/b.html) with baseUrl
                     f"  var bundle = new URL('{root}/{BUNDLE}/', document.baseURI).href;\n"
-                    "  var ui = new PagefindUI({element: '#search', bundlePath: bundle, showImages: false,\n"
-                    f"    processResult: function (result) {{ result.url = '{root}' + result.url; return result; }}}});\n"
+                    f"  var base = new URL('{root}/', document.baseURI).pathname;\n"
+                    "  var ui = new PagefindUI({element: '#search', bundlePath: bundle, baseUrl: base, showImages: false});\n"
                     "  var q = new URLSearchParams(window.location.search).get('q');\n"
                     "  if (q) { ui.triggerSearch(q); }\n"
                     "});\n"
