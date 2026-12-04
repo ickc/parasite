@@ -40,10 +40,32 @@ ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 XML_INVALID = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
+VOID = re.compile(r"<(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)\s*(?<!/)>", re.I)
+RAW_TEXT = re.compile(r"(<script\b.*?</script>|<style\b.*?</style>)", re.S | re.I)
+SCRIPT = re.compile(r"(<script\b([^>]*)>)(.*?)(</script>)", re.S)
+# script types that are JavaScript (a comment hides the CDATA markers from it)
+JS_TYPES = ("", "text/javascript", "application/javascript", "module")
+
+
+def _cdata(match: re.Match) -> str:
+    open_tag, attrs, body, close = match.groups()
+    kind = re.search(r'\btype\s*=\s*"([^"]*)"', attrs)
+    if ("<" not in body and "&" not in body) or "<![CDATA[" in body or (kind and kind.group(1) not in JS_TYPES):
+        return match.group(0)
+    return f"{open_tag}//<![CDATA[\n{body}\n//]]>{close}"
+
+
 def xml_safe(html: str) -> str:
     """Drop what makes a page not well-formed XML: terminal escapes, C0 controls, and
-    pandas' <style scoped> (an obsolete attribute without a value)."""
+    pandas' <style scoped> (an obsolete attribute without a value); close void elements
+    (``<link …>`` in a source's raw HTML) outside scripts and styles; and put inline
+    JavaScript with ``<`` or ``&`` in a CDATA section, behind ``//`` comments, so that
+    both an XML and an HTML parser read the same script."""
     html = XML_INVALID.sub("", ANSI_ESCAPE.sub("", html))
+    html = SCRIPT.sub(_cdata, html)
+    # void elements closed (raw HTML in a source: <link …>), but in scripts and styles
+    parts = RAW_TEXT.split(html)
+    html = "".join(part if i % 2 else VOID.sub(r"<\1\2 />", part) for i, part in enumerate(parts))
     return html.replace("<style scoped>", "<style>")
 
 
@@ -289,6 +311,11 @@ def post_to_html(
     ast.metadata["nav"] = pf.RawBlock(part("nav"))
     if root:
         ast.metadata["root"] = root
+    # the root as a prefix of paths ("", "../"), and as a folder ("./", "../"); the
+    # output's file name without its extension
+    ast.metadata["root-prefix"] = pf.MetaString("" if root in ("", ".") else root + "/")
+    ast.metadata["root-slash"] = pf.MetaString((root or ".") + "/")
+    ast.metadata["page-stem"] = pf.MetaString(out_path.stem)
     # the theme's variables, unless the page sets its own
     for name, value in config.theme_vars.items():
         if name in ast.metadata.content:

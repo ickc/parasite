@@ -1,0 +1,66 @@
+# quarto: the look of a Quarto website (Quarto 1.11.9's), for the sites moving from Quarto
+# (README.md). Merged over para.site's defaults.toml, and under a site's parasite.toml.
+
+[theme]
+templates = { post = "templates/page.html", index = "templates/page.html", slides = "templates/page.html" }
+# Quarto's scripts and style sheets, as Quarto writes them into a site (MIT, README.md);
+# a site adds its own compiled Bootstrap themes (bootstrap-css, bootstrap-dark-css)
+files = { site_libs = "site_libs" }
+
+# the page's variables; a site sets its own in [theme.vars]
+[theme.vars]
+# the site's Bootstrap themes, compiled by Quarto from its SCSS: paths from the root
+bootstrap-css = ""
+bootstrap-dark-css = ""
+# the syntax highlighting of Quarto's default style
+highlight-css = "site_libs/quarto-html/quarto-syntax-highlighting-bc803dcf3766b96f90cc7e438c0088c1.css"
+highlight-dark-css = "site_libs/quarto-html/quarto-syntax-highlighting-dark-1fa470c8ec07c2d1918ef51e9220e607.css"
+body-class = "nav-sidebar docked quarto-light"
+# no pandoc document style sheet (pandoc's default without --css)
+document-css = false
+# Quarto's search box's options (JSON)
+search-options = """{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}"""
+
+[filters.quarto-html]
+python = "para.themes.quarto:html_filter"
+at = "render"
+
+[bundle.css]
+
+[profiles.html]
+url = "{stem}.html"
+options = ["--mathjax", "--wrap=none"]
+filters = ["quarto-html"]
+css = []
+js = []
+script-include-after = ""
+search-form = ""
+show-image = false
+nav = []
+footer = ""

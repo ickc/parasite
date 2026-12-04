@@ -10,6 +10,15 @@
   `defaults.toml` had. Sites build byte for byte as before. A theme can also copy
   folders into the output (`[theme] files`) and give every page template variables
   (`[theme] vars`).
+- **The quarto theme:** the look of a Quarto website (Quarto 1.11.9's), for sites moving
+  from Quarto; its pages have the same document as Quarto's.
+- **Pages are well-formed XML** in more cases: inline JavaScript with `<` or `&` is in a
+  CDATA section (behind `//` comments), and void elements in a source's raw HTML are
+  closed.
+- **Includes from files:** a profile's `include-in-header`, `include-before-body` and
+  `include-after-body` (Quarto's keys) add files' text to its parts.
+- **Post-render hooks:** `[hooks] post-render`, commands run after the build (a site runs
+  none unless it names them).
 - **Links to sources** (`../a/b.md#x`) are written to their outputs, from the site's
   root (`{root}/a/b.html#x`), as Quarto does.
 - **Navigation:** `[navigation] sidebar` (Quarto's `website.sidebar.contents`: paths,

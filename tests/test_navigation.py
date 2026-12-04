@@ -53,7 +53,8 @@ def test_sidebar():
     # every entry has every key: templates cannot fall back to an outer one
     assert all(set(e) == set(entries[0]) for e in entries)
     assert entries[1]["expanded"] and entries[1]["id"] == "1"
-    assert meta["breadcrumbs"] == [{"text": "A", "href": ""}, {"text": "c", "href": "../a/c.html"}]
+    # a section without a link leads to its first page
+    assert meta["breadcrumbs"] == [{"text": "A", "href": "../a/b.html"}, {"text": "c", "href": "../a/c.html"}]
     assert meta["prev"] == {"text": "A/B.MD", "href": "../a/b.html"}
     assert meta["next"] == {"text": "D/INDEX.MD", "href": "../d/"}
     first = page_metadata(items, "index.html", ".")

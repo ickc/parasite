@@ -363,9 +363,9 @@ class Config:
                 show_image=p["show-image"],
                 css=tuple(p["css"]),
                 js=tuple(p["js"]),
-                header_includes=p["header-includes"],
-                include_before=p["include-before"],
-                include_after=p["include-after"],
+                header_includes=with_files(p["header-includes"], p.get("include-in-header", [])),
+                include_before=with_files(p["include-before"], p.get("include-before-body", [])),
+                include_after=with_files(p["include-after"], p.get("include-after-body", [])),
                 script_include_after=p["script-include-after"],
                 nav={
                     lang: nav_html(_nav_data(items), **self.settings["theme"]["nav"]) if items else ""
@@ -414,6 +414,22 @@ class Config:
             "files_folders": {**self.files_folders, **self.media_folders},
             "convert_pdf_media": self.convert_pdf_media,
         }
+
+
+INCLUDE_FILES = ("include-in-header", "include-before-body", "include-after-body")
+
+
+def with_files(value: Any, files: List[str]) -> Any:
+    """A part (a string, or a table of them by language) with the files ``files`` (Quarto's
+    ``include-in-header``, …) appended, each on its own line."""
+    if not files:
+        return value
+    extra = "\n".join(Path(f).read_text(encoding="utf-8").rstrip("\n") for f in files)
+
+    def add(text: str) -> str:
+        return f"{text}\n{extra}" if text else extra
+
+    return {k: add(v) for k, v in value.items()} if isinstance(value, dict) else add(value)
 
 
 def mathjax_config(table: dict[str, Any]) -> str:

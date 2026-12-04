@@ -157,6 +157,10 @@ class Config(LiveConfig):
         res = option_files(options, FILE_OPTIONS)
         # para.site's own templates are in the code stamp too: counted twice is harmless
         res += [str(p.template) for p in self.profiles.values() if p.template is not None]
+        # the files the profiles include (include-in-header, …)
+        from .config import INCLUDE_FILES
+
+        res += [f for p in self.settings["profiles"].values() for key in INCLUDE_FILES for f in p.get(key, [])]
         res.append("pandoc-crossref.yaml")
         return sorted(set(res))
 
@@ -256,6 +260,24 @@ class Config(LiveConfig):
             items.append(pf.MetaMap(label=pf.MetaString(other.label), href=pf.MetaString(href)))
         if items:
             ast.metadata["output-links"] = pf.MetaList(*items)
+
+    def post_render(self) -> None:
+        """Run ``[hooks] post-render``: commands (lists of arguments, no shell) run in the
+        site's folder after the build, ``{output}`` in them the output folder, which is
+        also in the environment as ``PARASITE_OUTPUT_DIR`` (and ``QUARTO_PROJECT_OUTPUT_DIR``
+        with ``QUARTO_PROJECT_DIR``, for scripts written for Quarto). They run code: a site
+        has none unless it names them."""
+        import subprocess  # nosec
+
+        commands = self.settings.get("hooks", {}).get("post-render", [])
+        if not commands:
+            return
+        out = str(self.output_dir)
+        env = {**os.environ, "PARASITE_OUTPUT_DIR": out, "QUARTO_PROJECT_OUTPUT_DIR": out, "QUARTO_PROJECT_DIR": "."}
+        for command in commands:
+            argv = [arg.replace("{output}", out) for arg in command]
+            logger.info("post-render: %s", " ".join(argv))
+            subprocess.run(argv, check=True, env=env)  # nosec
 
     def exec(self) -> None:
         """Build the site."""
@@ -451,7 +473,9 @@ class Config(LiveConfig):
             if not sidebar:
                 return
             meta = navigation.page_metadata(sidebar, url, root, nav["collapse-level"])
-            if not nav["page-navigation"]:
+            if nav["page-navigation"]:
+                meta["page-navigation"] = True
+            else:
                 meta.pop("prev", None)
                 meta.pop("next", None)
             navigation.annotate(ast, meta)
@@ -698,6 +722,7 @@ class Config(LiveConfig):
         store.renders = renders
         store.save()
         output.finish(prune=self.prune)
+        self.post_render()
         if self.check_links:
             from .check import check_links
 

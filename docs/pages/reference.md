@@ -29,7 +29,7 @@ copyright = "Contents © {years} {author}"
 output = "output"
 date-format = "%Y-%m-%d"
 drafts = false
-# how pages look: one of para.site's themes (bootblog4), or a path to a folder with a
+# how pages look: one of para.site's themes (bootblog4, quarto), or a path to a folder with a
 # theme.toml (see para.themes), whose settings are merged between these and the site's
 theme = "bootblog4"
 
@@ -106,6 +106,12 @@ globs = []
 sidebar = []
 page-navigation = false
 collapse-level = 2
+
+# commands run after the build, in the site's folder: lists of arguments (no shell),
+# "{output}" in them the output folder (also $PARASITE_OUTPUT_DIR). They run code, so a
+# site runs none unless it names them here
+[hooks]
+post-render = []
 
 # folders of media, copied by reference: only the files pages use (their images, links,
 # raw HTML, `image`, and what those files reference); source folder = output folder
@@ -188,6 +194,11 @@ header-includes = ""
 include-before = ""
 include-after = ""
 script-include-after = ""
+# files whose text is added to header-includes, include-before and include-after
+# (Quarto's keys), in order
+include-in-header = []
+include-before-body = []
+include-after-body = []
 # a list of { text, href } and { text, menu = [ … ] }, or a table of them by language
 nav = [
     { text = "Home", href = "{root}/index.html" },

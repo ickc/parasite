@@ -38,8 +38,8 @@ The site's theme's `theme.toml` is merged over it (see [themes](#themes)), and t
 # Themes
 
 How pages look is a theme: a folder with a `theme.toml`, named by `[site] theme`. It is
-one of para.site's (`bootblog4`, the default) or a path, from the site's folder, to a
-folder of the site's own. A `theme.toml` has the same tables as `parasite.toml` (the
+one of para.site's (`bootblog4`, the default; `quarto`, the look of a Quarto website) or
+a path, from the site's folder, to a folder of the site's own. A `theme.toml` has the same tables as `parasite.toml` (the
 profiles' style sheets, scripts, search form, `[bundle.css]`, …), which the site's
 override, and a table of its own:
 

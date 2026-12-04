@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="$lang$" xml:lang="$lang$"$if(dir)$ dir="$dir$"$endif$>
+<head>
+<meta charset="utf-8" />
+<meta name="generator" content="para.site" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+$for(author-meta)$
+<meta name="author" content="$author-meta$" />
+$endfor$
+$if(date-meta)$
+<meta name="dcterms.date" content="$date-meta$" />
+$endif$
+$if(keywords)$
+<meta name="keywords" content="$for(keywords)$$keywords$$sep$, $endfor$" />
+$endif$
+$if(description-meta)$
+<meta name="description" content="$description-meta$" />
+$endif$
+<title>$if(title)$$pagetitle$$else$$quarto-pagetitle$$endif$$if(title-prefix)$ – $title-prefix$$endif$</title>
+<style>
+${ styles.html() }
+</style>
+<script src="${root-prefix}site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="${root-prefix}site_libs/quarto-nav/headroom.min.js"></script>
+<script src="${root-prefix}site_libs/clipboard/clipboard.min.js"></script>
+<script src="${root-prefix}site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="${root-prefix}site_libs/quarto-search/fuse.min.js"></script>
+<script src="${root-prefix}site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="${root-slash}" />
+$if(next)$
+<link href="$next.href$" rel="next" />
+$endif$
+$if(prev)$
+<link href="$prev.href$" rel="prev" />
+$endif$
+<script src="${root-prefix}site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="${root-prefix}site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="${root-prefix}site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="${root-prefix}site_libs/quarto-html/popper.min.js"></script>
+<script src="${root-prefix}site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="${root-prefix}site_libs/quarto-html/anchor.min.js"></script>
+<link href="${root-prefix}site_libs/quarto-html/tippy.css" rel="stylesheet" />
+<link href="${root-prefix}${highlight-css}" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles" />
+<link href="${root-prefix}${highlight-dark-css}" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles" />
+<link href="${root-prefix}${highlight-css}" rel="stylesheet" class="quarto-color-scheme-extra" id="quarto-text-highlighting-styles" />
+<script src="${root-prefix}site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="${root-prefix}site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet" />
+<link href="${root-prefix}${bootstrap-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light" />
+<link href="${root-prefix}${bootstrap-dark-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark" />
+<link href="${root-prefix}${bootstrap-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light" />
+<script id="quarto-search-options" type="application/json">$search-options$</script>
+$if(math)$
+$math$
+$endif$
+$for(header-includes)$
+$header-includes$
+$endfor$
+</head>
+<body class="$body-class$$if(quarto-fullcontent)$ fullcontent$endif$">
+<a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
+<script id="quarto-html-before-body" type="application/javascript">${ before-body.js() }</script>
+<div id="quarto-search-results"></div>
+<header id="quarto-header" class="headroom fixed-top">
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+      <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb">$for(breadcrumbs)$<li class="breadcrumb-item">$if(breadcrumbs.href)$<a href="$breadcrumbs.href$">$breadcrumbs.text$</a>$else$$breadcrumbs.text$$endif$</li>$endfor$</ol></nav>
+      <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+      </a>
+      <button type="button" class="btn quarto-search-button" aria-label="Search" onclick="window.quartoOpenSearch();">
+        <i class="bi bi-search"></i>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-$quarto-layout$">
+<!-- sidebar -->
+<nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Site">
+  <div class="pt-lg-2 mt-2 text-left sidebar-header">
+    <div class="sidebar-title mb-0 py-0">
+      <a href="${root-slash}">$title-prefix$</a>
+      <div class="sidebar-tools-main">
+        <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+      </div>
+    </div>
+  </div>
+  <div class="mt-2 flex-shrink-0 align-items-center">
+    <div class="sidebar-search">
+      <div id="quarto-search" class="" title="Search"></div>
+    </div>
+  </div>
+  <div class="sidebar-menu-container">
+    <ul class="list-unstyled mt-1">
+$for(sidebar)$
+$if(sidebar.link)$
+      <li class="sidebar-item">
+        <div class="sidebar-item-container">
+          <a href="$sidebar.href$" class="sidebar-item-text sidebar-link$if(sidebar.active)$ active$endif$">
+ <span class="menu-text">$sidebar.text$</span></a>
+        </div>
+      </li>
+$endif$
+$if(sidebar.start)$
+      <li class="sidebar-item sidebar-item-section">
+        <div class="sidebar-item-container">
+          <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-$sidebar.id$" aria-controls="quarto-sidebar-section-$sidebar.id$" aria-expanded="$if(sidebar.expanded)$true$else$false$endif$">
+ <span class="menu-text" id="quarto-sidebar-section-$sidebar.id$-label">$sidebar.text$</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+        </div>
+        <ul id="quarto-sidebar-section-$sidebar.id$" aria-labelledby="quarto-sidebar-section-$sidebar.id$-label" class="collapse list-unstyled sidebar-section depth$sidebar.depth$$if(sidebar.expanded)$ show$endif$">
+$endif$
+$if(sidebar.end)$
+        </ul>
+      </li>
+$endif$
+$endfor$
+    </ul>
+  </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+$if(quarto-toc)$
+<!-- margin-sidebar -->
+<div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+$quarto-toc$
+</div>
+$endif$
+<!-- main -->
+<main class="content$if(quarto-column)$ $quarto-column$$endif$" id="quarto-document-content" tabindex="-1">
+<header id="title-block-header" class="quarto-title-block default">
+$if(title-breadcrumbs)$
+<nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb">$for(breadcrumbs)$<li class="breadcrumb-item">$if(breadcrumbs.href)$<a href="$breadcrumbs.href$">$breadcrumbs.text$</a>$else$$breadcrumbs.text$$endif$</li>$endfor$</ol></nav>
+$endif$
+<div class="quarto-title">
+$if(title)$
+<h1 class="title">$title$</h1>
+$endif$
+$if(subtitle)$
+<p class="subtitle lead">$subtitle$</p>
+$endif$
+</div>
+$if(description)$
+<div>
+  <div class="description">
+$description$
+  </div>
+</div>
+$endif$
+<div class="quarto-title-meta$if(quarto-column)$ $quarto-column$$endif$">
+$if(author)$
+  <div>
+    <div class="quarto-title-meta-heading">$author-heading$</div>
+    <div class="quarto-title-meta-contents">
+$for(author)$
+      <p>$author$ </p>
+$endfor$
+    </div>
+  </div>
+$endif$
+$if(date)$
+  <div>
+    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date">$date$</p>
+    </div>
+  </div>
+$endif$
+</div>
+</header>
+$body$
+</main> <!-- /main -->
+$for(include-after)$
+$include-after$
+$endfor$
+<script id="quarto-html-after-body" type="application/javascript">${ after-body.js() }</script>
+<script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+$if(page-navigation)$
+<nav class="page-navigation$if(quarto-column)$ $quarto-column$$endif$" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+$if(prev)$
+    <a href="$prev.href$" class="pagination-link" aria-label="$prev.text$">
+      <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">$prev.text$</span>
+    </a>
+$endif$
+  </div>
+  <div class="nav-page nav-page-next">
+$if(next)$
+    <a href="$next.href$" class="pagination-link" aria-label="$next.text$">
+      <span class="nav-page-text">$next.text$</span> <i class="bi bi-arrow-right-short"></i>
+    </a>
+$endif$
+  </div>
+</nav>
+$endif$
+</div> <!-- /content -->
+</body>
+</html>

@@ -15,8 +15,9 @@ list of items:
 A page gets it as metadata for its template, flat, since pandoc's templates cannot
 recurse: ``sidebar``, a list of entries, each a link (``link``), a section's start
 (``start``) or its end (``end``), all with ``href``, ``text``, ``active``, ``id``,
-``depth`` and ``expanded`` (every key set, so a template never reads one from an outer
-entry); ``breadcrumbs``, the sections above the page and the page; ``prev`` and
+``depth`` (from 1) and ``expanded`` (every key set, so a template never reads one from an outer
+entry); ``breadcrumbs``, the sections above the page and the page (a section without a link
+leads to its first page); ``prev`` and
 ``next``, the links before and after it in the sidebar (``page-navigation``).
 """
 
@@ -184,9 +185,22 @@ def page_metadata(items: Sequence[Item], url: str, root: str, collapse_level: in
             else:
                 entries.append(entry(item, depth, "link"))
 
-    walk(items, 0, [])
+    walk(items, 1, [])
     res: dict[str, Any] = {"sidebar": entries}
-    res["breadcrumbs"] = [{"text": i.text, "href": target(i) if i.url else ""} for i in trail]
+    def first(item: Item) -> Optional[Item]:
+        """A section's first link (where a section without its own link leads)."""
+        for c in item.children:
+            if c.url and not c.section:
+                return c
+            if (f := first(c) if c.section else None) is not None:
+                return f
+        return None
+
+    def crumb(item: Item) -> dict[str, str]:
+        to = item if item.url else first(item)
+        return {"text": item.text, "href": target(to) if to is not None else ""}
+
+    res["breadcrumbs"] = [crumb(i) for i in trail]
     pages = [i for i in links if not i.external]
     here = [n for n, i in enumerate(pages) if i.url == url]
     if here:
