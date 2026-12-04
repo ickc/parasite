@@ -194,6 +194,9 @@ $if(quarto-margin-empty)$
 $endif$
 <!-- main -->
 <main class="content$if(quarto-column)$ $quarto-column$$endif$" id="quarto-document-content" tabindex="-1">
+$for(include-before)$
+$include-before$
+$endfor$
 $if(quarto-title-block)$
 <header id="title-block-header" class="quarto-title-block default">
 $if(title-breadcrumbs)$

@@ -98,7 +98,8 @@ globs = []
 # `page-navigation`: links to the previous and next page of the sidebar.
 # `collapse-level`: the sections shown open, by depth (and the one holding the page)
 [navigation]
-# the pages' links: a list of items, or "auto" (every page, as a tree of its folders)
+# the pages' links: a list of items, or "auto" (every page, as a tree of its folders),
+# or a YAML file of them (a site's generated sidebar: website: sidebar: contents)
 sidebar = []
 # named sidebars, Quarto's: [[navigation.sidebars]] with id, title, contents (as
 # `sidebar`'s) and collapse-level; a page has the one that lists it, and a navbar item

@@ -1274,6 +1274,13 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             doc.metadata["date-modified"] = pf.MetaString("Invalid Date")
         elif (shown := format_date(modified, str(doc.get_metadata("date-format", "long")))) is not None:
             doc.metadata["date-modified"] = pf.MetaString(shown)
+    body_classes = _raw_text(doc.metadata.content.get("body-class")).split()
+    # the page's own body-classes, before the colour scheme's
+    if own := str(doc.get_metadata("body-classes", "") or "").split():
+        at = body_classes.index("quarto-light") if "quarto-light" in body_classes else len(body_classes)
+        body_classes[at:at] = own
+    if body_classes:
+        doc.metadata["body-class"] = pf.MetaString(" ".join(body_classes))
     # a page with a sidebar: its classes on the body (sidebar-class: a site of several
     # sidebars, where pages without one have none)
     sidebar_meta = doc.metadata.content.get("sidebar")

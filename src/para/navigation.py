@@ -42,6 +42,7 @@ import functools
 import posixpath
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
@@ -365,12 +366,26 @@ def plain(text: str) -> str:
     return text
 
 
+def sidebar_file(path: Path) -> list[Any]:
+    """A sidebar's contents from a YAML file (as a site generates one: Quarto's
+    metadata-files): its ``website: sidebar: contents``, ``sidebar: contents`` or list."""
+    import yaml
+
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    for key in ("website", "sidebar", "contents"):
+        if isinstance(data, dict) and key in data:
+            data = data[key]
+    return data if isinstance(data, list) else []
+
+
 def resolve(spec: Any, records: Mapping[str, Record], titles: Mapping[str, str] = {}, markdown: bool = False) -> list[Item]:
     """The sidebar's items from ``[navigation] sidebar``; ``records`` by source;
     ``titles``, by source, the names ``auto`` gives them (else their titles); with
     ``markdown``, the text the configuration gives has smart punctuation (Quarto's)."""
     counter = [0]
     given = smart if markdown else (lambda text: text)
+    if isinstance(spec, str) and spec.endswith((".yml", ".yaml")) and Path(spec).is_file():
+        spec = sidebar_file(Path(spec))
     if isinstance(spec, str):
         spec = [{"auto": True if spec == "auto" else spec}]
 
