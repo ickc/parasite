@@ -18,6 +18,11 @@ highlight-dark-css = "site_libs/quarto-html/quarto-syntax-highlighting-dark-1fa4
 body-class = "nav-sidebar docked quarto-light"
 # no pandoc document style sheet (pandoc's default without --css)
 document-css = false
+# the title block's heading of the date (Quarto's language: title-block-published)
+published-label = "Published"
+# the page footer, raw HTML: page-footer true, and its left, center and right (each
+# a non-breaking space if empty)
+page-footer = false
 # where the search box is: the sidebar's (Quarto's sidebar search) and the navbar's
 search-sidebar = true
 search-navbar = false

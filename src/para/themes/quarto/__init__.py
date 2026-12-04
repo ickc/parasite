@@ -9,7 +9,8 @@ writer does not write.
   and ``even``, and no column widths if they hold a link (``tbl-colwidths: auto``);
 - block quotes get Bootstrap's ``blockquote`` class; code blocks Quarto's copy button;
 - ``quarto-pagetitle``: a page without a title is called by its file name, lower case
-  and without a number in front (``01-intro`` is ``intro``); ``author-heading``,
+  and without a number or date in front (``01-intro`` and ``2026-07-23-intro`` are
+  ``intro``); a page's ``language: title-block-published`` is ``published-label``; ``author-heading``,
   Author or Authors; a ``date`` Quarto cannot read is "Invalid Date"; ``title-breadcrumbs``, a page below a section; ``page-layout``
   (article, the default, or full) as ``quarto-layout`` and ``quarto-column``, the
   column class of a full page's parts;
@@ -62,42 +63,54 @@ def _inline_html(elems: Iterable[pf.Element]) -> str:
     return "".join(out)
 
 
-def _toc(headers: list[pf.Header], depth: int, title: str) -> str:
-    entries = [(h.level, h.identifier, _inline_html(h.content)) for h in headers if h.identifier and h.level <= depth]
+def _expanded(expand: object) -> str:
+    if expand is None:
+        return ""
+    value = 99 if expand is True else (expand if expand else -1)
+    return f' data-toc-expanded="{value}"'
+
+
+def _toc(headers: list[pf.Header], depth: int, title: str, expand: object = None) -> str:
+    """Quarto's table of contents: the sections as pandoc nests them (a heading holds the
+    deeper ones after it), down to level ``depth``, but those ``.unlisted``. A list
+    nested ``depth - 1`` deep or more is collapsed (Quarto selects them as ``ul ul …``);
+    ``expand`` is Quarto's ``toc-expand``."""
+    tree: list[tuple[pf.Header, list]] = []
+    stack: list[tuple[int, list]] = [(0, tree)]
+    for h in headers:
+        while stack[-1][0] >= h.level:
+            stack.pop()
+        node: tuple[pf.Header, list] = (h, [])
+        stack[-1][1].append(node)
+        stack.append((h.level, node[1]))
+    first = [True]
+
+    def items(nodes: list, level: int = 1) -> list[str]:
+        out = []
+        for h, children in nodes:
+            if not h.identifier or h.level > depth or "unlisted" in h.classes:
+                continue
+            cls = "nav-link active" if first[0] else "nav-link"
+            first[0] = False
+            link = f'<a href="#{h.identifier}" id="toc-{h.identifier}" class="{cls}" data-scroll-target="#{h.identifier}">{_inline_html(h.content)}</a>'
+            inner = items(children, level + 1)
+            ul = '<ul class="collapse">' if depth > 1 and level + 1 >= depth - 1 else "<ul>"
+            out.append("<li>" + link + ("\n" + ul + "\n" + "\n".join(inner) + "\n</ul>" if inner else "") + "</li>")
+        return out
+
+    entries = items(tree)
     if not entries:
         return ""
-    lines = [
-        '<nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">',
-        f'<h2 id="toc-title">{html.escape(title, quote=False)}</h2>',
-    ]
-    first = True
-    stack: list[int] = []
-
-    def link(ident: str, text: str) -> str:
-        nonlocal first
-        cls = "nav-link active" if first else "nav-link"
-        first = False
-        return f'<a href="#{ident}" id="toc-{ident}" class="{cls}" data-scroll-target="#{ident}">{text}</a>'
-
-    out: list[str] = []
-    for level, ident, text in entries:
-        if not stack:
-            out.append("<ul>")
-            stack.append(level)
-        elif level > stack[-1]:
-            out.append('<ul class="collapse">')
-            stack.append(level)
-        else:
-            out.append("</li>")
-            while len(stack) > 1 and level < stack[-1]:
-                stack.pop()
-                out.append("</ul></li>")
-        out.append("<li>" + link(ident, text))
-    out.append("</li>")
-    while stack:
-        stack.pop()
-        out.append("</ul>" + ("</li>" if stack else ""))
-    return "\n".join(lines + out + ["</nav>"])
+    return "\n".join(
+        [
+            '<nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active"' + _expanded(expand) + ">",
+            f'<h2 id="toc-title">{html.escape(title, quote=False)}</h2>',
+            "<ul>",
+            *entries,
+            "</ul>",
+            "</nav>",
+        ]
+    )
 
 
 def _attrs(identifier: str, classes: list[str], attributes: dict[str, str]) -> str:
@@ -184,14 +197,24 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
 
     doc.walk(action)
     stem = str(doc.get_metadata("page-stem", ""))
-    doc.metadata["quarto-pagetitle"] = pf.MetaString(re.sub(r"^\d+-", "", stem).lower())
+    doc.metadata["quarto-pagetitle"] = pf.MetaString(re.sub(r"^(\d{4}-\d{2}-\d{2}-|\d+-)", "", stem).lower())
+    # the page's own words for the title block (Quarto's language: title-block-published)
+    language = doc.get_metadata("language", {})
+    if isinstance(language, dict) and language.get("title-block-published"):
+        doc.metadata["published-label"] = pf.MetaString(str(language["title-block-published"]))
     authors = doc.metadata.content.get("author")
     plural = isinstance(authors, pf.MetaList) and len(authors.content) > 1
     doc.metadata["author-heading"] = pf.MetaString("Authors" if plural else "Author")
     layout = str(doc.get_metadata("page-layout", "article"))
     doc.metadata["quarto-layout"] = pf.MetaString(layout)
     if layout == "full":
-        doc.metadata["quarto-column"] = pf.MetaString("column-page-right")
+        # beside a sidebar, the page's right part; else all of it
+        sidebar = doc.metadata.content.get("sidebar")
+        column = "column-page-right" if isinstance(sidebar, pf.MetaList) and sidebar.content else "column-page"
+        doc.metadata["quarto-column"] = pf.MetaString(column)
+    # a page called as the site is not "Title – Title"
+    title, site = doc.get_metadata("title"), doc.get_metadata("title-prefix")
+    doc.metadata["quarto-title-suffix"] = pf.MetaBool(bool(site) and pf.stringify(doc.metadata["title"]) != str(site) if title else bool(site))
     if "date" in doc.metadata.content and not _date_ok(doc.get_metadata("date")):
         # what Quarto shows for a date it cannot read
         doc.metadata["date"] = pf.MetaString("Invalid Date")
@@ -201,7 +224,7 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     if toc and toc not in ("false", "no"):
         depth = int(doc.get_metadata("toc-depth", 3))
         title = str(doc.get_metadata("toc-title", "On this page"))
-        if markup := _toc(headers, depth, title):
+        if markup := _toc(headers, depth, title, doc.get_metadata("toc-expand", None)):
             doc.metadata["quarto-toc"] = pf.MetaBlocks(pf.RawBlock(markup, format="html"))
         else:
             # a table of contents without headings: Quarto's empty margin

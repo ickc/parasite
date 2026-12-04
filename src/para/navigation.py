@@ -24,8 +24,9 @@ recurse: ``sidebar``, a list of entries, each a link (``link``), a section's sta
 entry); ``breadcrumbs``, the sections above the page and the page (a section without a link
 leads to its first page); ``prev`` and
 ``next``, the links before and after it in the sidebar (``page-navigation``);
-``navbar-left`` and ``navbar-right``, entries as the sidebar's (a menu is a section),
-and ``navbar``, true if there is one.
+``navbar-left`` and ``navbar-right``, entries as the sidebar's (a menu is a section;
+in it ``{ text = "…" }`` is a ``header``, ``{ text = "---" }`` a ``divider``; ``slug``
+is the text as an identifier), and ``navbar``, true if there is one.
 """
 
 from __future__ import annotations
@@ -94,9 +95,19 @@ class Item:
     section: bool = False
     id: int = 0
     children: list[Item] = field(default_factory=list)
+    # in a menu: a heading (text, no link) or a divider ("---")
+    header: bool = False
+    divider: bool = False
 
     def to_json(self) -> Any:
-        return [self.text, self.url, self.external, self.section, self.id, [c.to_json() for c in self.children]]
+        return [self.text, self.url, self.external, self.section, self.id, [c.to_json() for c in self.children], self.header, self.divider]
+
+
+def slug(text: str) -> str:
+    """``text`` as an identifier: lower case, runs of other characters a hyphen."""
+    import re
+
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
 def _title(record: Record) -> str:
@@ -134,6 +145,10 @@ def resolve(spec: Sequence[Any], records: Mapping[str, Record]) -> list[Item]:
                 res.append(item)
             elif "href" in value:
                 res.append(link(value["href"], str(value.get("text", ""))))
+            elif str(value.get("text", "")).strip() == "---":
+                res.append(Item(text="", divider=True))
+            elif "text" in value:
+                res.append(Item(text=str(value["text"]), header=True))
             else:
                 raise NavigationError(f"[navigation] sidebar: {value!r} has no href, section or auto")
         return res
@@ -182,15 +197,19 @@ def page_metadata(
     def entry(item: Item, depth: int, kind: str) -> dict[str, Any]:
         active = kind != "end" and not item.external and bool(item.url) and item.url == url
         return {
-            "link": kind == "link",
+            "link": kind == "link" and not (item.header or item.divider),
             "start": kind == "start",
             "end": kind == "end",
+            "header": item.header,
+            "divider": item.divider,
             "href": target(item),
             "text": item.text,
+            "slug": slug(item.text),
             "active": active,
             "external": item.external,
             "id": str(item.id),
             "depth": str(depth),
+            "top": depth == 1,
             "expanded": item.section and (depth < collapse_level or contains(item)),
         }
 

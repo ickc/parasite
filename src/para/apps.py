@@ -326,7 +326,8 @@ def post_to_html(
         else:
             ast.metadata[name] = pf.MetaInlines(pf.RawInline(str(value).replace("{root}", root), format="html"))
 
-    extra_args = list(profile.options) + [f"--css={c.replace('{root}', root)}" for c in profile.css]
+    prefix = "" if root in ("", ".") else root + "/"
+    extra_args = list(profile.options) + [f"--css={c.replace('{root}', root).replace('{prefix}', prefix)}" for c in profile.css]
     extra_args += variables(ast, profile.name)
     if template is not None:
         extra_args.append(f"--template={template}")

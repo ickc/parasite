@@ -1,0 +1,30 @@
+$if(it.link)$
+$if(it.top)$
+<li class="nav-item">
+  <a class="nav-link$if(it.active)$ active$endif$" href="$it.href$"$if(it.active)$ aria-current="page"$endif$>
+<span class="menu-text">$it.text$</span></a>
+</li>
+$else$
+<li>
+  <a class="dropdown-item" href="$it.href$">
+ <span class="dropdown-text">$it.text$</span></a>
+</li>
+$endif$
+$endif$
+$if(it.header)$
+<li class="dropdown-header">$it.text$</li>
+$endif$
+$if(it.divider)$
+<li><hr class="dropdown-divider" /></li>
+$endif$
+$if(it.start)$
+<li class="nav-item dropdown ">
+  <a class="nav-link dropdown-toggle" href="#" id="nav-menu-$it.slug$" role="link" data-bs-toggle="dropdown" aria-expanded="false">
+ <span class="menu-text">$it.text$</span>
+  </a>
+  <ul class="dropdown-menu" aria-labelledby="nav-menu-$it.slug$">
+$endif$
+$if(it.end)$
+  </ul>
+</li>
+$endif$

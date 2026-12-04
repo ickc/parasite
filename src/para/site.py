@@ -295,7 +295,8 @@ class Config(LiveConfig):
             for src, dest in output.claim_tree(Path(in_dir), self.output_dir / out_sub_dir, f"files_folders {in_dir}")
         ]
         # resources: files copied as they are, to the same path
-        for src in resource_files(self.resources, skip={self.output_dir.resolve(), self.store_path.parent.resolve()}):
+        resources = resource_files(self.resources, skip={self.output_dir.resolve(), self.store_path.parent.resolve()})
+        for src in resources:
             dest = self.output_dir / src
             output.claim(dest, "resources")
             files.append((src, dest, "resources"))
@@ -449,7 +450,10 @@ class Config(LiveConfig):
         all_pages: List[Page] = list(pages.pages) + list(posts.pages)
         all_records = [page.record for page in all_pages]
         # media, by reference: what the pages built use
-        media = sorted({dest for record in all_records for dest in record.media})
+        # a source that is built is not also copied (a media folder may hold sources),
+        # nor a resource (copied already)
+        sources = {record.source for record in all_records} | {p.as_posix() for p in resources}
+        media = sorted({dest for record in all_records for dest in record.media} - sources)
         media_copies = [
             pool.submit(output.copy, src, self.output_dir / dest, "media folders")
             for dest in media

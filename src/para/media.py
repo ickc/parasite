@@ -225,7 +225,8 @@ def media_source(dest: str, folders: Dict[str, str]) -> Optional[Path]:
     """The source file of ``dest`` (relative to the output directory), if it is in one
     of the media ``folders`` (source folder → output folder)."""
     for src, out in folders.items():
-        prefix = f"{out}/" if out else ""
+        # "." is the root, as "" is
+        prefix = f"{out}/" if out and out != "." else ""
         if dest.startswith(prefix):
             candidate = Path(src) / dest[len(prefix):]
             touch(candidate)

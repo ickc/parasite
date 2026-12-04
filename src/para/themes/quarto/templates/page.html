@@ -13,10 +13,10 @@ $endif$
 $if(keywords)$
 <meta name="keywords" content="$for(keywords)$$keywords$$sep$, $endfor$" />
 $endif$
-$if(description-meta)$
+$if(description)$
 <meta name="description" content="$description-meta$" />
 $endif$
-<title>$if(title)$$pagetitle$$else$$quarto-pagetitle$$endif$$if(title-prefix)$ – $title-prefix$$endif$</title>
+<title>$if(title)$$pagetitle$$else$$quarto-pagetitle$$endif$$if(quarto-title-suffix)$ – $title-prefix$$endif$</title>
 <style>
 ${ styles.html() }
 </style>
@@ -59,6 +59,9 @@ $endif$
 $for(header-includes)$
 $header-includes$
 $endfor$
+$for(css)$
+<link rel="stylesheet" href="$css$" />
+$endfor$
 </head>
 <body class="$body-class$$if(quarto-fullcontent)$ fullcontent$endif$">
 <a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
@@ -79,26 +82,12 @@ $if(navbar)$
       <div class="collapse navbar-collapse" id="navbarCollapse">
 $if(navbar-left)$
         <ul class="navbar-nav navbar-nav-scroll me-auto">
-$for(navbar-left)$
-$if(navbar-left.link)$
-          <li class="nav-item">
-            <a class="nav-link$if(navbar-left.active)$ active$endif$" href="$navbar-left.href$"$if(navbar-left.active)$ aria-current="page"$endif$>
-<span class="menu-text">$navbar-left.text$</span></a>
-          </li>
-$endif$
-$endfor$
+${ navbar-left:navitem() }
         </ul>
 $endif$
 $if(navbar-right)$
         <ul class="navbar-nav navbar-nav-scroll ms-auto">
-$for(navbar-right)$
-$if(navbar-right.link)$
-          <li class="nav-item">
-            <a class="nav-link$if(navbar-right.active)$ active$endif$" href="$navbar-right.href$"$if(navbar-right.active)$ aria-current="page"$endif$>
-<span class="menu-text">$navbar-right.text$</span></a>
-          </li>
-$endif$
-$endfor$
+${ navbar-right:navitem() }
         </ul>
 $endif$
       </div> <!-- /navcollapse -->
@@ -111,6 +100,7 @@ $endif$
     </div> <!-- /container-fluid -->
   </nav>
 $endif$
+$if(sidebar)$
   <nav class="quarto-secondary-nav" aria-label="Toolbar">
     <div class="container-fluid d-flex">
       <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
@@ -124,9 +114,11 @@ $endif$
       </button>
     </div>
   </nav>
+$endif$
 </header>
 <!-- content -->
 <div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-$quarto-layout$$if(navbar)$ page-navbar$endif$">
+$if(sidebar)$
 <!-- sidebar -->
 <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="$if(navbar)$Section$else$Site$endif$">
 $if(navbar)$
@@ -175,6 +167,7 @@ $endfor$
   </div>
 </nav>
 <div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+$endif$
 $if(quarto-toc)$
 <!-- margin-sidebar -->
 <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
@@ -219,7 +212,7 @@ $endfor$
 $endif$
 $if(date)$
   <div>
-    <div class="quarto-title-meta-heading">Published</div>
+    <div class="quarto-title-meta-heading">$published-label$</div>
     <div class="quarto-title-meta-contents">
       <p class="date">$date$</p>
     </div>
@@ -255,5 +248,32 @@ $endif$
 </nav>
 $endif$
 </div> <!-- /content -->
+$if(page-footer)$
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+$if(page-footer-left)$
+$page-footer-left$
+$else$
+      &#160;
+$endif$
+    </div>
+    <div class="nav-footer-center">
+$if(page-footer-center)$
+$page-footer-center$
+$else$
+      &#160;
+$endif$
+    </div>
+    <div class="nav-footer-right">
+$if(page-footer-right)$
+$page-footer-right$
+$else$
+      &#160;
+$endif$
+    </div>
+  </div>
+</footer>
+$endif$
 </body>
 </html>

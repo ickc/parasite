@@ -1,7 +1,9 @@
 # para.site's defaults. The site's theme's theme.toml is merged over this, and the site's
 # parasite.toml over that: tables key by key, everything else (strings, numbers, lists)
-# replaced whole, and so are [files] and [bundle.*], which list the site's own entries. In strings, {root} becomes
-# the relative path from the page to the site's root, and {years} the copyright years.
+# replaced whole, and so are [files] and [bundle.*], which list the site's own entries.
+# In strings, {root} becomes the relative path from the page to the site's root, and
+# {years} the copyright years; in a profile's css, {prefix} is the root as a path's
+# prefix ("" at the top, "../" below).
 
 [site]
 url = ""
