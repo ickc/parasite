@@ -23,9 +23,13 @@ ${ styles.html() }
 <script src="${root-prefix}site_libs/quarto-nav/quarto-nav.js"></script>
 <script src="${root-prefix}site_libs/quarto-nav/headroom.min.js"></script>
 <script src="${root-prefix}site_libs/clipboard/clipboard.min.js"></script>
+$if(quarto-search)$
 <script src="${root-prefix}site_libs/quarto-search/autocomplete.umd.js"></script>
 <script src="${root-prefix}site_libs/quarto-search/fuse.min.js"></script>
 <script src="${root-prefix}site_libs/quarto-search/quarto-search.js"></script>
+$else$
+<script src="${root-prefix}site_libs/para-search/para-search.js"></script>
+$endif$
 <meta name="quarto:offset" content="${root-slash}" />
 $if(next)$
 <link href="$next.href$" rel="next" />
