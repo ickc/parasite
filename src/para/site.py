@@ -409,6 +409,7 @@ class Config(LiveConfig):
                     conversion=page.convert,
                     preprocess=preprocess,
                     lua_api=str(self.settings["theme"].get("lua-api", "")),
+                    citeproc_auto=self.settings["read"].get("citeproc") == "auto",
                 )
 
         def read(page: Page, post: bool) -> Record:

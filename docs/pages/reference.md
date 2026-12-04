@@ -156,7 +156,9 @@ files = ""
 
 # What is built: each collection is a folder of sources with given extensions, built into
 # `out` (a folder of the output) in the output profiles of `format`. Posts are `listed`:
-# dated, and in the listings and feeds.
+# dated, and in the listings and feeds. `exclude`: globs of sources that are not,
+# matching from the right (README.md: any) or from the folder; one starting with /,
+# from the folder only (/README.md: the folder's own).
 [[sources]]
 dir = "posts"
 ext = [".md", ".ipynb"]
@@ -181,6 +183,9 @@ options = []
 # a file of metadata in a folder that every source below it has, under its own front
 # matter (Quarto's _metadata.yml): its name, or "" for none
 directory-metadata = ""
+# "auto": citeproc runs on a source whose front matter names a bibliography (Quarto's);
+# "": as the options say (--citeproc)
+citeproc = ""
 
 # The filters a site may use, in the order they run (a site's [filters] table sets the
 # order: its filters first, in its order, then the defaults it does not mention). `python` is an importable

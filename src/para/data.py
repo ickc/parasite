@@ -57,6 +57,16 @@ def format_years(years: Optional[Tuple[int, int]]) -> str:
 MARKDOWN_EXTS = (".md", ".qmd")
 
 
+def _excluded(path: Path, rel: str, pattern: str) -> bool:
+    """Whether ``pattern`` excludes the source ``path`` (``rel`` from its collection's
+    folder): a glob matching from the right (``README.md``: any), or from the folder
+    (``a/*.md``); one starting with ``/`` only from the folder (``/README.md``: the
+    folder's own)."""
+    if pattern.startswith("/"):
+        return fnmatch.fnmatchcase(rel, pattern[1:])
+    return path.match(pattern) or fnmatch.fnmatchcase(rel, pattern)
+
+
 def front_matter(path: Path) -> Optional[str]:
     """The YAML front matter of a Markdown source, else None."""
     if path.suffix not in MARKDOWN_EXTS or not path.is_file():
@@ -438,7 +448,7 @@ class Pages:
             for ext in collection.ext:
                 for path in sources(collection.dir, ext, skip):
                     rel = path.relative_to(collection.dir).as_posix()
-                    if any(path.match(e) or fnmatch.fnmatchcase(rel, e) for e in collection.exclude):
+                    if any(_excluded(path, rel, e) for e in collection.exclude):
                         continue
                     page = cls.page_class(
                         path,

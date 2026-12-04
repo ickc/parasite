@@ -336,18 +336,33 @@ def _contents(entry: Mapping[str, Any]) -> dict[str, Any]:
     return {"href": entry["href"], "text": entry["title"]}
 
 
+class Html(str):
+    """Text that is inline HTML (a template writes it as it is)."""
+
+
 @functools.lru_cache(maxsize=None)
 def smart(text: str) -> str:
-    """``text`` with pandoc's smart punctuation (Markdown read, plain text written):
-    curly quotes, dashes, ellipses."""
+    """``text`` read as Markdown (Quarto's navigation text): inline HTML (:class:`Html`)
+    if it has any Markdown, with pandoc's smart punctuation; else as it is."""
     import subprocess  # nosec
 
-    if not re.search(r"['\"]|--|\.\.\.", text):
+    if not re.search(r"['\"`*_\[\]<&\\$~^]|--|\.\.\.", text):
         return text
     out = subprocess.run(  # nosec
-        ["pandoc", "--from=markdown", "--to=plain", "--wrap=none"], input=text, capture_output=True, text=True, check=True
-    ).stdout
-    return out.strip() or text
+        ["pandoc", "--from=markdown", "--to=html", "--wrap=none"], input=text, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    if out.startswith("<p>") and out.endswith("</p>"):
+        return Html(out[3:-4])
+    return text
+
+
+def plain(text: str) -> str:
+    """``text`` without its HTML's tags, if it is HTML."""
+    if isinstance(text, Html):
+        import html as html_module
+
+        return html_module.unescape(re.sub(r"<[^>]*>", "", text))
+    return text
 
 
 def resolve(spec: Any, records: Mapping[str, Record], titles: Mapping[str, str] = {}, markdown: bool = False) -> list[Item]:
@@ -427,6 +442,8 @@ def sidebar_menu(items: Sequence[Item], title: str) -> Item:
 def _meta(value: Any) -> pf.MetaValue:
     if isinstance(value, bool):
         return pf.MetaBool(value)
+    if isinstance(value, Html):
+        return pf.MetaInlines(pf.RawInline(str(value), format="html"))
     if isinstance(value, dict):
         return pf.MetaMap(**{k: _meta(v) for k, v in value.items()})
     if isinstance(value, list):
@@ -472,7 +489,7 @@ def page_metadata(
             "divider": item.divider,
             "href": target(item),
             "text": item.text,
-            "slug": slug(item.text),
+            "slug": slug(plain(item.text)),
             "active": active,
             "external": item.external,
             "icon": item.icon,

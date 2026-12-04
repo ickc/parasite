@@ -211,9 +211,6 @@ $endif$
 $if(displaymath-css)$
 .display.math{display: block; text-align: center; margin: 0.5rem auto;}
 $endif$
-$if(csl-css)$
-$styles.citations.html()$
-$endif$
 $if(highlighting-css)$
 /* CSS for syntax highlighting */
 html { -webkit-text-size-adjust: 100%; }
@@ -250,4 +247,7 @@ div.sourceCode
 @media screen {
 pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
 }
+$endif$
+$if(csl-css)$
+$styles.citations.html()$
 $endif$

@@ -315,16 +315,58 @@ def postprocess(html: str) -> str:
     table (one of Bootstrap's ``table``) whose columns' widths do not add up; the
     footnotes in the appendix, under a heading; the grid around column layouts; the
     numbered code lines' labels."""
-    html = column_grid(TABLE_WIDTH.sub(r"\1", html))
+    html = appendix(column_grid(TABLE_WIDTH.sub(r"\1", html)))
     # a local URL's spaces as they are (pandoc writes %20)
     html = LOCAL_URL.sub(lambda m: m.group(1) + m.group(2).replace("%20", " ") + '"', html)
     # a numbered code block's line links are labelled with their numbers
     html = NUMBERED_LINE.sub(r'<span id="\1"><a href="#\1" aria-label="\2">', html)
-    return FOOTNOTES.sub(
-        lambda m: '<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document" '
-        'role="doc-endnotes"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>\n\n' + m.group(1) + "</section></div>",
-        html,
-    )
+    return html
+
+
+REFS = re.compile(r'<div id="refs" class="references csl-bib-body[^"]*"[^>]*>')
+DIV_TAG = re.compile(r"<(/?)div\b[^>]*>")
+
+
+def _balanced_div(html: str, start: int) -> int:
+    """The end of the div starting at ``start``."""
+    depth = 0
+    for m in DIV_TAG.finditer(html, start):
+        depth += -1 if m.group(1) else 1
+        if depth == 0:
+            return m.end()
+    return len(html)
+
+
+def appendix(html: str) -> str:
+    """Quarto's appendix (processDocumentAppendix): the references (pandoc's ``#refs``)
+    under References, then the footnotes under Footnotes, at the end of the content."""
+    parts, at = [], None
+    m = REFS.search(html)
+    if m is not None and 'data-quarto-positioned="true"' in m.group(0):
+        html = html[: m.start()] + m.group(0).replace(' data-quarto-positioned="true"', "").replace(' data-entry-spacing="0"', "") + html[m.end() :]
+        m = None
+    if m is not None:
+        end = _balanced_div(html, m.start())
+        refs = html[m.start() : end].replace(' data-entry-spacing="0"', "")
+        parts.append(
+            '<section class="quarto-appendix-contents" role="doc-bibliography" id="quarto-bibliography">'
+            '<h2 class="anchored quarto-appendix-heading">References</h2>' + refs + "</section>"
+        )
+        at = m.start()
+        html = html[: m.start()] + html[end:]
+    if (f := FOOTNOTES.search(html)) is not None:
+        parts.append(
+            '<section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes">'
+            '<h2 class="anchored quarto-appendix-heading">Footnotes</h2>\n\n' + f.group(1) + "</section>"
+        )
+        at = f.start() if at is None else min(at, f.start())
+        html = html[: f.start()] + html[f.end() :]
+    if not parts:
+        return html
+    # at the end of the page's content (Quarto's main), after any section
+    end = html.find("</main>", at)
+    at = end if end >= 0 else at
+    return html[:at] + '<div id="quarto-appendix" class="default">' + "".join(parts) + "</div>\n" + html[at:]
 
 
 def _date_ok(value) -> bool:
@@ -428,7 +470,13 @@ def figure(elem: pf.Figure) -> list[pf.Block] | None:
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 DATE_FORMATS = {"full": "dddd, MMMM D, YYYY", "long": "MMMM D, YYYY", "medium": "MMM D, YYYY", "short": "M/D/YY", "iso": "YYYY-MM-DD"}
-DATE_TOKENS = re.compile(r"\[([^\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|dd|d|HH|H|hh|h|mm|m|ss|s|A|a")
+DATE_TOKENS = re.compile(r"\[([^\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|DD|Do|D|dddd|ddd|dd|d|HH|H|hh|h|mm|m|ss|s|A|a")
+
+
+def _ordinal(n: int) -> str:
+    """dayjs's Do: 1st, 2nd, 3rd, 4th, 11th, 21st."""
+    suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
 
 
 def format_date(value: str, fmt: str) -> str | None:
@@ -450,7 +498,7 @@ def format_date(value: str, fmt: str) -> str | None:
         return {
             "YYYY": f"{when.year:04d}", "YY": f"{when.year % 100:02d}",
             "MMMM": MONTHS[when.month - 1], "MMM": MONTHS[when.month - 1][:3], "MM": f"{when.month:02d}", "M": str(when.month),
-            "DD": f"{when.day:02d}", "D": str(when.day),
+            "DD": f"{when.day:02d}", "Do": _ordinal(when.day), "D": str(when.day),
             "dddd": DAYS[when.weekday()], "ddd": DAYS[when.weekday()][:3], "dd": DAYS[when.weekday()][:2], "d": str((when.weekday() + 1) % 7),
             "HH": f"{when.hour:02d}", "H": str(when.hour), "hh": f"{hour12:02d}", "h": str(hour12),
             "mm": f"{when.minute:02d}", "m": str(when.minute), "ss": f"{when.second:02d}", "s": str(when.second),
@@ -468,6 +516,12 @@ def _raw_text(value: pf.MetaValue | None) -> str:
     if isinstance(value, pf.MetaInlines) and value.content and isinstance(value.content[0], pf.RawInline):
         return value.content[0].text
     return pf.stringify(value) if value is not None else ""
+
+
+def _refs_divs(block: pf.Element) -> list[pf.Div]:
+    found: list[pf.Div] = []
+    block.walk(lambda e, d: found.append(e) if isinstance(e, pf.Div) and e.identifier == "refs" else None)
+    return found
 
 
 def listing_div(listing_id: str, listing: pf.MetaMap, div: pf.Div | None) -> pf.RawBlock:
@@ -590,6 +644,11 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     elif layout == "article":
         doc.metadata["quarto-fullcontent"] = pf.MetaBool(True)
     doc.metadata["quarto-margin"] = pf.MetaBool(margin)
+    # references the author placed (::: {#refs}) stay there; pandoc's own, at the end of
+    # the document, go to the appendix (postprocess)
+    for block in doc.content[:-1]:
+        for div in _refs_divs(block):
+            div.attributes["data-quarto-positioned"] = "true"
     doc.content = sections(list(doc.content))
     if "quarto-listing" in doc.metadata.content:
         # a listing page has Quarto's maths scripts, maths or not: pandoc writes them

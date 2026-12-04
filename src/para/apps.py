@@ -15,6 +15,7 @@ import panflute as pf
 from panflute.tools import convert_text
 
 from .media import (
+    EMBEDDED_MEDIA_EXTS,
     default_image_extension,
     extract_media_options,
     localize_extracted_media,
@@ -109,6 +110,7 @@ def read_md_to_ast(
     conversion: str = "",
     preprocess: Optional[Callable[[str, Path], str]] = None,
     lua_api: str = "",
+    citeproc_auto: bool = False,
 ) -> pf.elements.Doc:
     """Read from markdown to panflute AST
 
@@ -122,7 +124,8 @@ def read_md_to_ast(
     output's own), or for a notebook after parsing and before pandoc's filters.
     ``pandoc_filters`` False leaves out pandoc's filters (crossref, citeproc, Lua).
     ``preprocess`` (the theme's) takes a Markdown source's text and path, and gives the
-    text pandoc reads; ``lua_api`` (the theme's) is run before the site's own Lua filters.
+    text pandoc reads; ``lua_api`` (the theme's) is run before the site's own Lua filters;
+    ``citeproc_auto`` runs citeproc on a source whose front matter names a bibliography.
     ``filters`` is the site's allow-list: the read filters the document chooses run
     after pandoc's (see :mod:`para.filters`).
     ``extra_options`` are the page's own pandoc options (its language, its primary's
@@ -147,10 +150,19 @@ def read_md_to_ast(
     # comments in a source are notes, not content: and commented-out drafts
     # (`<!-- … -- … -->`) would make the page ill-formed
     options = ["--strip-comments"] + pandoc_options(ext) + list(extra_options)
+    if citeproc_auto and front is not None and re.search(r"^bibliography\s*:", front, re.M):
+        # citations resolved where the source has a bibliography (Quarto's), which is
+        # named from the source's folder (pandoc reads the text from stdin), and linked
+        # to their references (Quarto's link-citations)
+        options += ["--citeproc", f"--resource-path={path.parent}{os.pathsep}.", "--metadata=link-citations:true"]
     if not pandoc_filters:
         # e.g. to list the media of every output of a source with content per profile
         options, _ = split_filter_options(options)
     extra_args = options if out_dir is None else options + extract_media_options(ext, out_dir)
+    if ext in EMBEDDED_MEDIA_EXTS:
+        # pandoc reads the text from stdin: what the source links to is from its folder
+        # (then the site's), as for a file pandoc reads itself
+        extra_args = extra_args + [f"--resource-path={path.parent}{os.pathsep}."]
     if select is not None and ext != ".ipynb":
         text = select_text(text, select)
     if select is None or ext != ".ipynb":

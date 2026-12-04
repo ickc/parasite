@@ -78,6 +78,7 @@ text-markdown = true
 # a folder's metadata, Quarto's
 [read]
 directory-metadata = "_metadata.yml"
+citeproc = "auto"
 
 [filters.quarto-html]
 python = "para.themes.quarto:html_filter"
