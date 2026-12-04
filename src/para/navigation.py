@@ -379,7 +379,8 @@ def resolve(spec: Any, records: Mapping[str, Record], titles: Mapping[str, str] 
         source = posixpath.normpath(value)
         record = records.get(source)
         if record is not None:
-            return Item(text=text or _title(record), url=record.url)
+            # its title, else its first heading's (Quarto's), else its file's name
+            return Item(text=text or record.title or titles.get(source) or _title(record), url=record.url)
         # a relative path is a file of the site's, written from the page's root
         local = not urlsplit(value).scheme and not value.startswith(("/", "#"))
         return Item(text=text or value, url=value, external=True, local=local)

@@ -19,7 +19,7 @@ def test_sections_and_headings():
         '<section id="a" class="level1">',
         "<h1>A</h1>",
         '<section id="b" class="x level2">',
-        '<h2 class="anchored" data-anchor-id="b">B</h2>',
+        '<h2 class="anchored x" data-anchor-id="b">B</h2>',
         "<p>text</p>",
         "</section>",
         "</section>",

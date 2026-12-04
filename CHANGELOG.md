@@ -14,7 +14,8 @@
   from Quarto; its pages have the same document as Quarto's: its navigation, title
   block (dates as `date-format`, categories), callouts, figures, tables, footnotes,
   mermaid cells, column layouts, numbered code lines, layout panels, equation
-  cross-references, references in the appendix, notebooks, the 404 page,
+  cross-references, references in the appendix, notebooks, the 404 page, reveal.js
+  decks (a `revealjs` profile), a page's Other Formats, raw HTML tables,
   listings (a page's `listing`, of the table, the default or a site's own type: sortable,
   filterable, with categories, `listings.json`, and descriptions and thumbnails read
   from the listed pages' output) and Quarto's `{{< include >}}`.
@@ -34,6 +35,14 @@
 - **Well-formed pages:** an attribute without a value in a source's raw HTML
   (`<video controls>`) gets an empty one.
 - **A notebook's linked files** are found from its folder.
+- **A page's own include files:** front matter `include-in-header`,
+  `include-before-body` and `include-after-body` (Quarto's keys), from its folder,
+  after the profile's.
+- **A theme's format links and options:** `[theme] format-links`, a page's default
+  `format-links`; `[theme] format-options`, the options of `format: NAME:` the theme
+  reads itself.
+- **Scripts keep their characters:** a control character in a script (which XML cannot
+  hold) is written as a JavaScript escape rather than dropped.
 - **A theme's Lua API:** `[theme] lua-api`, run before each of the site's own Lua
   filters with the source's and the site's paths (the quarto theme's: the parts of
   Quarto's `quarto` table such filters use).

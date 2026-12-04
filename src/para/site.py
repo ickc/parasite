@@ -258,15 +258,17 @@ class Config(LiveConfig):
         if record.translation:
             ast.metadata["self-href"] = pf.MetaString(out_path.name)
 
-    @staticmethod
-    def output_links(ast: pf.Doc, profile: Profile, outputs: list[tuple[Profile, Path]], out_path: Path, report: bool) -> None:
+    def output_links(self, ast: pf.Doc, profile: Profile, outputs: list[tuple[Profile, Path]], out_path: Path, report: bool) -> None:
         """Link the output ``out_path`` (in ``profile``) to the page's other outputs, as its
         ``format-links`` says (Quarto's key): ``true`` all of them, ``false`` none, or a
         list of profile names; ``output-links`` for the templates, each with its
         profile's ``label``. Without it, as before: slides link to the page beside them
         (``report``, slidy's Report)."""
-        profile_metadata(ast, profile.name)
+        profile_metadata(ast, profile.name, self.settings["theme"].get("format-options", {}).get(profile.name, ()))
         value = ast.get_metadata("format-links")
+        if value is None:
+            # the theme's default (the quarto theme's: true, as Quarto's)
+            value = self.settings["theme"].get("format-links")
         if value is None:
             if report:
                 ast.metadata["report-url"] = "index.html"
@@ -288,7 +290,7 @@ class Config(LiveConfig):
             href = Path(os.path.relpath(path, out_path.parent)).as_posix()
             if path.name == "index.html":
                 href = href.removesuffix("index.html") or "./"
-            items.append(pf.MetaMap(label=pf.MetaString(other.label), href=pf.MetaString(href)))
+            items.append(pf.MetaMap(label=pf.MetaString(other.label), href=pf.MetaString(href), name=pf.MetaString(other.name)))
         if items:
             ast.metadata["output-links"] = pf.MetaList(*items)
 

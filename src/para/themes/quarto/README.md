@@ -21,13 +21,16 @@ HTML5 parser), with the same scripts and style sheets.
   the title block, the table of contents, the page's title when it has none.
 - `listing.py`: the site hook, Quarto's listings (the table type): what a page's
   `listing` shows of the pages it lists, `listings.json`, and List.js's scripts.
-- `site_libs/`: copied into every site, as Quarto writes them; `listing_libs/`, into a
-  site with a listing (Quarto's `site_libs/quarto-listing`).
+- `templates/revealjs.html`, `templates/revealjs-title.html`: a deck (the `revealjs`
+  profile), after Quarto's output of one: its scripts and reveal.js's configuration.
+- `site_libs/`: copied into every site, as Quarto writes them; `listing_libs/`,
+  `diagram_libs/`, `revealjs_libs/`, into a site with a listing, a mermaid diagram or a
+  deck (Quarto's `site_libs/quarto-listing`, `quarto-diagram`, `revealjs`).
 
 ## Licences
 
 Quarto's files (the templates, scripts and `site_libs/quarto-*`) are MIT, © Posit Software,
-PBC (`COPYING.quarto.md`). In `site_libs/`: Bootstrap 5.3.1 and Bootstrap Icons (MIT),
+PBC (`COPYING.quarto.md`). reveal.js and its plugins (MIT), mermaid (MIT). In `site_libs/`: Bootstrap 5.3.1 and Bootstrap Icons (MIT),
 Popper 2.11.7 (MIT), Tippy.js (MIT), clipboard.js (MIT), AnchorJS (MIT), Headroom.js
 (MIT), Algolia's autocomplete (MIT), Fuse.js 6.6.2 (Apache-2.0). In `listing_libs/`:
 List.js (MIT).

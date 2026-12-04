@@ -86,7 +86,25 @@ def _expanded(expand: object) -> str:
     return f' data-toc-expanded="{value}"'
 
 
-def _toc(headers: list[pf.Header], depth: int, title: str, expand: object = None) -> str:
+FORMAT_ICONS = {"revealjs": "file-slides", "pdf": "file-pdf", "docx": "file-word", "epub": "book", "ipynb": "journal-code"}
+
+
+def _alternate_formats(doc: pf.Doc) -> str:
+    """Quarto's Other Formats: the page's other outputs (para.site's ``output-links``)."""
+    links = doc.metadata.content.get("output-links")
+    if not isinstance(links, pf.MetaList) or not links.content:
+        return ""
+    items = []
+    for link in links.content:
+        if not isinstance(link, pf.MetaMap):
+            continue
+        href, label, name = (pf.stringify(link.content[k]) if k in link.content else "" for k in ("href", "label", "name"))
+        icon = FORMAT_ICONS.get(name, "file")
+        items.append(f'<li><a href="{html.escape(href)}"><i class="bi bi-{icon}"></i>{html.escape(label)}</a></li>')
+    return '<div class="quarto-alternate-formats"><h2>Other Formats</h2><ul>' + "".join(items) + "</ul></div>"
+
+
+def _toc(headers: list[pf.Header], depth: int, title: str, expand: object = None, after: str = "") -> str:
     """Quarto's table of contents: the sections as pandoc nests them (a heading holds the
     deeper ones after it), down to level ``depth``, but those ``.unlisted``. A list
     nested ``depth - 1`` deep or more is collapsed (Quarto selects them as ``ul ul …``);
@@ -127,7 +145,7 @@ def _toc(headers: list[pf.Header], depth: int, title: str, expand: object = None
             f'<h2 id="toc-title">{html.escape(title, quote=False)}</h2>',
             "<ul>",
             *entries,
-            "</ul>",
+            "</ul>" + after,
             "</nav>",
         ]
     )
@@ -155,14 +173,16 @@ def sections(blocks: list[pf.Block]) -> list[pf.Block]:
             attrs = _attrs(block.identifier, [*block.classes, f"level{block.level}"], dict(block.attributes))
             out.append(pf.RawBlock(f"<section{attrs}>", format="html"))
             identifier = block.identifier
-            kept = [c for c in block.classes if c == "unnumbered"]
+            kept, kept_attributes = list(block.classes), dict(block.attributes)
             block.identifier = ""
             block.classes = []
             block.attributes = {}
             if block.level >= 2:
                 block.classes.append("anchored")
                 block.attributes["data-anchor-id"] = identifier
+            # the heading keeps its classes and attributes (the section has them too)
             block.classes += kept
+            block.attributes.update(kept_attributes)
             open_levels.append(block.level)
         out.append(block)
     out += [pf.RawBlock("</section>", format="html") for _ in open_levels]
@@ -325,6 +345,54 @@ FOOTNOTES = re.compile(
 
 CELL_CODE = re.compile(r'<div class="sourceCode" id="(cb\d+)"><pre class="([^"]*\bcell-code\b[^"]*)">')
 LOCAL_URL = re.compile(r'(\s(?:href|src)=")((?![a-zA-Z][a-zA-Z0-9+.-]*:|//)[^"]*%20[^"]*)"')
+SLIDE_HEADING = re.compile(r'(<section id="[^"]*" class="[^"]*\bslide\b[^"]*"[^>]*>\s*<h\d)([^>]*)>')
+BACKGROUND_ATTR = re.compile(r'\sdata-background-[\w-]+="[^"]*"')
+RAW_TABLE = re.compile(r"<table\b([^>]*)>(.*?)</table>", re.S)
+TR_TAG = re.compile(r"<tr\b([^>]*)>")
+
+
+def _raw_table(m: re.Match[str]) -> str:
+    """A table of a source's raw HTML (pandoc's carry caption-top) as Quarto writes the
+    table it reads it as: Bootstrap's classes, the rows' classes, the header cells' role."""
+    attrs, inner = m.group(1), m.group(2)
+    cls = CLASS_ATTR.search(attrs)
+    classes = cls.group(1).split() if cls else []
+    # a listing's table is placed after Quarto reads the page's tables
+    if "caption-top" in classes or "quarto-listing-table" in classes:
+        return m.group(0)
+    new_classes = [*classes, "caption-top", "table"]
+    attrs = attrs[: cls.start(1)] + " ".join(new_classes) + attrs[cls.end(1) :] if cls else f' class="{" ".join(new_classes)}"{attrs}'
+    head, sep, body = inner.partition("<tbody")
+    head = TR_TAG.sub(lambda t: t.group(0) if "class=" in t.group(1) else f'<tr class="header"{t.group(1)}>', head)
+    head = re.sub(r"<th\b(?![^>]*data-quarto-table-cell-role)", '<th data-quarto-table-cell-role="th"', head)
+    count = [0]
+
+    def row(t: re.Match[str]) -> str:
+        if "class=" in t.group(1):
+            return t.group(0)
+        count[0] += 1
+        return f'<tr class="{"odd" if count[0] % 2 else "even"}"{t.group(1)}>'
+
+    body = TR_TAG.sub(row, body)
+    return f"<table{attrs}>{head}{sep}{body}</table>"
+
+
+HEADING_TAG = re.compile(r"<h([2-6])\b([^>]*)>")
+
+
+def _anchored(m: re.Match[str]) -> str:
+    attrs = m.group(2)
+    cls = CLASS_ATTR.search(attrs)
+    classes = cls.group(1).split() if cls else []
+    if "anchored" in classes or "no-anchor" in classes:
+        return m.group(0)
+    if cls:
+        attrs = attrs[: cls.start(1)] + " ".join([*classes, "anchored"]) + attrs[cls.end(1) :]
+    else:
+        attrs = f' class="anchored"{attrs}'
+    return f"<h{m.group(1)}{attrs}>"
+
+
 NUMBERED_LINE = re.compile(r'<span id="(cb\d+-(\d+))"><a href="#\1">')
 TOKEN = re.compile(
     r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<(script|style)\b[^>]*>.*?</\1\s*>|<(/?)([A-Za-z][\w:-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>",
@@ -400,6 +468,15 @@ def postprocess(html: str) -> str:
     footnotes in the appendix, under a heading; the grid around column layouts; the
     numbered code lines' labels."""
     html = appendix(column_grid(TABLE_WIDTH.sub(r"\1", html)))
+    # a deck's slide has its heading's classes and background, the heading not (pandoc's
+    # reveal.js writer puts them on both)
+    html = SLIDE_HEADING.sub(lambda m: m.group(1) + CLASS_ATTR.sub("", BACKGROUND_ATTR.sub("", m.group(2))) + ">", html)
+    # a raw HTML table is a table to Quarto too (its html-table-processing)
+    html = RAW_TABLE.sub(_raw_table, html)
+    # every heading in the content is anchored (Quarto's anchors), raw HTML's too
+    start, end = html.find("<main"), html.rfind("</main>")
+    if 0 <= start < end:
+        html = html[:start] + HEADING_TAG.sub(_anchored, html[start:end]) + html[end:]
     # a notebook's code cell: cell-code on the div, as Quarto writes it
     html = CELL_CODE.sub(lambda m: f'<div class="sourceCode cell-code" id="{m.group(1)}"><pre class="{" ".join(c for c in m.group(2).split() if c != "cell-code")}">', html)
     # a local URL's spaces as they are (pandoc writes %20)
@@ -532,6 +609,11 @@ def callout(elem: pf.Div, number: list[int], headers: list[pf.Header]) -> list[p
     return [raw(header), pf.Plain(*title_inlines), raw(after), *body, raw(end)]
 
 
+def _embedded(url: str) -> bool:
+    """Whether pandoc writes the image as an embed (a page, a PDF): no image classes."""
+    return url.split("#")[0].split("?")[0].lower().endswith((".html", ".htm", ".pdf"))
+
+
 def figure(elem: pf.Figure) -> list[pf.Block] | None:
     """A figure of one image (or a linked image) in Quarto's markup."""
     if len(elem.content) != 1 or not isinstance(elem.content[0], pf.Plain) or len(elem.content[0].content) != 1:
@@ -543,7 +625,8 @@ def figure(elem: pf.Figure) -> list[pf.Block] | None:
     align = image.attributes.pop("fig-align", "center")
     alt = image.attributes.pop("fig-alt", None)
     image.content = [pf.Str(alt)] if alt else []
-    image.classes.append("figure-img")
+    if not _embedded(image.url):
+        image.classes.append("figure-img")
     caption = [i for b in elem.caption.content for i in (b.content if isinstance(b, (pf.Plain, pf.Para)) else [])]
     raw = functools.partial(pf.RawBlock, format="html")
     return [
@@ -700,6 +783,7 @@ def equations(doc: pf.Doc) -> None:
 
 
 def html_filter(doc: pf.Doc) -> pf.Doc:
+    format_includes(doc, "html")
     headers: list[pf.Header] = []
     callouts = [0]
     equations(doc)
@@ -715,6 +799,8 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             if "layout-ncol" in elem.attributes:
                 return layout_panel(elem, headers)
             return callout(elem, callouts, headers)
+        elif isinstance(elem, pf.Image) and _embedded(elem.url):
+            pass
         elif isinstance(elem, pf.Image):
             if "img-fluid" not in elem.classes:
                 elem.classes.insert(0, "img-fluid")
@@ -835,7 +921,7 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     if toc and toc not in ("false", "no"):
         depth = int(doc.get_metadata("toc-depth", 3))
         title = str(doc.get_metadata("toc-title", "On this page"))
-        if markup := _toc(headers, depth, title, doc.get_metadata("toc-expand", None)):
+        if markup := _toc(headers, depth, title, doc.get_metadata("toc-expand", None), _alternate_formats(doc)):
             doc.metadata["quarto-toc"] = pf.MetaBlocks(pf.RawBlock(markup, format="html"))
             margin = True
         elif not margin:
@@ -852,4 +938,98 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     # a listing without a div of its own: at the end of the page
     for listing_id, listing in listings.items():
         doc.content.append(listing_div(listing_id, listing, None))
+    return doc
+
+
+def _format_options(doc: pf.Doc, name: str) -> dict:
+    """The page's own options of format ``name`` (its front matter's ``format: NAME:``)."""
+    formats = doc.get_metadata("format", {})
+    options = formats.get(name) if isinstance(formats, dict) else None
+    return options if isinstance(options, dict) else {}
+
+
+def format_includes(doc: pf.Doc, name: str) -> None:
+    """A format's ``include-in-header`` (``text:`` entries) from the page's front matter
+    (``format: NAME:``), after the profile's header includes."""
+    entries = _format_options(doc, name).get("include-in-header")
+    entries = entries if isinstance(entries, list) else [entries] if entries else []
+    texts = [e["text"] for e in entries if isinstance(e, dict) and isinstance(e.get("text"), str)]
+    if not texts:
+        return
+    blocks = [pf.RawBlock(t.rstrip("\n"), format="html") for t in texts]
+    current = doc.metadata.content.get("header-includes")
+    if isinstance(current, pf.MetaList):
+        current.content.extend(pf.MetaBlocks(b) for b in blocks)
+    elif current is not None:
+        doc.metadata["header-includes"] = pf.MetaList(current, *(pf.MetaBlocks(b) for b in blocks))
+    else:
+        doc.metadata["header-includes"] = pf.MetaList(*(pf.MetaBlocks(b) for b in blocks))
+
+
+def _haskell_double(value: float) -> str:
+    """A number as pandoc writes one into a template (Haskell's show): 0.1, 5.0e-2."""
+    if value == int(value) and abs(value) < 1e7:
+        return f"{value:.1f}"
+    if 0.1 <= abs(value) < 1e7:
+        return repr(value)
+    mantissa, exponent = f"{value:e}".split("e")
+    mantissa = mantissa.rstrip("0")
+    mantissa = mantissa + "0" if mantissa.endswith(".") else mantissa
+    return f"{mantissa}e{int(exponent)}"
+
+
+NOTES_STYLE = """<style type="text/css">
+        span.MJX_Assistive_MathML {
+          position:absolute!important;
+          clip: rect(1px, 1px, 1px, 1px);
+          padding: 1px 0 0 0!important;
+          border: 0!important;
+          height: 1px!important;
+          width: 1px!important;
+          overflow: hidden!important;
+          display:block!important;
+      }</style>"""
+
+
+def revealjs_filter(doc: pf.Doc) -> pf.Doc:
+    """A deck as Quarto writes it (the revealjs profile): its options (``format:
+    revealjs:``), its date as ``date-format``, a section's title slide centred, the
+    notes' style for MathJax, tables' classes."""
+    options = _format_options(doc, "revealjs")
+    for key, var in (("width", "revealjs-width"), ("height", "revealjs-height")):
+        if key in options:
+            doc.metadata[var] = pf.MetaString(str(options[key]))
+    if "margin" in options:
+        doc.metadata["revealjs-margin"] = pf.MetaString(_haskell_double(float(options["margin"])))
+    for key in ("center", "hash"):
+        if key in options:
+            doc.metadata[f"revealjs-{key}"] = pf.MetaString("true" if options[key] in (True, "true") else "false")
+    if "slide-number" in options:
+        value = options["slide-number"]
+        doc.metadata["revealjs-slide-number"] = pf.MetaString("'c/t'" if value in (True, "true") else "false" if value in (False, "false") else f"'{value}'")
+    if "transition" in options:
+        doc.metadata["revealjs-transition"] = pf.MetaString(str(options["transition"]))
+    format_includes(doc, "revealjs")
+    if "date" in doc.metadata.content:
+        date = str(doc.get_metadata("date"))
+        if (shown := format_date(date, str(doc.get_metadata("date-format", "long")))) is not None:
+            doc.metadata["date"] = pf.MetaString(shown)
+    level = int(options.get("slide-level", 2))
+
+    def action(elem: pf.Element, doc: pf.Doc):
+        if isinstance(elem, pf.Header) and elem.level < level and "center" not in elem.classes:
+            elem.classes.append("center")
+        elif isinstance(elem, pf.Table):
+            elem.classes.append("caption-top") if "caption-top" not in elem.classes else None
+            if elem.head is not None:
+                for row in elem.head.content:
+                    row.classes = ["header"]
+            for body in elem.content:
+                for n, row in enumerate(body.content):
+                    row.classes = ["odd" if n % 2 == 0 else "even"]
+        elif isinstance(elem, pf.Div) and "notes" in elem.classes:
+            elem.content.append(pf.RawBlock(NOTES_STYLE, format="html"))
+        return None
+
+    doc.walk(action)
     return doc

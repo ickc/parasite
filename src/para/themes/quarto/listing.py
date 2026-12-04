@@ -42,6 +42,9 @@ if TYPE_CHECKING:
 HERE = Path(__file__).parent
 LIBS = HERE / "listing_libs"
 DIAGRAM_LIBS = HERE / "diagram_libs"
+REVEALJS_LIBS = HERE / "revealjs_libs"
+# a page's format: revealjs (format: revealjs, or a format: table with a revealjs: key)
+REVEALJS = re.compile(r"^format\s*:\s*revealjs\s*$|^\s+revealjs\s*:", re.M)
 MERMAID = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*\{mermaid\}[ \t]*$", re.M)
 
 # Quarto's words (its _language.yml, English)
@@ -810,6 +813,11 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         pattern = str(config.site_url).rstrip("/").replace(".", "\\.").replace("/", "\\/")
         for page in pages:
             out["pages"].setdefault(page.source, {})["quarto-site-url-regex"] = pattern
+    # reveal.js, its plugins and Quarto's scripts of a deck, in a site with one
+    if any(p.path.suffix in (".md", ".qmd") and REVEALJS.search(split_front_matter(p.path.read_text(encoding="utf-8"))[0] or "") for p in pages):
+        for lib in sorted(REVEALJS_LIBS.rglob("*")):
+            if lib.is_file():
+                out["files"][f"site_libs/{lib.relative_to(REVEALJS_LIBS).as_posix()}"] = lib.read_bytes()
     # mermaid's scripts, in a site with a mermaid cell
     if any(p.path.suffix in (".md", ".qmd") and MERMAID.search(p.path.read_text(encoding="utf-8")) for p in pages):
         for lib in sorted(DIAGRAM_LIBS.rglob("*")):

@@ -16,6 +16,8 @@ search form, …), and a ``[theme]`` table of its own:
   written: what pages show of other pages (the quarto theme's listings);
 - ``preprocess``: an importable ``module:function`` taking a Markdown source's text and
   path, giving the text pandoc reads (Quarto's includes);
+- ``format-links``: a page's default ``format-links`` (Quarto's); ``format-options``, by
+  profile, the options of a page's ``format: NAME:`` the theme reads itself;
 - ``lua-api``: a Lua file, relative to the folder, run before each of a site's own Lua
   filters, with ``PARA`` set (``input_file``, ``project_directory``): the API those
   filters expect (the quarto theme's: Quarto's ``quarto`` table);

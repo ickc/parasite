@@ -23,6 +23,7 @@ from .media import (
     relative_root_urls,
 )
 from .data import MARKDOWN_EXTS, front_matter_text
+from .deps import touch
 from .filters import LuaContext, chosen, run
 from .lang import convert
 from .panflute_filters import meta_append, select_content, select_text
@@ -69,14 +70,26 @@ def _valued(match: re.Match[str]) -> str:
     return f"<{match.group(1)}{attrs}{match.group(3)}>"
 
 
+# a page's own include files (front matter, Quarto's keys) and the parts they join
+PAGE_INCLUDES = {"include-in-header": "header-includes", "include-before-body": "include-before", "include-after-body": "include-after"}
+
+
 def xml_safe(html: str) -> str:
-    """Drop what makes a page not well-formed XML: terminal escapes, C0 controls, and
+    """Drop what makes a page not well-formed XML: terminal escapes, C0 controls (in a
+    script or style, written as JavaScript's \\u escapes), and
     pandas' <style scoped> (an obsolete attribute without a value); close void elements
     (``<link …>`` in a source's raw HTML) and give attributes without a value an empty
     one (``<video controls>``), outside scripts and styles; and put inline
     JavaScript with ``<`` or ``&`` in a CDATA section, behind ``//`` comments, so that
     both an XML and an HTML parser read the same script."""
-    html = XML_INVALID.sub("", ANSI_ESCAPE.sub("", html))
+    # in a script, a character XML cannot hold is written as a JavaScript escape (the
+    # same in a string, where alone it can be); elsewhere, terminal escapes and C0
+    # controls are dropped
+    parts = RAW_TEXT.split(html)
+    html = "".join(
+        XML_INVALID.sub(lambda m: f"\\u{ord(m.group(0)):04x}", part) if i % 2 else XML_INVALID.sub("", ANSI_ESCAPE.sub("", part))
+        for i, part in enumerate(parts)
+    )
     html = SCRIPT.sub(_cdata, html)
     # void elements closed (raw HTML in a source: <link …>), but in scripts and styles
     parts = RAW_TEXT.split(html)
@@ -190,6 +203,20 @@ def read_md_to_ast(
         doc = convert_text(text, input_format=input_format, standalone=True, extra_args=reader)
         doc = select_content(doc, select)
         doc = convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=filters)
+    # the page's own include files (Quarto's keys), from its folder: kept apart, put after
+    # the profile's when the page is rendered
+    for key, part in PAGE_INCLUDES.items():
+        value = doc.get_metadata(key, None)
+        files = value if isinstance(value, list) else [value] if isinstance(value, str) else []
+        texts = []
+        for name in files:
+            if isinstance(name, str):
+                file = (path.parent / name).resolve()
+                touch(file)
+                if file.is_file():
+                    texts.append(file.read_text(encoding="utf-8"))
+        if texts:
+            doc.metadata[f"page-{part}"] = pf.MetaList(*(pf.MetaBlocks(pf.RawBlock(t, format="html")) for t in texts))
     if front is not None and re.search(r"^title\s*:\s*\S", front, re.M):
         # the source names its title (not a filter: github-docs.lua's first heading)
         doc.metadata["source-title"] = pf.MetaBool(True)
@@ -215,16 +242,17 @@ def read_md_to_ast(
     return doc
 
 
-def profile_metadata(ast: pf.elements.Doc, name: str) -> None:
+def profile_metadata(ast: pf.elements.Doc, name: str, handled: Sequence[str] = ()) -> None:
     """The document's metadata for its output in profile ``name``: ``format``'s
-    ``NAME: {metadata: …}`` (pandoc's defaults-file key) over the document's own."""
+    ``NAME: {metadata: …}`` (pandoc's defaults-file key) over the document's own;
+    ``handled``, the other keys the theme reads itself (no warning)."""
     fmt = ast.metadata.content.get("format")
     if not isinstance(fmt, pf.MetaMap):
         return
     over = fmt.content.get(name)
     if not isinstance(over, pf.MetaMap):
         return
-    unknown = sorted(set(over.content) - {"metadata", "output-file", "variables"})
+    unknown = sorted(set(over.content) - {"metadata", "output-file", "variables", *handled})
     if unknown:
         logger.warning("format: %s: only metadata, variables and output-file are supported, not %s", name, ", ".join(unknown))
     metadata = over.content.get("metadata")
@@ -265,7 +293,7 @@ def post_to_pdf(
     Its images are found from its folder in the output (``out_path``'s), where they are
     copied, and it is dated ``epoch`` (``SOURCE_DATE_EPOCH``), its page's date, so that
     the same page gives the same bytes. It changes ``ast`` (the render filters)."""
-    profile_metadata(ast, profile.name)
+    profile_metadata(ast, profile.name, config.settings["theme"].get("format-options", {}).get(profile.name, ()))
     chain = chosen(config.filters, "render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
     ast = run([f for f in chain if not f.lua], ast)
     args = list(profile.options) + variables(ast, profile.name) + [f"--lua-filter={f.path}" for f in chain if f.lua]
@@ -316,12 +344,19 @@ def post_to_html(
     def part(name: str) -> str:
         return config.part(profile, name, lang).replace("{root}", root).replace("{years}", years)
 
-    profile_metadata(ast, profile.name)
+    profile_metadata(ast, profile.name, config.settings["theme"].get("format-options", {}).get(profile.name, ()))
     if "lang" not in ast.metadata.content:
         ast.metadata["lang"] = lang
     meta_append(ast.metadata, "header-includes", part("header_includes"))
     meta_append(ast.metadata, "include-before", part("include_before"))
     meta_append(ast.metadata, "include-after", part("include_after"))
+    # the page's own include files, after the profile's
+    for page_part in PAGE_INCLUDES.values():
+        if (own := ast.metadata.content.get(f"page-{page_part}")) is not None:
+            del ast.metadata[f"page-{page_part}"]
+            current = ast.metadata.content[page_part]
+            items = current.content if isinstance(current, pf.MetaList) else [current]
+            ast.metadata[page_part] = pf.MetaList(*items, *own.content)
     if config.write_graph:
         # the post graph: the local graph on every page (it does nothing on a page
         # that is not in the graph), the full one at /graph/
