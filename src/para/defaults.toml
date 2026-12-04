@@ -165,6 +165,9 @@ format = ["slides"]
 # Reading: pandoc's options, for every source and per input format (appended).
 [read]
 options = []
+# a file of metadata in a folder that every source below it has, under its own front
+# matter (Quarto's _metadata.yml): its name, or "" for none
+directory-metadata = ""
 
 # The filters a site may use, in the order they run (a site's [filters] table sets the
 # order: its filters first, in its order, then the defaults it does not mention). `python` is an importable

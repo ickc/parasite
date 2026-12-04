@@ -102,3 +102,19 @@ def test_include(tmp_path):
     (tmp_path / "sub/b.md").write_text("{{< include a.py >}}")
     page = tmp_path / "page.qmd"
     assert preprocess("```python\n{{< include sub/b.md >}}\n```\n", page) == "```python\nprint(1)\n\n```\n"
+
+
+def test_column_grid_and_code_lines():
+    from para.themes.quarto import column_grid
+
+    page = (
+        '<div id="quarto-content" class="page-layout-article"><main class="content"><section id="a">'
+        '<div class="x column-page-inset-left"><p>t</p></div></section></main></div>'
+    )
+    out = column_grid(page)
+    assert '<main class="content page-columns page-full">' in out
+    assert '<section id="a" class="page-columns page-full">' in out
+    assert '<div id="quarto-content" class="page-layout-article">' in out
+    # not in a full page
+    assert column_grid(page.replace("page-layout-article", "page-layout-full")) == page.replace("page-layout-article", "page-layout-full")
+    assert postprocess('<span id="cb1-3"><a href="#cb1-3">') == '<span id="cb1-3"><a href="#cb1-3" aria-label="3">'

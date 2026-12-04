@@ -12,7 +12,8 @@
   (`[theme] vars`).
 - **The quarto theme:** the look of a Quarto website (Quarto 1.11.9's), for sites moving
   from Quarto; its pages have the same document as Quarto's: its navigation, title
-  block (dates as `date-format`, categories), callouts, figures, tables and footnotes,
+  block (dates as `date-format`, categories), callouts, figures, tables, footnotes,
+  mermaid cells, column layouts, numbered code lines,
   listings (a page's `listing`, of the table or the default type: sortable,
   filterable, with categories, `listings.json`, and descriptions and thumbnails read
   from the listed pages' output) and Quarto's `{{< include >}}`.
@@ -24,6 +25,8 @@
   list): a page has the one that lists it, and a navbar item `"sidebar:id"` is a menu
   of one.
 - **`.qmd` sources** are read as Markdown.
+- **Folders' metadata:** `[read] directory-metadata` names a file (Quarto's
+  `_metadata.yml`) whose metadata every source below its folder has, under its own.
 - **Pages are well-formed XML** in more cases: inline JavaScript with `<` or `&` is in a
   CDATA section (behind `//` comments), and void elements in a source's raw HTML are
   closed.

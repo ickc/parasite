@@ -57,6 +57,11 @@ $endif$
 <link href="${root-prefix}${bootstrap-dark-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark" />
 <link href="${root-prefix}${bootstrap-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light" />
 <script id="quarto-search-options" type="application/json">$search-options$</script>
+$if(quarto-mermaid)$
+<script src="${root-prefix}site_libs/quarto-diagram/mermaid.min.js"></script>
+<script src="${root-prefix}site_libs/quarto-diagram/mermaid-init.js"></script>
+<link href="${root-prefix}site_libs/quarto-diagram/mermaid.css" rel="stylesheet" />
+$endif$
 $if(quarto-listing-script)$
 $quarto-listing-script$
 $endif$

@@ -42,6 +42,8 @@ if TYPE_CHECKING:
 
 HERE = Path(__file__).parent
 LIBS = HERE / "listing_libs"
+DIAGRAM_LIBS = HERE / "diagram_libs"
+MERMAID = re.compile(r"^[ \t]*(`{3,}|~{3,})[ \t]*\{mermaid\}[ \t]*$", re.M)
 
 # Quarto's words (its _language.yml, English)
 LANGUAGE = {
@@ -654,6 +656,11 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         index.append({"listing": "/" + page.url, "items": hrefs})
     if finishing:
         out["finish"] = functools.partial(finish, sorted(set(finishing)))
+    # mermaid's scripts, in a site with a mermaid cell
+    if any(p.path.suffix in (".md", ".qmd") and MERMAID.search(p.path.read_text(encoding="utf-8")) for p in pages):
+        for lib in sorted(DIAGRAM_LIBS.rglob("*")):
+            if lib.is_file():
+                out["files"][f"site_libs/{lib.relative_to(DIAGRAM_LIBS).as_posix()}"] = lib.read_bytes()
     if index:
         out["files"]["listings.json"] = json.dumps(index, indent=2, ensure_ascii=False)
         for lib in sorted(LIBS.rglob("*")):

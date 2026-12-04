@@ -72,6 +72,10 @@ search-options = """{
 [navigation]
 titles = "markdown"
 
+# a folder's metadata, Quarto's
+[read]
+directory-metadata = "_metadata.yml"
+
 [filters.quarto-html]
 python = "para.themes.quarto:html_filter"
 at = "render"

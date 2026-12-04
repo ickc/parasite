@@ -8,6 +8,7 @@ writer does not write.
 - tables get Bootstrap's ``table`` class and ``caption-top``, rows ``header``, ``odd``
   and ``even``, and no column widths if they hold a link (``tbl-colwidths: auto``);
 - block quotes get Bootstrap's ``blockquote`` class; code blocks Quarto's copy button;
+- mermaid cells (``{mermaid}``, made code blocks by :func:`preprocess`) as Quarto's;
 - callouts (a div ``.callout-note``, ``-tip``, ``-warning``, ``-caution`` or
   ``-important``; ``appearance`` default, simple or minimal; ``title``, else a heading
   first in it; ``collapse``; ``icon=false``) in Quarto's markup;
@@ -63,6 +64,9 @@ def _inline_html(elems: Iterable[pf.Element]) -> str:
             out.append(f'<span class="math inline">{delim[0]}{html.escape(e.text, quote=False)}{delim[1]}</span>')
         elif isinstance(e, pf.RawInline) and e.format == "html":
             out.append(e.text)
+        elif isinstance(e, pf.Cite):
+            ids = " ".join(c.id for c in e.citations)
+            out.append(f'<span class="citation" data-cites="{html.escape(ids)}">{_inline_html(e.content)}</span>')
         elif isinstance(e, (pf.Link, pf.Span, pf.Quoted, pf.SmallCaps, pf.Strikeout, pf.Underline, pf.Superscript, pf.Subscript)):
             inner = _inline_html(e.content)
             if isinstance(e, pf.Quoted):
@@ -212,7 +216,17 @@ def preprocess(text: str, path: Path, depth: int = 0) -> str:
         included = target.read_text(encoding="utf-8")
         return preprocess(included, target, depth + 1) if depth < 10 else included
 
-    return INCLUDE.sub(expand, text)
+    text = INCLUDE.sub(expand, text)
+    # a mermaid cell, which pandoc reads as inline code: a code block for the filter
+    return MERMAID_FENCE.sub(r"\1\2 {.quarto-mermaid}", text)
+
+
+MERMAID_FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]*\{mermaid\}[ \t]*$", re.M)
+MERMAID_CELL = (
+    '<div class="cell" data-layout-align="default">\n<div class="cell-output-display">\n<div>\n'
+    '<p></p><figure class="figure"><p></p>\n<div>\n<pre class="mermaid mermaid-js">{code}\n</pre>\n</div>\n'
+    "<p></p></figure><p></p>\n</div>\n</div>\n</div>"
+)
 
 
 TABLE_WIDTH = re.compile(r'(<table\b[^>]*? class="(?:[^"]* )?table(?: [^"]*)?") style="width:100%;"')
@@ -223,11 +237,83 @@ FOOTNOTES = re.compile(
 )
 
 
+NUMBERED_LINE = re.compile(r'<span id="(cb\d+-(\d+))"><a href="#\1">')
+TOKEN = re.compile(
+    r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<(script|style)\b[^>]*>.*?</\1\s*>|<(/?)([A-Za-z][\w:-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*)>",
+    re.S | re.I,
+)
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+CLASS_ATTR = re.compile(r'\sclass="([^"]*)"')
+ID_ATTR = re.compile(r'\sid="([^"]*)"')
+
+
+def _column(tag: str, attrs: str) -> bool:
+    """Whether an element is one of Quarto's column layouts (kColumnSelector)."""
+    m = CLASS_ATTR.search(attrs)
+    classes = m.group(1) if m else ""
+    if classes.startswith("column-") or " column-" in classes or "margin-caption" in classes or "margin-ref" in classes:
+        return True
+    return tag == "aside" and not ({"footnotes", "sidebar"} & set(classes.split()))
+
+
+def column_grid(html: str) -> str:
+    """Quarto's grid for column layouts (processColumnElements): every element around
+    one (up to #quarto-content) is ``page-columns page-full``."""
+    if "column-" not in html and "margin-" not in html and "<aside" not in html:
+        return html
+    # only in Quarto's article layout (a full page's columns are the template's)
+    if "page-layout-article" not in html:
+        return html
+    stack: list[tuple[str, int, bool]] = []
+    marked: set[int] = set()
+    starts: dict[int, tuple[int, int, str]] = {}
+    for n, m in enumerate(TOKEN.finditer(html)):
+        if m.group(3) is None:
+            continue
+        closing, tag, attrs = m.group(2) == "/", m.group(3).lower(), m.group(4)
+        if closing:
+            while stack:
+                name, _, _ = stack.pop()
+                if name == tag:
+                    break
+            continue
+        if _column(tag, attrs):
+            for name, index, stop in reversed(stack):
+                if stop:
+                    break
+                marked.add(index)
+        if tag in VOID_TAGS or attrs.rstrip().endswith("/"):
+            continue
+        ident = ID_ATTR.search(attrs)
+        stop = tag == "body" or (tag == "div" and ident is not None and ident.group(1) == "quarto-content")
+        stack.append((tag, n, stop))
+        starts[n] = (m.start(4), m.end(4), attrs)
+    if not marked:
+        return html
+    out, last = [], 0
+    for n in sorted(marked):
+        begin, end, attrs = starts[n]
+        cls = CLASS_ATTR.search(attrs)
+        classes = cls.group(1).split() if cls else []
+        add = [c for c in ("page-columns", "page-full") if c not in classes and not (c == "page-columns" and "quarto-layout-row" in classes)]
+        if cls:
+            new = attrs[: cls.start(1)] + " ".join(classes + add) + attrs[cls.end(1) :]
+        else:
+            new = f'{attrs} class="{" ".join(add)}"'
+        out += [html[last:begin], new]
+        last = end
+    out.append(html[last:])
+    return "".join(out)
+
+
 def postprocess(html: str) -> str:
     """What Quarto does to pandoc's HTML that a filter cannot: no ``width:100%`` on a
     table (one of Bootstrap's ``table``) whose columns' widths do not add up; the
-    footnotes in the appendix, under a heading."""
-    html = TABLE_WIDTH.sub(r"\1", html)
+    footnotes in the appendix, under a heading; the grid around column layouts; the
+    numbered code lines' labels."""
+    html = column_grid(TABLE_WIDTH.sub(r"\1", html))
+    # a numbered code block's line links are labelled with their numbers
+    html = NUMBERED_LINE.sub(r'<span id="\1"><a href="#\1" aria-label="\2">', html)
     return FOOTNOTES.sub(
         lambda m: '<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document" '
         'role="doc-endnotes"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>\n\n' + m.group(1) + "</section></div>",
@@ -412,6 +498,10 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             table(elem)
         elif isinstance(elem, pf.BlockQuote):
             return [pf.RawBlock('<blockquote class="blockquote">', format="html"), *elem.content, pf.RawBlock("</blockquote>", format="html")]
+        elif isinstance(elem, pf.CodeBlock) and "quarto-mermaid" in elem.classes:
+            # Quarto's mermaid cell (its scripts in the head: quarto-mermaid)
+            doc.metadata["quarto-mermaid"] = pf.MetaBool(True)
+            return pf.RawBlock(MERMAID_CELL.format(code=html.escape(elem.text, quote=False)), format="html")
         elif isinstance(elem, pf.CodeBlock) and elem.classes and _highlights(elem.classes[0]):
             # Quarto's copy button is on what pandoc highlights (pre.sourceCode)
             elem.classes.append("code-with-copy")

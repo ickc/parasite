@@ -367,6 +367,7 @@ class Config(LiveConfig):
         store = Store(self.store_path, load=not self.full)
         time_elapse.report("site key.")
 
+        directory_metadata = str(self.settings["read"].get("directory-metadata", ""))
         # the theme's preprocess of a Markdown source's text (Quarto's includes)
         preprocess = None
         if (preprocess_spec := self.settings["theme"].get("preprocess")) is not None:
@@ -383,6 +384,19 @@ class Config(LiveConfig):
                 claimed.append(Path(os.path.relpath(path, self.output_dir)).as_posix())
 
             with page_options(page) as extra:
+                if directory_metadata:
+                    # the folders' metadata, the outer first; the page's own wins (pandoc)
+                    files = []
+                    top = page.collection.dir.resolve()
+                    folder = page.path.parent.resolve()
+                    for parent in [folder, *folder.parents]:
+                        if (candidate := parent / directory_metadata).is_file():
+                            files.append(candidate)
+                        if parent == top:
+                            break
+                    for candidate in files:
+                        deps.touch(candidate)
+                    extra = [*(f"--metadata-file={f}" for f in reversed(files)), *extra]
                 return read_md_to_ast(
                     self.pandoc_input_options,
                     self.filters,
