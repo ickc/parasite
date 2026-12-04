@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 
 from para.themes.quarto import listing
@@ -10,7 +11,7 @@ def page(tmp_path, source, text):
     path = tmp_path / source
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    return SimpleNamespace(source=source, path=path, url=source.replace(".md", ".html"))
+    return SimpleNamespace(source=source, path=path, url=re.sub(r"\.q?md$", ".html", source))
 
 
 def test_helpers():
@@ -41,3 +42,29 @@ def test_site_hook(tmp_path):
         {"listing": "/notes/index.html", "items": ["/notes/sub/c.html", "/notes/a.html"]}
     ]
     assert "site_libs/quarto-listing/list.min.js" in made["files"]
+
+
+def test_default_listing_and_finish(tmp_path):
+    index = page(tmp_path, "a/index.qmd", "---\ntitle: A\nlisting: default\n---\n")
+    item = page(tmp_path, "a/b.md", "---\ntitle: B\nsubtitle: The b\n---\n\nFirst, [linked](x.html) paragraph.\n")
+    made = listing.site_hook([index, item], SimpleNamespace(theme_vars={}))
+    html = made["pages"]["a/index.qmd"]["quarto-listings"]["listing"]["html"]
+    assert 'class="quarto-post image-right"' in html and '<div class="listing-subtitle">' in html
+    assert "<!-- desc(5A0113B34292)[max=175]:a/b.html -->" in html
+    # the listed page's output, then the listing page's
+    out = tmp_path / "out"
+    (out / "a").mkdir(parents=True)
+    (out / "a/b.html").write_text(
+        '<html xmlns="http://www.w3.org/1999/xhtml"><body><main class="content"><header id="title-block-header"><p>no</p></header>'
+        '<p>First, <a href="x.html">linked</a> paragraph.<br /></p></main></body></html>'
+    )
+    (out / "a/index.html").write_text(html)
+    made["finish"](out)
+    done = (out / "a/index.html").read_text()
+    assert "First, linked paragraph.<br />" in done and "desc(" not in done
+    assert 'aria-hidden="true" tabindex="-1">' in done and "listing-item-img-placeholder" in done
+
+
+def test_truncate():
+    assert listing.truncate_text("one two three four", 9) == "one two…"
+    assert listing.truncate_text("short", 9) == "short"

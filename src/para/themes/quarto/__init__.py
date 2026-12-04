@@ -33,6 +33,7 @@ import functools
 import html
 import re
 import subprocess  # nosec
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import panflute as pf
@@ -197,13 +198,41 @@ def _inline_markdown(text: str) -> str:
     return out[3:-4] if out.startswith("<p>") and out.endswith("</p>") else html.escape(text, quote=False)
 
 
+INCLUDE = re.compile(r"\{\{<\s*include\s+(\S+?)\s*>\}\}")
+
+
+def preprocess(text: str, path: Path, depth: int = 0) -> str:
+    """Quarto's ``{{< include file >}}``: the file's text, from the including file's
+    folder (inside code blocks too), its own includes expanded."""
+    from para import deps
+
+    def expand(match: re.Match[str]) -> str:
+        target = (path.parent / match.group(1).strip("'\"")).resolve()
+        deps.touch(target)
+        included = target.read_text(encoding="utf-8")
+        return preprocess(included, target, depth + 1) if depth < 10 else included
+
+    return INCLUDE.sub(expand, text)
+
+
 TABLE_WIDTH = re.compile(r'(<table\b[^>]*? class="(?:[^"]* )?table(?: [^"]*)?") style="width:100%;"')
+
+
+FOOTNOTES = re.compile(
+    r'<section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes">\s*<hr\s*/?>\s*(.*?)</section>', re.S
+)
 
 
 def postprocess(html: str) -> str:
     """What Quarto does to pandoc's HTML that a filter cannot: no ``width:100%`` on a
-    table (one of Bootstrap's ``table``) whose columns' widths do not add up."""
-    return TABLE_WIDTH.sub(r"\1", html)
+    table (one of Bootstrap's ``table``) whose columns' widths do not add up; the
+    footnotes in the appendix, under a heading."""
+    html = TABLE_WIDTH.sub(r"\1", html)
+    return FOOTNOTES.sub(
+        lambda m: '<div id="quarto-appendix" class="default"><section id="footnotes" class="footnotes footnotes-end-of-document" '
+        'role="doc-endnotes"><h2 class="anchored quarto-appendix-heading">Footnotes</h2>\n\n' + m.group(1) + "</section></div>",
+        html,
+    )
 
 
 def _date_ok(value) -> bool:
@@ -429,6 +458,11 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             doc.metadata["date-modified"] = pf.MetaString("Invalid Date")
         elif (shown := format_date(modified, str(doc.get_metadata("date-format", "long")))) is not None:
             doc.metadata["date-modified"] = pf.MetaString(shown)
+    # a page with a sidebar: its classes on the body (sidebar-class: a site of several
+    # sidebars, where pages without one have none)
+    sidebar_meta = doc.metadata.content.get("sidebar")
+    if (classes := _raw_text(doc.metadata.content.get("sidebar-class"))) and isinstance(sidebar_meta, pf.MetaList) and sidebar_meta.content:
+        doc.metadata["quarto-sidebar-class"] = pf.MetaString(classes)
     # the title block, for any of what it shows
     doc.metadata["quarto-title-block"] = pf.MetaBool(any(k in doc.metadata.content for k in ("title", "subtitle", "author", "date", "categories")))
     crumbs = doc.metadata.content.get("breadcrumbs")

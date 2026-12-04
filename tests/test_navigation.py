@@ -83,3 +83,21 @@ def test_auto_sidebar():
     assert markdown_title("Intro.\n\n```\n# not this\n```\n\n## `a` b {#x}\n") == "`a` b"
     assert markdown_title("---\ntitle: T\n---\n# H\n") is None
     assert markdown_title("Title\n=====\n") == "Title"
+
+
+def test_sidebar_menu():
+    from para.navigation import Item, sidebar_menu
+
+    items = [
+        Item(text="Notes", url="notes/index.html", section=True, children=[
+            Item(text="A", url="notes/a.html"),
+            Item(text="Sub", url="notes/sub/index.html", section=True, children=[Item(text="C", url="notes/sub/c.html")]),
+        ]),
+        Item(text="Other", url="other.html"),
+    ]
+    menu = sidebar_menu(items, "Notes title")
+    assert menu.text == "Notes title" and menu.section
+    # a section's name a heading, a section in it its first page
+    assert [(i.text, i.url, i.header) for i in menu.children] == [
+        ("Notes", "", True), ("A", "notes/a.html", False), ("Sub", "notes/sub/c.html", False), ("Other", "other.html", False)
+    ]

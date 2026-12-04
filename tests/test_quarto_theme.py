@@ -92,3 +92,13 @@ def test_dates_and_title_block():
     assert doc.get_metadata("quarto-title-block") is True
     doc, _ = render("x")
     assert doc.get_metadata("quarto-title-block") is False
+
+
+def test_include(tmp_path):
+    from para.themes.quarto import preprocess
+
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub/a.py").write_text("print(1)\n")
+    (tmp_path / "sub/b.md").write_text("{{< include a.py >}}")
+    page = tmp_path / "page.qmd"
+    assert preprocess("```python\n{{< include sub/b.md >}}\n```\n", page) == "```python\nprint(1)\n\n```\n"

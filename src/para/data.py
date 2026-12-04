@@ -53,9 +53,13 @@ def format_years(years: Optional[Tuple[int, int]]) -> str:
     return str(first) if first == last else f"{first}–{last}"
 
 
+# the sources read as pandoc's Markdown (Quarto's .qmd too)
+MARKDOWN_EXTS = (".md", ".qmd")
+
+
 def front_matter(path: Path) -> Optional[str]:
     """The YAML front matter of a Markdown source, else None."""
-    if path.suffix != ".md" or not path.is_file():
+    if path.suffix not in MARKDOWN_EXTS or not path.is_file():
         return None
     return front_matter_text(path.read_text(encoding="utf-8"))
 

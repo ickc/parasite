@@ -12,11 +12,18 @@
   (`[theme] vars`).
 - **The quarto theme:** the look of a Quarto website (Quarto 1.11.9's), for sites moving
   from Quarto; its pages have the same document as Quarto's: its navigation, title
-  block (dates as `date-format`, categories), callouts, figures and tables, and table
-  listings (a page's `listing`: sortable, filterable, with categories, and
-  `listings.json`).
-- **A theme's site hook:** `[theme] site-hook`, called once a build with the site's
-  pages, gives pages variables made from other pages, and the site files.
+  block (dates as `date-format`, categories), callouts, figures, tables and footnotes,
+  listings (a page's `listing`, of the table or the default type: sortable,
+  filterable, with categories, `listings.json`, and descriptions and thumbnails read
+  from the listed pages' output) and Quarto's `{{< include >}}`.
+- **A theme's hooks:** `[theme] site-hook`, called once a build with the site's pages,
+  gives pages variables made from other pages, the site files, and a step once every
+  page is written; `[theme] preprocess` changes a Markdown source's text before pandoc
+  reads it.
+- **Named sidebars:** `[[navigation.sidebars]]` (Quarto's `website.sidebar` as a
+  list): a page has the one that lists it, and a navbar item `"sidebar:id"` is a menu
+  of one.
+- **`.qmd` sources** are read as Markdown.
 - **Pages are well-formed XML** in more cases: inline JavaScript with `<` or `&` is in a
   CDATA section (behind `//` comments), and void elements in a source's raw HTML are
   closed.

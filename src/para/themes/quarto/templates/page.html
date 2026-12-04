@@ -74,7 +74,7 @@ $for(css)$
 <link rel="stylesheet" href="$css$" />
 $endfor$
 </head>
-<body class="$body-class$$if(quarto-fullcontent)$ fullcontent$endif$">
+<body class="$if(quarto-sidebar-class)$$quarto-sidebar-class$ $endif$$body-class$$if(quarto-fullcontent)$ fullcontent$endif$">
 <a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
 <script id="quarto-html-before-body" type="application/javascript">${ before-body.js() }</script>
 <div id="quarto-search-results"></div>
@@ -233,10 +233,12 @@ $if(date-modified)$
 $endif$
 </div>
 </header>
-$elseif(title-breadcrumbs)$
-<!-- no title: the header Quarto adds for the breadcrumbs -->
+$else$
+<!-- no title: the header Quarto adds anyway, with the breadcrumbs -->
 <header id="title-block-header" class="quarto-title-block">
+$if(title-breadcrumbs)$
 <nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb">$for(breadcrumbs)$<li class="breadcrumb-item">$if(breadcrumbs.href)$<a href="$breadcrumbs.href$">$breadcrumbs.text$</a>$else$$breadcrumbs.text$$endif$</li>$endfor$</ol></nav>
+$endif$
 </header>
 $endif$
 $body$

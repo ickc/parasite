@@ -11,8 +11,11 @@ search form, …), and a ``[theme]`` table of its own:
   for what a filter cannot do (installed code only, as filters);
 - ``site-hook``: an importable ``module:function`` called once a build with the site's
   pages (``source``, ``path``, ``url``) and its configuration, returning ``pages``,
-  variables by source (raw HTML, booleans, tables of them), and ``files``, data by path
-  in the output: what pages show of other pages (the quarto theme's listings);
+  variables by source (raw HTML, booleans, tables of them), ``files``, data by path
+  in the output, and ``finish``, called with the output folder once every page is
+  written: what pages show of other pages (the quarto theme's listings);
+- ``preprocess``: an importable ``module:function`` taking a Markdown source's text and
+  path, giving the text pandoc reads (Quarto's includes);
 - ``files``: folders of the theme copied whole into the output: theme folder = output
   folder;
 - ``vars``: template variables of every page (a page's own metadata wins), raw HTML or

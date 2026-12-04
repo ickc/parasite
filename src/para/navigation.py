@@ -386,6 +386,24 @@ def resolve(spec: Any, records: Mapping[str, Record], titles: Mapping[str, str] 
     return items(spec)
 
 
+def sidebar_menu(items: Sequence[Item], title: str) -> Item:
+    """A navbar's menu of a sidebar (``"sidebar:id"``, Quarto's resolveSidebarRef): a
+    section's name a heading, then its pages (a section in it: its first page)."""
+    menu: list[Item] = []
+    for item in items:
+        if item.section and item.children:
+            if menu:
+                menu.append(Item(text="", divider=True))
+            menu.append(Item(text=item.text, header=True))
+            for sub in item.children:
+                target = (sub.children[0] if not sub.children[0].children else None) if sub.children else sub
+                if target is not None and target.url:
+                    menu.append(Item(text=sub.text, url=target.url, external=target.external, local=target.local))
+        elif item.url:
+            menu.append(Item(text=item.text, url=item.url, external=item.external, local=item.local))
+    return Item(text=title, section=True, children=menu)
+
+
 def _meta(value: Any) -> pf.MetaValue:
     if isinstance(value, bool):
         return pf.MetaBool(value)

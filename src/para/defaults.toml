@@ -100,6 +100,10 @@ globs = []
 [navigation]
 # the pages' links: a list of items, or "auto" (every page, as a tree of its folders)
 sidebar = []
+# named sidebars, Quarto's: [[navigation.sidebars]] with id, title, contents (as
+# `sidebar`'s) and collapse-level; a page has the one that lists it, and a navbar item
+# "sidebar:id" is a menu of it (with `sidebar` set, every page has that one)
+sidebars = []
 # what names a page `auto` lists: "page", its title; "markdown", its front matter's
 # title, else its first heading's Markdown as written (as Quarto's auto names it)
 titles = "page"

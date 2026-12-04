@@ -21,7 +21,7 @@ from .media import (
     rebase_relative_urls,
     relative_root_urls,
 )
-from .data import front_matter_text
+from .data import MARKDOWN_EXTS, front_matter_text
 from .filters import chosen, run
 from .lang import convert
 from .panflute_filters import meta_append, select_content, select_text
@@ -107,6 +107,7 @@ def read_md_to_ast(
     pandoc_filters: bool = True,
     extra_options: Sequence[str] = (),
     conversion: str = "",
+    preprocess: Optional[Callable[[str, Path], str]] = None,
 ) -> pf.elements.Doc:
     """Read from markdown to panflute AST
 
@@ -119,6 +120,8 @@ def read_md_to_ast(
     heading identifiers, crossref's numbers and citeproc's bibliography are the
     output's own), or for a notebook after parsing and before pandoc's filters.
     ``pandoc_filters`` False leaves out pandoc's filters (crossref, citeproc, Lua).
+    ``preprocess`` (the theme's) takes a Markdown source's text and path, and gives the
+    text pandoc reads.
     ``filters`` is the site's allow-list: the read filters the document chooses run
     after pandoc's (see :mod:`para.filters`).
     ``extra_options`` are the page's own pandoc options (its language, its primary's
@@ -131,8 +134,10 @@ def read_md_to_ast(
 
     with open(path, "r") as f:
         text = f.read()
-    input_format = "markdown" if ext == ".md" else ext[1:]
-    front = front_matter_text(text) if ext == ".md" else None
+    if preprocess is not None and ext in MARKDOWN_EXTS:
+        text = preprocess(text, path)
+    input_format = "markdown" if ext in MARKDOWN_EXTS else ext[1:]
+    front = front_matter_text(text) if ext in MARKDOWN_EXTS else None
     if front is not None and re.search(r"^from\s*:", front, re.M):
         # the source's own reader, with its extensions (front matter `from`, as Quarto reads it)
         meta = convert_text(text, input_format=input_format, standalone=True).get_metadata("from", None)

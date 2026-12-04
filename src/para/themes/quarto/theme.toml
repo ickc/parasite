@@ -8,6 +8,8 @@ templates = { post = "templates/page.html", index = "templates/page.html", slide
 files = { site_libs = "site_libs" }
 # what Quarto does to pandoc's HTML that a filter cannot (an installed module:function)
 postprocess = "para.themes.quarto:postprocess"
+# Quarto's includes ({{< include file >}}), before pandoc reads a source
+preprocess = "para.themes.quarto:preprocess"
 # Quarto's listings: what a page's listing shows of the pages it lists
 site-hook = "para.themes.quarto.listing:site_hook"
 
@@ -20,6 +22,9 @@ bootstrap-dark-css = ""
 highlight-css = "site_libs/quarto-html/quarto-syntax-highlighting-bc803dcf3766b96f90cc7e438c0088c1.css"
 highlight-dark-css = "site_libs/quarto-html/quarto-syntax-highlighting-dark-1fa470c8ec07c2d1918ef51e9220e607.css"
 body-class = "nav-sidebar docked quarto-light"
+# in front of body-class on a page with a sidebar (a site of several sidebars, whose
+# body-class has none)
+sidebar-class = ""
 # no pandoc document style sheet (pandoc's default without --css)
 document-css = false
 # the title block's heading of the date (Quarto's language: title-block-published)

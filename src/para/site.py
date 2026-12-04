@@ -367,6 +367,13 @@ class Config(LiveConfig):
         store = Store(self.store_path, load=not self.full)
         time_elapse.report("site key.")
 
+        # the theme's preprocess of a Markdown source's text (Quarto's includes)
+        preprocess = None
+        if (preprocess_spec := self.settings["theme"].get("preprocess")) is not None:
+            from .filters import import_filter
+
+            preprocess = import_filter(preprocess_spec)
+
         def read_ast(page: Page, select: Profile | None, claimed: list[str], pandoc_filters: bool = True) -> pf.Doc:
             """The page's AST, as ``select``'s output sees it (for a source with content
             per profile)."""
@@ -386,6 +393,7 @@ class Config(LiveConfig):
                     pandoc_filters=pandoc_filters,
                     extra_options=extra,
                     conversion=page.convert,
+                    preprocess=preprocess,
                 )
 
         def read(page: Page, post: bool) -> Record:
@@ -516,29 +524,65 @@ class Config(LiveConfig):
             else {}
         )
         sidebar = navigation.resolve(nav["sidebar"], by_source, titles) if nav["sidebar"] else []
-        navbar = {side: navigation.resolve(nav["navbar"].get(side, []), by_source, titles) for side in ("left", "right")}
+        # the named sidebars (Quarto's website.sidebar as a list): a page has the one
+        # that lists it (else none), and a navbar item "sidebar:id" is a menu of one
+        sidebars = {
+            str(one["id"]): (navigation.resolve(one.get("contents", []), by_source, titles), str(one.get("title", one["id"])), int(one.get("collapse-level", nav["collapse-level"])))
+            for one in nav.get("sidebars", [])
+        }
+
+        def navbar_side(spec: list[Any]) -> list[navigation.Item]:
+            out: list[navigation.Item] = []
+            for value in spec:
+                ref = value if isinstance(value, str) else value.get("href", value.get("text", "")) if isinstance(value, dict) else ""
+                if isinstance(ref, str) and ref.startswith("sidebar:") and ref[len("sidebar:") :] in sidebars:
+                    items, title, _ = sidebars[ref[len("sidebar:") :]]
+                    out.append(navigation.sidebar_menu(items, title))
+                else:
+                    out += navigation.resolve([value], by_source, titles)
+            return out
+
+        navbar = {side: navbar_side(nav["navbar"].get(side, [])) for side in ("left", "right")}
         navbar = navbar if any(navbar.values()) else {}
+        sidebar_urls = {name: set(navigation.page_urls(items)) for name, (items, _, _) in sidebars.items()}
+
+        def page_sidebar(url: str) -> tuple[list[navigation.Item], int]:
+            if sidebar or not sidebars:
+                return sidebar, nav["collapse-level"]
+            name = next((n for n, urls in sidebar_urls.items() if url in urls), None)
+            return (sidebars[name][0], sidebars[name][2]) if name is not None else ([], nav["collapse-level"])
+
         nav_key = json.dumps(
-            [[i.to_json() for i in sidebar], {k: [i.to_json() for i in v] for k, v in navbar.items()}, nav["page-navigation"], nav["collapse-level"]]
+            [
+                [i.to_json() for i in sidebar],
+                {k: [i.to_json() for i in v[0]] for k, v in sidebars.items()},
+                {k: [i.to_json() for i in v] for k, v in navbar.items()},
+                nav["page-navigation"],
+                nav["collapse-level"],
+            ]
         )
 
         page_vars = self.settings["theme"].get("page-vars", {})
         # the theme's site hook: variables of pages made from other pages (a listing),
         # and files of the site's
         hook_vars: dict[str, dict[str, Any]] = {}
+        hook_finish = None
         if (site_hook := self.settings["theme"].get("site-hook")) is not None:
             from .filters import import_filter
 
             primary_pages = [p for p in all_pages if not p.record.translation]
             made = import_filter(site_hook)([SitePage(p.record.source, p.path, p.record.url) for p in primary_pages], self)
             hook_vars = made.get("pages", {})
+            # what the hook does to the output once every page is written
+            hook_finish = made.get("finish")
             for rel, data in sorted(made.get("files", {}).items()):
                 output.write(self.output_dir / rel, data, "theme")
 
         def navigate(ast: pf.Doc, url: str, root: str) -> None:
-            if not sidebar and not navbar:
+            if not sidebar and not sidebars and not navbar:
                 return
-            meta = navigation.page_metadata(sidebar, url, root, nav["collapse-level"], navbar)
+            items, collapse_level = page_sidebar(url)
+            meta = navigation.page_metadata(items, url, root, collapse_level, navbar)
             if nav["page-navigation"]:
                 meta["page-navigation"] = True
             else:
@@ -660,7 +704,7 @@ class Config(LiveConfig):
             todo = []
             links = versions.get(record.source, [])
             targets = navigation.linked_targets(record, urls)
-            if sidebar or navbar:
+            if sidebar or sidebars or navbar:
                 targets.append(nav_key)
             if record.source in hook_vars:
                 targets.append(json.dumps(hook_vars[record.source], sort_keys=True))
@@ -800,6 +844,9 @@ class Config(LiveConfig):
         logger.info("media: %s files used, %s copied (the rest unchanged)", len(media_copies), copied)
         logger.info("rendered %s of %s derived pages (the rest unchanged)", len(output_futures), len(renders))
         time_elapse.report("collecting all futures.")
+        if hook_finish is not None:
+            hook_finish(self.output_dir)
+            time_elapse.report("the theme's site hook finished.")
         store.renders = renders
         store.save()
         output.finish(prune=self.prune)

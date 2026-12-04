@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import calendar
 import functools
+import hashlib
 import html
 import json
 import posixpath
@@ -79,6 +80,10 @@ DEFAULT_FIELDS = {
 DEFAULT_SORT_FIELDS = ["title", "date", "author", "filename", "file-modified"]
 PAGE_SIZE = {"table": 30, "grid": 18, "default": 25}
 WORDS_PER_MINUTE = 200
+
+
+# an item's description to be read from its page's output (:func:`finish`)
+PLACEHOLDER = object()
 
 
 @dataclass
@@ -172,8 +177,8 @@ def read_item(page: Any, site_dir: Path) -> Optional[Item]:
     if categories is not None:
         values["categories"] = [str(c) for c in (categories if isinstance(categories, list) else [categories])]
     description = meta.get("description", meta.get("abstract"))
-    if description is not None:
-        values["description"] = description
+    # without one, the page's first paragraph, after the build (Quarto's placeholder)
+    values["description"] = description if description is not None else PLACEHOLDER
     values["filename"] = posixpath.basename(page.source)
     mtime = page.path.stat().st_mtime_ns // 1_000_000
     values["file-modified"] = (datetime.fromtimestamp(mtime / 1000), mtime)
@@ -234,7 +239,13 @@ def _contents(page: Any, spec: dict[str, Any], by_source: Mapping[str, Any]) -> 
             continue
         negate = glob.startswith("!")
         glob = glob[1:] if negate else glob
-        path = glob.lstrip("/") if glob.startswith("/") else posixpath.normpath(posixpath.join(here, glob))
+        if glob.startswith("/"):
+            path = glob.lstrip("/")
+        elif "/" not in glob.rstrip("/"):
+            # as a .gitignore's: at any depth below the page's folder
+            path = posixpath.join(here, "**", glob) if here else glob
+        else:
+            path = posixpath.normpath(posixpath.join(here, glob))
         if any(s.startswith(path + "/") for s in by_source):
             path += "/**"
         (exclude if negate else include).append(_glob_regex(path if "/" in path else "./" + path))
@@ -355,7 +366,10 @@ def _shown(listing: Listing, item: Item, name: str, date_format: Optional[str]) 
 
 def _cell(listing: Listing, item: Item, name: str, href: str, date_format: Optional[str]) -> str:
     value = _shown(listing, item, name, date_format)
-    text = html.escape(_js_string(value)) if value not in (None, "") else "&nbsp;"
+    if name == "description":
+        text = _description(listing, item)
+    else:
+        text = html.escape(_js_string(value)) if value not in (None, "") else "&nbsp;"
     if name in listing.links:
         return f'<a href="{href}" class="{name} listing-{name}">{text}</a>'
     return f'<span class="listing-{name}">{text}</span>'
@@ -406,6 +420,87 @@ def table_markdown(listing: Listing, root: str, date_format: Optional[str]) -> s
         html_block.append("\n\n".join(cells) + "\n\n```{=html}\n</tr>")
     html_block.append("</tbody>\n</table>\n```")
     out.append("```{=html}\n" + "\n".join(html_block))
+    out.append(f'```{{=html}}\n<div class="listing-no-matching d-none">{LANGUAGE["no-matches"]}</div>')
+    if listing.page_size < len(listing.items):
+        out.append(f'<nav id="{listing.id}-pagination" class="listing-pagination" aria-label="Page Navigation">\n<ul class="pagination"></ul>\n</nav>')
+    out.append("```")
+    return "\n".join(out)
+
+
+DESCRIPTION = "<!-- desc(5A0113B34292)[max={max}]:{file} -->"
+IMAGE = "<!-- img(9CEB782EFEE6)[progressive={progressive}, height={height}, lazy={lazy}]:{id}:{file} -->"
+DESCRIPTION_RE = re.compile(r"<!-- desc\(5A0113B34292\)\[max=(.*?)\]:(.*?) -->")
+IMAGE_RE = re.compile(r"<!-- img\(9CEB782EFEE6\)\[progressive=(.*?), height=(.*?), lazy=(.*?)\]:(.*?):(.*?) -->")
+MAX_DESCRIPTION = 175
+
+
+def _description(listing: Listing, item: Item) -> str:
+    """An item's description, escaped, else Quarto's placeholder for the first
+    paragraph of its page (filled in after the build: :func:`finish`)."""
+    value = item.values.get("description")
+    if value is not None and value is not PLACEHOLDER:
+        return html.escape(_js_string(value))
+    return DESCRIPTION.format(max=int(listing.spec.get("max-description-length", MAX_DESCRIPTION)), file=item.url)
+
+
+def default_markdown(listing: Listing, root: str, date_format: Optional[str]) -> str:
+    """The default listing's Markdown, as Quarto's templates write it
+    (listing-default.ejs.md, item-default.ejs.md, _pagination.ejs.md)."""
+    fields = listing.fields
+    align = str(listing.spec.get("image-align", "right"))
+    known = {"title", "image", "image-alt", "date", "author", "subtitle", "description", "reading-time", "categories"}
+    other = [f for f in fields if f not in known]
+    out = ["::: {.list .quarto-listing-default}\n"]
+    for n, item in enumerate(listing.items):
+        href = f"{root}/{item.url}"
+
+        def text(value: Any) -> bool:
+            return bool(value) and str(_js_string(value) if not isinstance(value, list) else ", ".join(value)).strip() != ""
+
+        shown = {f: _shown(listing, item, f, date_format) for f in fields}
+        has_meta = (
+            ("date" in fields and text(shown.get("date")))
+            or ("author" in fields and text(shown.get("author")))
+            or ("reading-time" in fields and text(shown.get("reading-time")))
+            or any(text(shown.get(f)) for f in other)
+        )
+        out.append(f"::: {{.quarto-post .image-{align} {_attrs(listing, item, n)}}}\n")
+        if "image" in fields:
+            image = item.values.get("image")
+            if image:
+                inner = f"<img loading='lazy' src=\"{html.escape(str(image))}\" class=\"thumbnail-image\"  >"
+            else:
+                inner = IMAGE.format(progressive="true" if n + 1 > listing.page_size else "false", height=listing.spec.get("image-height", ""), lazy="false" if listing.spec.get("image-lazy-loading") is False else "true", id=listing.id, file=item.url)
+            out.append(f'```{{=html}}\n<div class="thumbnail"><a href="{href}" class="no-external-icon">\n{inner}\n</a></div>\n```\n')
+        out.append("::: {.body}\n")
+        if "title" in fields:
+            out.append(f'<h3 class="no-anchor listing-title"><a href="{href}" class="no-external-icon">{html.escape(_js_string(item.values.get("title") or ""))}</a></h3>')
+            if "subtitle" in fields and text(item.values.get("subtitle")):
+                out.append(f'<div class="listing-subtitle"><a href="{href}" class="no-external-icon">{html.escape(_js_string(item.values["subtitle"]))}</a></div>')
+            out.append("")
+        if "categories" in fields and item.values.get("categories"):
+            cats = "\n".join(
+                f"<div class=\"listing-category\" onclick=\"window.quartoListingCategory('{_b64(c)}'); return false;\">{html.escape(c)}</div>" for c in item.values["categories"]
+            )
+            out.append(f'```{{=html}}\n<div class="listing-categories">\n{cats}\n</div>\n```\n')
+        if "description" in fields:
+            out.append(f'::: {{.listing-description}}\n\n```{{=html}}\n<a href="{href}" class="no-external-icon">\n```\n\n{_description(listing, item)}\n\n```{{=html}}\n</a>\n```\n\n:::\n')
+        out.append(":::\n\n::: {.metadata}\n")
+        if has_meta:
+            out.append(f'```{{=html}}\n<a href="{href}" class="no-external-icon">\n```\n')
+        if "date" in fields and shown.get("date"):
+            out.append(f'<div class="listing-date">{html.escape(str(shown["date"]))}</div>\n')
+        if "author" in fields and shown.get("author"):
+            out.append(f'<div class="listing-author">{html.escape(str(shown["author"]))}</div>\n')
+        if "reading-time" in fields and shown.get("reading-time"):
+            out.append(f'```{{=html}}\n<div class="listing-reading-time">{html.escape(str(shown["reading-time"]))}</div>\n```\n')
+        for f in other:
+            if shown.get(f) is not None:
+                out.append(f'<div class="metadata-value listing-{f}">{html.escape(_js_string(shown[f]))}</div>\n')
+        if has_meta:
+            out.append("```{=html}\n</a>\n```\n")
+        out.append(":::\n\n:::\n")
+    out.append(":::\n")
     out.append(f'```{{=html}}\n<div class="listing-no-matching d-none">{LANGUAGE["no-matches"]}</div>')
     if listing.page_size < len(listing.items):
         out.append(f'<nav id="{listing.id}-pagination" class="listing-pagination" aria-label="Page Navigation">\n<ul class="pagination"></ul>\n</nav>')
@@ -492,13 +587,15 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
     """The listings of the site's pages: their variables, listings.json and Quarto's
     scripts (see the module's docstring)."""
     by_source = {p.source: p for p in pages}
+    by_url = {p.url: p for p in pages}
+    finishing: list[str] = []
     items: dict[str, Optional[Item]] = {}
     site_dir = Path(".")
     date_format = config.theme_vars.get("date-format")
     out: dict[str, Any] = {"pages": {}, "files": {}}
     index = []
     for page in sorted(pages, key=lambda p: p.source):
-        if page.path.suffix != ".md":
+        if page.path.suffix not in (".md", ".qmd"):
             continue
         front, _ = split_front_matter(page.path.read_text(encoding="utf-8"))
         if front is None or not re.search(r"^listing\s*:", front, re.M):
@@ -519,16 +616,30 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         depth = page.url.count("/")
         root = "." if depth == 0 else "/".join([".."] * depth)
         rendered = {}
+        variables_extra: dict[str, str] = {}
         for listing in listings:
-            if listing.type != "table":
-                continue
             fmt = listing.spec.get("date-format", date_format)
-            rendered[listing.id] = {"type": listing.type, "html": _to_html(table_markdown(listing, root, str(fmt) if fmt else None))}
+            fmt = str(fmt) if fmt else None
+            if listing.type == "table":
+                markdown = table_markdown(listing, root, fmt)
+            elif listing.type == "default":
+                markdown = default_markdown(listing, root, fmt)
+            else:
+                continue
+            rendered[listing.id] = {"type": listing.type, "html": _to_html(markdown)}
+            if DESCRIPTION_RE.search(rendered[listing.id]["html"]) or IMAGE_RE.search(rendered[listing.id]["html"]):
+                # filled in from the listed pages' output: rendered again when they change
+                listed = sorted({item.url for item in listing.items})
+                digest = hashlib.sha256("\0".join(by_url[u].path.read_text(encoding="utf-8") for u in listed if u in by_url).encode("utf-8")).hexdigest()
+                variables_extra[listing.id] = digest
+                finishing.append(page.url)
         variables: dict[str, Any] = {
             "quarto-listing": True,
             "quarto-listings": rendered,
             "quarto-listing-script": script(listings),
         }
+        if variables_extra:
+            variables["quarto-listing-sources"] = dict(variables_extra)
         categories = next((one.spec["categories"] for one in listings if "categories" in one.spec), False)
         if categories:
             style = {"unnumbered": "category-unnumbered", "cloud": "category-cloud"}.get(categories, "category-default") if isinstance(categories, str) else "category-default"
@@ -541,9 +652,205 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
                     seen.add(item.values["path"])
                     hrefs.append("/" + item.url)
         index.append({"listing": "/" + page.url, "items": hrefs})
+    if finishing:
+        out["finish"] = functools.partial(finish, sorted(set(finishing)))
     if index:
         out["files"]["listings.json"] = json.dumps(index, indent=2, ensure_ascii=False)
         for lib in sorted(LIBS.rglob("*")):
             if lib.is_file():
                 out["files"][f"site_libs/{lib.relative_to(LIBS).as_posix()}"] = lib.read_bytes()
     return out
+
+
+# -- after the build: what Quarto reads of the listed pages' output (completeListingItems)
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _parse(path: Path) -> Any:
+    """A page of the output (well-formed XHTML), its elements' names without the
+    namespace."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(path.read_bytes())
+    for el in root.iter():
+        el.tag = _local(el.tag)
+    return root
+
+
+def _parents(root: Any) -> dict[Any, Any]:
+    return {child: parent for parent in root.iter() for child in parent}
+
+
+def _remove(root: Any, test: Any) -> None:
+    """Remove the elements ``test`` picks (their tail text stays)."""
+    parents = _parents(root)
+    for el in [e for e in root.iter() if test(e)]:
+        parent = parents.get(el)
+        if parent is None:
+            continue
+        index = list(parent).index(el)
+        if el.tail:
+            if index > 0:
+                prev = parent[index - 1]
+                prev.tail = (prev.tail or "") + el.tail
+            else:
+                parent.text = (parent.text or "") + el.tail
+        parent.remove(el)
+
+
+def _unwrap(root: Any, name: str) -> None:
+    """Replace each element ``name`` with its content."""
+    while True:
+        parents = _parents(root)
+        el = next((e for e in root.iter() if e.tag == name and e in parents), None)
+        if el is None:
+            return
+        parent = parents[el]
+        index = list(parent).index(el)
+        before = el.text or ""
+        if index > 0:
+            parent[index - 1].tail = (parent[index - 1].tail or "") + before
+        else:
+            parent.text = (parent.text or "") + before
+        children = list(el)
+        for offset, child in enumerate(children):
+            parent.insert(index + offset, child)
+        tail = el.tail or ""
+        if children:
+            children[-1].tail = (children[-1].tail or "") + tail
+        elif index > 0:
+            parent[index - 1].tail = (parent[index - 1].tail or "") + tail
+        else:
+            parent.text = (parent.text or "") + tail
+        parent.remove(el)
+
+
+def truncate_text(text: str, length: int) -> str:
+    """Quarto's truncateText at a space."""
+    if len(text) < length:
+        return text
+    text = text[:length][:-1]
+    space = text.rfind(" ")
+    if space > 0:
+        text = text[:space]
+    if text[-1:] in (",", "/", ":"):
+        text = text[:-1]
+    return text + "\u2026"
+
+
+def _truncate(el: Any, max_length: int) -> None:
+    """Quarto's truncateNode: text past ``max_length`` characters dropped, the text
+    node that crosses it cut at a space."""
+    if max_length < 0:
+        return
+    count = [0]
+
+    def text(value: Optional[str]) -> Optional[str]:
+        if not value:
+            return value
+        n = len(value)
+        if count[0] > max_length:
+            value = ""
+        elif count[0] + n > max_length:
+            value = truncate_text(value, max_length - count[0])
+        count[0] += n
+        return value
+
+    def walk(node: Any) -> None:
+        node.text = text(node.text)
+        for child in node:
+            walk(child)
+            child.tail = text(child.tail)
+
+    walk(el)
+
+
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+
+def _outer(el: Any) -> str:
+    """An element as XHTML that HTML parsers read the same: void elements closed with
+    ``/>``, the others with their end tag."""
+    attrs = "".join(f' {_local(k)}="{html.escape(v)}"' for k, v in el.attrib.items())
+    if el.tag in VOID:
+        return f"<{el.tag}{attrs} />" + html.escape(el.tail or "", quote=False)
+    return f"<{el.tag}{attrs}>{_inner(el)}</{el.tag}>" + html.escape(el.tail or "", quote=False)
+
+
+def _inner(el: Any) -> str:
+    return html.escape(el.text or "", quote=False) + "".join(_outer(child) for child in el)
+
+
+def read_rendered(path: Path, max_length: int, images: bool) -> tuple[Optional[str], Optional[dict[str, str]]]:
+    """Of a page of the output: its first paragraph's HTML (links unwrapped, images
+    out, truncated), and its preview image (src, alt) — Quarto's readRenderedContents."""
+    root = _parse(path)
+    preview = None
+    main = next((e for e in root.iter("main") if "content" in e.get("class", "").split()), None)
+    _remove(root, lambda e: e.get("id") == "title-block-header" or e.tag == "nav")
+    _remove(root, lambda e: e.get("aria-hidden") == "true" or (e.tag == "button" and "code-copy-button" in e.get("class", "").split()))
+    for e in root.iter():
+        e.attrib.pop("role", None)
+    if images:
+        imgs = list(root.iter("img"))
+        named = re.compile(r"(.*?(?:preview|feature|cover|thumbnail).*?(?:\.png|\.gif|\.jpg|\.jpeg|\.webp|\.svg))", re.I)
+        pick = next((i for i in imgs if "preview-image" in i.get("class", "").split()), None)
+        pick = pick or next((i for i in imgs if (src := i.get("src")) and not src.startswith("data:") and named.match(src)), None)
+        if pick is None and main is not None:
+            pick = next((i for i in main.iter("img") if (src := i.get("src")) and not src.startswith(("http:", "https:"))), None)
+        if pick is not None:
+            preview = {"src": pick.get("src", ""), "alt": pick.get("alt", ""), "title": pick.get("title", "")}
+    else:
+        _remove(root, lambda e: e.tag == "img")
+    _unwrap(root, "a")
+    if main is None:
+        return None, preview
+    for p in main.iter("p"):
+        _truncate(p, max_length)
+        if inner := _inner(p):
+            return inner, preview
+    return None, preview
+
+
+def finish(pages: Sequence[str], output_dir: Path) -> None:
+    """Fill in the listings' placeholders of ``pages`` (their URLs) from the listed
+    pages' output: the description, a page's first paragraph; the thumbnail, its preview
+    image or an empty one."""
+    for url in pages:
+        path = output_dir / url
+        text = path.read_text(encoding="utf-8")
+        new = text
+
+        def description(match: re.Match[str]) -> str:
+            target = output_dir / match.group(2)
+            if not target.exists():
+                return ""
+            return read_rendered(target, int(match.group(1)), images=False)[0] or ""
+
+        new = DESCRIPTION_RE.sub(description, new)
+        while (match := IMAGE_RE.search(new)) is not None:
+            placeholder, height = match.group(0), match.group(2)
+            target = output_dir / match.group(5)
+            preview = read_rendered(target, -1, images=True)[1] if target.exists() else None
+            if preview is not None:
+                src = posixpath.relpath(posixpath.normpath(posixpath.join(posixpath.dirname(match.group(5)), preview["src"])), posixpath.dirname(url) or ".")
+                lazy = "" if match.group(3) == "false" else "loading='lazy' "
+                style = f'style="height: {height};" ' if height else ""
+                alt = f'alt="{html.escape(preview["alt"])}" ' if preview["alt"] else ""
+                img = f'<p class="card-img-top"><img {lazy}src="{html.escape(src)}" {alt}{style}class="thumbnail-image card-img"/></p>'
+                new = new.replace(placeholder, img, 1)
+                continue
+            empty = f'<div class="listing-item-img-placeholder card-img-top" {f"style=\"height: {height};\"" if height else ""}>&#160;</div>'
+            linked = re.compile(r"<a\b([^>]*)>(\s*)" + re.escape(placeholder) + r"(\s*)</a>")
+            if (m := linked.search(new)) is not None:
+                attrs = m.group(1)
+                attrs += "" if re.search(r"\saria-hidden=", attrs) else ' aria-hidden="true"'
+                attrs += "" if re.search(r"\stabindex=", attrs) else ' tabindex="-1"'
+                new = new.replace(m.group(0), f"<a{attrs}>{m.group(2)}{empty}{m.group(3)}</a>", 1)
+            else:
+                new = new.replace(placeholder, empty, 1)
+        if new != text:
+            path.write_text(new, encoding="utf-8")
