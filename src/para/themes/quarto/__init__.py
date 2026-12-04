@@ -10,11 +10,12 @@ writer does not write.
 - block quotes get Bootstrap's ``blockquote`` class; code blocks Quarto's copy button;
 - ``quarto-pagetitle``: a page without a title is called by its file name, lower case
   and without a number in front (``01-intro`` is ``intro``); ``author-heading``,
-  Author or Authors; ``title-breadcrumbs``, a page below a section; ``page-layout``
+  Author or Authors; a ``date`` Quarto cannot read is "Invalid Date"; ``title-breadcrumbs``, a page below a section; ``page-layout``
   (article, the default, or full) as ``quarto-layout`` and ``quarto-column``, the
   column class of a full page's parts;
 - the table of contents (unless ``toc: false``; ``toc-depth``, default 3; ``toc-title``)
-  is ``quarto-toc``, for the template's margin sidebar, in Quarto's markup.
+  is ``quarto-toc``, for the template's margin sidebar, in Quarto's markup; without
+  headings, ``quarto-margin-empty``; with ``toc: false``, ``quarto-fullcontent``.
 
 """
 
@@ -149,6 +150,20 @@ def table(elem: pf.Table) -> None:
             row.classes = ["odd" if n % 2 == 0 else "even"]
 
 
+def _date_ok(value) -> bool:
+    """Whether Quarto reads ``value`` as a date (ISO 8601, or its words for now)."""
+    from datetime import datetime
+
+    text = str(value).strip()
+    if text in ("today", "now", "last-modified"):
+        return True
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
 COPY_BUTTON = '<button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>'
 
 
@@ -177,6 +192,9 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     doc.metadata["quarto-layout"] = pf.MetaString(layout)
     if layout == "full":
         doc.metadata["quarto-column"] = pf.MetaString("column-page-right")
+    if "date" in doc.metadata.content and not _date_ok(doc.get_metadata("date")):
+        # what Quarto shows for a date it cannot read
+        doc.metadata["date"] = pf.MetaString("Invalid Date")
     crumbs = doc.metadata.content.get("breadcrumbs")
     doc.metadata["title-breadcrumbs"] = pf.MetaBool(isinstance(crumbs, pf.MetaList) and len(crumbs.content) > 1)
     toc = doc.get_metadata("toc", True)
@@ -185,7 +203,10 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
         title = str(doc.get_metadata("toc-title", "On this page"))
         if markup := _toc(headers, depth, title):
             doc.metadata["quarto-toc"] = pf.MetaBlocks(pf.RawBlock(markup, format="html"))
-    if "quarto-toc" not in doc.metadata.content and layout == "article":
+        else:
+            # a table of contents without headings: Quarto's empty margin
+            doc.metadata["quarto-margin-empty"] = pf.MetaBool(True)
+    elif layout == "article":
         doc.metadata["quarto-fullcontent"] = pf.MetaBool(True)
     doc.content = sections(list(doc.content))
     return doc

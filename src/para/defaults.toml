@@ -96,6 +96,11 @@ globs = []
 sidebar = []
 page-navigation = false
 collapse-level = 2
+# the navbar: links and { text, menu = [ … ] }, at its left and right (Quarto's
+# website.navbar)
+navbar = { left = [], right = [] }
+# a site without an index page: index.html redirects to the sidebar's first page
+index-redirect = false
 
 # commands run after the build, in the site's folder: lists of arguments (no shell),
 # "{output}" in them the output folder (also $PARASITE_OUTPUT_DIR). They run code, so a

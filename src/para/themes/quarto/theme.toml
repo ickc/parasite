@@ -18,6 +18,9 @@ highlight-dark-css = "site_libs/quarto-html/quarto-syntax-highlighting-dark-1fa4
 body-class = "nav-sidebar docked quarto-light"
 # no pandoc document style sheet (pandoc's default without --css)
 document-css = false
+# where the search box is: the sidebar's (Quarto's sidebar search) and the navbar's
+search-sidebar = true
+search-navbar = false
 # Quarto's search box: true runs Quarto's search (which needs a search.json, that
 # para.site does not write); false, the default, searches with Pagefind's search page
 quarto-search = false

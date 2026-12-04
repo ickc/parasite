@@ -466,13 +466,20 @@ class Config(LiveConfig):
         # sources it links to, and on the whole sidebar if there is one
         urls = {record.source: record.url for record in primaries}
         nav = self.navigation
-        sidebar = navigation.resolve(nav["sidebar"], {r.source: r for r in primaries}) if nav["sidebar"] else []
-        nav_key = json.dumps([[i.to_json() for i in sidebar], nav["page-navigation"], nav["collapse-level"]])
+        by_source = {r.source: r for r in primaries}
+        sidebar = navigation.resolve(nav["sidebar"], by_source) if nav["sidebar"] else []
+        navbar = {side: navigation.resolve(nav["navbar"].get(side, []), by_source) for side in ("left", "right")}
+        navbar = navbar if any(navbar.values()) else {}
+        nav_key = json.dumps(
+            [[i.to_json() for i in sidebar], {k: [i.to_json() for i in v] for k, v in navbar.items()}, nav["page-navigation"], nav["collapse-level"]]
+        )
+
+        page_vars = self.settings["theme"].get("page-vars", {})
 
         def navigate(ast: pf.Doc, url: str, root: str) -> None:
-            if not sidebar:
+            if not sidebar and not navbar:
                 return
-            meta = navigation.page_metadata(sidebar, url, root, nav["collapse-level"])
+            meta = navigation.page_metadata(sidebar, url, root, nav["collapse-level"], navbar)
             if nav["page-navigation"]:
                 meta["page-navigation"] = True
             else:
@@ -573,6 +580,12 @@ class Config(LiveConfig):
             search = Path(self.search_page + "index.html" if self.search_page.endswith("/") else self.search_page)
             search_root = root_of(search)
             derived(search_page_ast(search_root, lang=self.default_lang), search_root, self.output_dir / search, "search page", inputs)
+        # a site without a front page: index.html sends the reader to the sidebar's first
+        if nav["index-redirect"] and "index.html" not in {r.out_path for r in all_records}:
+            first = next((u for u in navigation.page_urls(sidebar)), None)
+            if first is not None:
+                html = navigation.redirect_page(first)
+                output.write(self.output_dir / "index.html", html, "index redirect")
         time_elapse.report("staging derived pages.")
 
         feed = {post.out_path for post in post_records[: self.feed_length]} if self.write_atom or self.write_rss else set()
@@ -588,7 +601,7 @@ class Config(LiveConfig):
             todo = []
             links = versions.get(record.source, [])
             targets = navigation.linked_targets(record, urls)
-            if sidebar:
+            if sidebar or navbar:
                 targets.append(nav_key)
             for profile, out_path in page.outputs:
                 report = out_path.as_posix() in reports
@@ -614,6 +627,10 @@ class Config(LiveConfig):
                     ast = pf.load(io.StringIO(json.dumps(page.ast.to_json())))
                 navigation.rewrite_links(ast, record.source, root_of(out_path), urls)
                 navigate(ast, record.url, root_of(out_path))
+                # the theme's variables of this source, over the theme's (a page's own win)
+                for name, value in page_vars.get(record.source, {}).items():
+                    if name not in ast.metadata.content:
+                        ast.metadata[name] = pf.MetaInlines(pf.RawInline(str(value).replace("{root}", root_of(out_path)), format="html"))
                 self.output_links(ast, profile, page.outputs, out_path, report)
                 if links:
                     self.version_links(ast, links, profile.name, out_path, record)

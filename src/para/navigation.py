@@ -12,13 +12,20 @@ list of items:
 - ``{ section = "…", href = "…", contents = [ … ] }``, a section, its ``href`` optional;
 - ``{ auto = "a/*.md" }``: the sources matching a glob, in path order.
 
-A page gets it as metadata for its template, flat, since pandoc's templates cannot
+**The navbar** (``[navigation] navbar``, ``left`` and ``right``, Quarto's
+``website.navbar``) is a list of links and ``{ text = "…", menu = [ … ] }``. An item
+is active on its page, and the first item leading into the sidebar on every page of the
+sidebar (as Quarto marks it).
+
+A page gets them as metadata for its template, flat, since pandoc's templates cannot
 recurse: ``sidebar``, a list of entries, each a link (``link``), a section's start
 (``start``) or its end (``end``), all with ``href``, ``text``, ``active``, ``id``,
 ``depth`` (from 1) and ``expanded`` (every key set, so a template never reads one from an outer
 entry); ``breadcrumbs``, the sections above the page and the page (a section without a link
 leads to its first page); ``prev`` and
-``next``, the links before and after it in the sidebar (``page-navigation``).
+``next``, the links before and after it in the sidebar (``page-navigation``);
+``navbar-left`` and ``navbar-right``, entries as the sidebar's (a menu is a section),
+and ``navbar``, true if there is one.
 """
 
 from __future__ import annotations
@@ -118,12 +125,12 @@ def resolve(spec: Sequence[Any], records: Mapping[str, Record]) -> list[Item]:
                 for source in sorted(records):
                     if any(fnmatch.fnmatchcase(source, g) for g in globs):
                         res.append(link(source))
-            elif "section" in value or "contents" in value:
+            elif "section" in value or "contents" in value or "menu" in value:
                 counter[0] += 1
-                item = Item(text=str(value.get("section", "")), section=True, id=counter[0])
+                item = Item(text=str(value.get("section", value.get("text", ""))), section=True, id=counter[0])
                 if "href" in value:
                     item.url = link(value["href"]).url
-                item.children = items(value.get("contents", []))
+                item.children = items(value.get("contents", value.get("menu", [])))
                 res.append(item)
             elif "href" in value:
                 res.append(link(value["href"], str(value.get("text", ""))))
@@ -144,7 +151,22 @@ def _meta(value: Any) -> pf.MetaValue:
     return pf.MetaString(str(value))
 
 
-def page_metadata(items: Sequence[Item], url: str, root: str, collapse_level: int = 2) -> dict[str, Any]:
+def _urls(items: Sequence[Item]) -> list[str]:
+    res = []
+    for item in items:
+        if item.url and not item.external:
+            res.append(item.url)
+        res += _urls(item.children)
+    return res
+
+
+def page_metadata(
+    items: Sequence[Item],
+    url: str,
+    root: str,
+    collapse_level: int = 2,
+    navbar: Optional[Mapping[str, Sequence[Item]]] = None,
+) -> dict[str, Any]:
     """A page's navigation, as data for its template (see the module's docstring)."""
 
     def target(item: Item) -> str:
@@ -187,6 +209,27 @@ def page_metadata(items: Sequence[Item], url: str, root: str, collapse_level: in
 
     walk(items, 1, [])
     res: dict[str, Any] = {"sidebar": entries}
+    if navbar:
+        in_sidebar = set(_urls(items))
+        leads = next((u for side in ("left", "right") for u in _urls(navbar.get(side, [])) if u in in_sidebar), None)
+        here = leads if url in in_sidebar and leads else url
+
+        def bar(values: Sequence[Item], depth: int) -> list[dict[str, Any]]:
+            out: list[dict[str, Any]] = []
+            for item in values:
+                if item.section:
+                    out.append({**entry(item, depth, "start"), "active": False})
+                    out += bar(item.children, depth + 1)
+                    out.append(entry(item, depth, "end"))
+                else:
+                    e = entry(item, depth, "link")
+                    e["active"] = not item.external and item.url == here
+                    out.append(e)
+            return out
+
+        res["navbar"] = True
+        for side in ("left", "right"):
+            res[f"navbar-{side}"] = bar(navbar.get(side, []), 1)
     def first(item: Item) -> Optional[Item]:
         """A section's first link (where a section without its own link leads)."""
         for c in item.children:
@@ -219,3 +262,19 @@ def annotate(ast: pf.Doc, metadata: Mapping[str, Any]) -> None:
     """Set a page's navigation metadata."""
     for key, value in metadata.items():
         ast.metadata[key] = _meta(value)
+
+
+def page_urls(items: Sequence[Item]) -> list[str]:
+    """The URLs of the sidebar's pages, in order."""
+    return _urls(items)
+
+
+def redirect_page(url: str) -> str:
+    """A page that sends the reader to ``url`` (as Quarto writes a site's missing
+    index.html), well-formed XML."""
+    return (
+        '<html xmlns="http://www.w3.org/1999/xhtml">\n<head>\n'
+        f"<title>Redirect to {url}</title>\n"
+        f"<meta http-equiv=\"refresh\" content=\"0;URL='{url}'\" />\n"
+        "</head>\n<body>\n</body>\n</html>\n"
+    )

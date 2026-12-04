@@ -305,7 +305,8 @@ def post_to_html(
         ast.metadata["mathjax-config"] = pf.RawBlock(config.mathjax_config)
     ast.metadata["search-form"] = pf.RawBlock(part("search_form"))
     if config.blog_title:
-        ast.metadata["title-prefix"] = pf.RawBlock(config.localized(config.blog_title, lang))
+        # text, escaped by the writer ("CV & Cover Letter")
+        ast.metadata["title-prefix"] = pf.MetaString(config.localized(config.blog_title, lang))
     if config.logo_url:
         ast.metadata["logo-url"] = config.logo_url
     ast.metadata["nav"] = pf.RawBlock(part("nav"))

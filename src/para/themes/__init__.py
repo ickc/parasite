@@ -10,7 +10,8 @@ search form, …), and a ``[theme]`` table of its own:
 - ``files``: folders of the theme copied whole into the output: theme folder = output
   folder;
 - ``vars``: template variables of every page (a page's own metadata wins), raw HTML or
-  booleans; ``{root}`` in a string becomes the page's root.
+  booleans; ``{root}`` in a string becomes the page's root; ``page-vars``, by source,
+  those of one page (a site's: ``[theme.page-vars."a/b.md"]``).
 
 The theme's files (style sheets named in ``[bundle.css]``, …) are found in its folder
 when the site has no file of its own at that path. para.site's themes are folders here,

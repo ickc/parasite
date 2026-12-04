@@ -65,6 +65,52 @@ $endfor$
 <script id="quarto-html-before-body" type="application/javascript">${ before-body.js() }</script>
 <div id="quarto-search-results"></div>
 <header id="quarto-header" class="headroom fixed-top">
+$if(navbar)$
+  <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+    <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+        <a class="navbar-brand" href="${root-slash}index.html">
+          <span class="navbar-title">$title-prefix$</span>
+        </a>
+      </div>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="collapse navbar-collapse" id="navbarCollapse">
+$if(navbar-left)$
+        <ul class="navbar-nav navbar-nav-scroll me-auto">
+$for(navbar-left)$
+$if(navbar-left.link)$
+          <li class="nav-item">
+            <a class="nav-link$if(navbar-left.active)$ active$endif$" href="$navbar-left.href$"$if(navbar-left.active)$ aria-current="page"$endif$>
+<span class="menu-text">$navbar-left.text$</span></a>
+          </li>
+$endif$
+$endfor$
+        </ul>
+$endif$
+$if(navbar-right)$
+        <ul class="navbar-nav navbar-nav-scroll ms-auto">
+$for(navbar-right)$
+$if(navbar-right.link)$
+          <li class="nav-item">
+            <a class="nav-link$if(navbar-right.active)$ active$endif$" href="$navbar-right.href$"$if(navbar-right.active)$ aria-current="page"$endif$>
+<span class="menu-text">$navbar-right.text$</span></a>
+          </li>
+$endif$
+$endfor$
+        </ul>
+$endif$
+      </div> <!-- /navcollapse -->
+      <div class="quarto-navbar-tools">
+        <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+      </div>
+$if(search-navbar)$
+      <div id="quarto-search" class="" title="Search"></div>
+$endif$
+    </div> <!-- /container-fluid -->
+  </nav>
+$endif$
   <nav class="quarto-secondary-nav" aria-label="Toolbar">
     <div class="container-fluid d-flex">
       <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
@@ -80,9 +126,11 @@ $endfor$
   </nav>
 </header>
 <!-- content -->
-<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-$quarto-layout$">
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-$quarto-layout$$if(navbar)$ page-navbar$endif$">
 <!-- sidebar -->
-<nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Site">
+<nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="$if(navbar)$Section$else$Site$endif$">
+$if(navbar)$
+$else$
   <div class="pt-lg-2 mt-2 text-left sidebar-header">
     <div class="sidebar-title mb-0 py-0">
       <a href="${root-slash}">$title-prefix$</a>
@@ -91,11 +139,14 @@ $endfor$
       </div>
     </div>
   </div>
+$endif$
+$if(search-sidebar)$
   <div class="mt-2 flex-shrink-0 align-items-center">
     <div class="sidebar-search">
       <div id="quarto-search" class="" title="Search"></div>
     </div>
   </div>
+$endif$
   <div class="sidebar-menu-container">
     <ul class="list-unstyled mt-1">
 $for(sidebar)$
@@ -128,6 +179,10 @@ $if(quarto-toc)$
 <!-- margin-sidebar -->
 <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
 $quarto-toc$
+</div>
+$endif$
+$if(quarto-margin-empty)$
+<div id="quarto-margin-sidebar" class="sidebar margin-sidebar zindex-bottom">
 </div>
 $endif$
 <!-- main -->
