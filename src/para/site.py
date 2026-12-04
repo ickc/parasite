@@ -488,8 +488,14 @@ class Config(LiveConfig):
         urls = {record.source: record.url for record in primaries}
         nav = self.navigation
         by_source = {r.source: r for r in primaries}
-        sidebar = navigation.resolve(nav["sidebar"], by_source) if nav["sidebar"] else []
-        navbar = {side: navigation.resolve(nav["navbar"].get(side, []), by_source) for side in ("left", "right")}
+        # Quarto's names of the pages: from their Markdown
+        titles = (
+            {page.record.source: t for page in all_pages if (t := navigation.markdown_title(page.path.read_text(encoding="utf-8")))}
+            if nav.get("titles") == "markdown"
+            else {}
+        )
+        sidebar = navigation.resolve(nav["sidebar"], by_source, titles) if nav["sidebar"] else []
+        navbar = {side: navigation.resolve(nav["navbar"].get(side, []), by_source, titles) for side in ("left", "right")}
         navbar = navbar if any(navbar.values()) else {}
         nav_key = json.dumps(
             [[i.to_json() for i in sidebar], {k: [i.to_json() for i in v] for k, v in navbar.items()}, nav["page-navigation"], nav["collapse-level"]]

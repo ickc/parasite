@@ -46,7 +46,7 @@ def test_sidebar():
     )
     meta = page_metadata(items, "a/c.html", "..")
     kinds = [("link" if e["link"] else "start" if e["start"] else "end", e["text"]) for e in meta["sidebar"]]
-    assert kinds == [("link", "Home"), ("start", "A"), ("link", "A/B.MD"), ("link", "c"), ("end", "A"), ("link", "D/INDEX.MD"), ("link", "E")]
+    assert kinds == [("link", "Home"), ("start", "A"), ("link", "A/B.MD"), ("link", "C"), ("end", "A"), ("link", "D/INDEX.MD"), ("link", "E")]
     entries = meta["sidebar"]
     assert entries[3]["href"] == "../a/c.html" and entries[3]["active"]
     assert entries[6]["href"] == "https://e.org" and not entries[6]["active"]
@@ -54,8 +54,32 @@ def test_sidebar():
     assert all(set(e) == set(entries[0]) for e in entries)
     assert entries[1]["expanded"] and entries[1]["id"] == "1"
     # a section without a link leads to its first page
-    assert meta["breadcrumbs"] == [{"text": "A", "href": "../a/b.html"}, {"text": "c", "href": "../a/c.html"}]
+    assert meta["breadcrumbs"] == [{"text": "A", "href": "../a/b.html"}, {"text": "C", "href": "../a/c.html"}]
     assert meta["prev"] == {"text": "A/B.MD", "href": "../a/b.html"}
     assert meta["next"] == {"text": "D/INDEX.MD", "href": "../d/"}
     first = page_metadata(items, "index.html", ".")
     assert "prev" not in first and first["next"]["href"] == "./a/b.html"
+
+
+def test_auto_sidebar():
+    from para.navigation import auto_contents, markdown_title, title_from_path
+
+    sources = ["index.md", "b.md", "A.md", "x/index.md", "x/y.md", "n/1-intro_call/z.md", "n/a.md"]
+    recs = {s: SimpleNamespace(source=s, url=s.replace(".md", ".html"), title=s.upper()) for s in sources}
+    contents = auto_contents(True, recs, {"x/y.md": "`y`"})
+    # pages first, then sections, by name; the site's index left out
+    assert contents == [
+        {"href": "A.md", "text": "A.MD"},
+        {"href": "b.md", "text": "B.MD"},
+        {"section": "X/INDEX.MD", "href": "x/index.md", "contents": [{"href": "x/y.md", "text": "`y`"}]},
+        {"section": "N", "contents": [
+            {"href": "n/a.md", "text": "N/A.MD"},
+            {"section": "1 Intro Call", "contents": [{"href": "n/1-intro_call/z.md", "text": "N/1-INTRO_CALL/Z.MD"}]},
+        ]},
+    ]
+    assert auto_contents("x", recs)[0]["section"] == "X/INDEX.MD"
+    assert [c["href"] for c in auto_contents("n/*.md", recs)] == ["n/a.md"]
+    assert title_from_path("the-state-of_the-art") == "The State of the Art"
+    assert markdown_title("Intro.\n\n```\n# not this\n```\n\n## `a` b {#x}\n") == "`a` b"
+    assert markdown_title("---\ntitle: T\n---\n# H\n") is None
+    assert markdown_title("Title\n=====\n") == "Title"

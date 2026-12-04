@@ -11,19 +11,28 @@
   folders into the output (`[theme] files`) and give every page template variables
   (`[theme] vars`).
 - **The quarto theme:** the look of a Quarto website (Quarto 1.11.9's), for sites moving
-  from Quarto; its pages have the same document as Quarto's.
+  from Quarto; its pages have the same document as Quarto's: its navigation, title
+  block (dates as `date-format`, categories), callouts, figures and tables.
 - **Pages are well-formed XML** in more cases: inline JavaScript with `<` or `&` is in a
   CDATA section (behind `//` comments), and void elements in a source's raw HTML are
   closed.
 - **Includes from files:** a profile's `include-in-header`, `include-before-body` and
   `include-after-body` (Quarto's keys) add files' text to its parts.
-- **Post-render hooks:** `[hooks] post-render`, commands run after the build (a site runs
-  none unless it names them).
+- **Hooks:** `[hooks] pre-render` and `post-render`, commands run before and after the
+  build. They are the site's own code, as Lua filters given by a path in the site are:
+  either runs only with `[site] local-code = true`.
 - **Links to sources** (`../a/b.md#x`) are written to their outputs, from the site's
   root (`{root}/a/b.html#x`), as Quarto does.
 - **Navigation:** `[navigation] sidebar` (Quarto's `website.sidebar.contents`: paths,
-  sections, `auto` globs) reaches each page's template flat, with breadcrumbs and, with
-  `page-navigation`, the previous and next page.
+  sections, `auto`) and `navbar` reach each page's template flat, with breadcrumbs and,
+  with `page-navigation`, the previous and next page. `auto` (a glob, a folder, or
+  `sidebar = "auto"`) is a tree of the folders' sections, ordered and named as Quarto's;
+  `[navigation] titles = "markdown"` names its pages as Quarto does. A link to a file of
+  the site's that is not a page (a PDF) is written from the page's root.
+- **A source's own reader:** front matter `from: markdown+hard_line_breaks` reads the
+  source with that pandoc format and extensions (Quarto's `from`).
+- **Search under a path:** results linked to the site's path twice when the site was not
+  at the root of its host (`/sub/path/sub/path/a.html`); they link from the site's root.
 - **Resources:** `[resources] globs`, files copied as they are (Quarto's
   `project.resources`).
 - **Sources are found without entering hidden folders, the output or the store**, so a

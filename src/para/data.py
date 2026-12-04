@@ -57,7 +57,12 @@ def front_matter(path: Path) -> Optional[str]:
     """The YAML front matter of a Markdown source, else None."""
     if path.suffix != ".md" or not path.is_file():
         return None
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    return front_matter_text(path.read_text(encoding="utf-8"))
+
+
+def front_matter_text(text: str) -> Optional[str]:
+    """The YAML front matter of a Markdown source's ``text``, else None."""
+    lines = text.splitlines(keepends=True)
     if not lines or lines[0].rstrip() != "---":
         return None
     for i, line in enumerate(lines[1:], 1):

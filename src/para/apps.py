@@ -21,6 +21,7 @@ from .media import (
     rebase_relative_urls,
     relative_root_urls,
 )
+from .data import front_matter_text
 from .filters import chosen, run
 from .lang import convert
 from .panflute_filters import meta_append, select_content, select_text
@@ -131,6 +132,12 @@ def read_md_to_ast(
     with open(path, "r") as f:
         text = f.read()
     input_format = "markdown" if ext == ".md" else ext[1:]
+    front = front_matter_text(text) if ext == ".md" else None
+    if front is not None and re.search(r"^from\s*:", front, re.M):
+        # the source's own reader, with its extensions (front matter `from`, as Quarto reads it)
+        meta = convert_text(text, input_format=input_format, standalone=True).get_metadata("from", None)
+        if isinstance(meta, str) and meta.strip():
+            input_format = meta.strip()
     # comments in a source are notes, not content: and commented-out drafts
     # (`<!-- … -- … -->`) would make the page ill-formed
     options = ["--strip-comments"] + pandoc_options(ext) + list(extra_options)
@@ -148,6 +155,9 @@ def read_md_to_ast(
         doc = convert_text(text, input_format=input_format, standalone=True, extra_args=reader)
         doc = select_content(doc, select)
         doc = convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=filters)
+    if front is not None and re.search(r"^title\s*:\s*\S", front, re.M):
+        # the source names its title (not a filter: github-docs.lua's first heading)
+        doc.metadata["source-title"] = pf.MetaBool(True)
     if out_dir is not None:
         doc = localize_extracted_media(doc, out_dir, convert_pdf=convert_pdf_media, claim=claim)
         doc = rebase_relative_urls(

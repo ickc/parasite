@@ -10,7 +10,12 @@ list of items:
 - a source's path, ``"a/b.md"``, or ``{ href = "a/b.md", text = "…" }`` (the text is
   the page's title by default); an ``href`` that is not a source is a URL, kept;
 - ``{ section = "…", href = "…", contents = [ … ] }``, a section, its ``href`` optional;
-- ``{ auto = "a/*.md" }``: the sources matching a glob, in path order.
+- ``{ auto = "a/*.md" }`` (a glob, a folder, or a list of them; ``true`` or a sidebar of
+  just ``"auto"``: every source): the sources matching it as a tree of sections, as
+  Quarto's ``auto`` makes it. A folder's section links to its ``index`` (else its name
+  is the text, ``a-b_c`` as ``A B C``); in each, pages before sections, then by name
+  (an index page's name is ``index``); the site's own index is left out. A glob
+  without a ``/`` matches at any depth.
 
 **The navbar** (``[navigation] navbar``, ``left`` and ``right``, Quarto's
 ``website.navbar``) is a list of links and ``{ text = "…", menu = [ … ] }``. An item
@@ -33,8 +38,8 @@ is the text as an identifier), and ``navbar``, true if there is one.
 
 from __future__ import annotations
 
-import fnmatch
 import posixpath
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
@@ -103,11 +108,13 @@ class Item:
     # an icon's name (Bootstrap's: "github"), and what a screen reader says for it
     icon: str = ""
     label: str = ""
+    # a file of the site's that is not a page (a PDF): external, its URL from the root
+    local: bool = False
 
     def to_json(self) -> Any:
         return [
             self.text, self.url, self.external, self.section, self.id,
-            [c.to_json() for c in self.children], self.header, self.divider, self.icon, self.label,
+            [c.to_json() for c in self.children], self.header, self.divider, self.icon, self.label, self.local,
         ]
 
 
@@ -122,15 +129,209 @@ def _title(record: Record) -> str:
     return record.title or posixpath.splitext(posixpath.basename(record.source))[0]
 
 
-def resolve(spec: Sequence[Any], records: Mapping[str, Record]) -> list[Item]:
-    """The sidebar's items from ``[navigation] sidebar``; ``records`` by source."""
+_FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_FENCE_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*$")
+_ATTR_TITLE = re.compile(r"^#{1,}\s(?:(.*)\s)?\{(.*)\}$")
+
+
+def _plain_title(title: str) -> str:
+    """A heading's Markdown without its ``#`` and ``{attributes}`` (Quarto's parsePandocTitle)."""
+    title = title.strip()
+    match = _ATTR_TITLE.match(title)
+    if match:
+        return match.group(1) or ""
+    return re.sub(r"^#{1,}\s*", "", title).strip()
+
+
+def markdown_title(text: str) -> Optional[str]:
+    """A source's name as Quarto's navigation gives it, from its Markdown ``text``, if it
+    has no ``title`` in its front matter (its title then): its first heading's Markdown
+    (any level, anywhere, not in a code block), as written."""
+    lines = text.splitlines()
+    if lines and lines[0].rstrip() == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i].rstrip() in ("---", "...")), None)
+        if end is not None:
+            if any(re.match(r"^title\s*:\s*\S", line) for line in lines[1:end]):
+                return None
+            lines = lines[end + 1 :]
+    fence: Optional[tuple[str, int]] = None
+    previous: list[str] = []
+    for line in lines:
+        if fence:
+            close = _FENCE_CLOSE.match(line)
+            if close and close.group(1)[0] == fence[0] and len(close.group(1)) >= fence[1]:
+                fence = None
+            previous.append(line)
+            continue
+        opening = _FENCE_OPEN.match(line)
+        if opening:
+            fence = (opening.group(1)[0], len(opening.group(1)))
+            previous.append(line)
+            continue
+        if re.match(r"^#{1,}\s", line):
+            return _plain_title(line) or None
+        if re.match(r"^=+\s*$", line) or re.match(r"^-+\s*$", line):
+            if previous and previous[-1]:
+                return previous[-1]
+        previous.append(line)
+    return None
+
+
+# the words Quarto leaves in lower case in a title made from a file's name
+_SMALL_WORDS = {"a", "an", "the", "for", "and", "nor", "but", "or", "yet", "so", "with", "at", "by", "to", "in", "from", "of", "on"}
+# ICU's order of ASCII punctuation (JavaScript's localeCompare), before digits and letters
+_PUNCTUATION = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$"
+
+
+def title_from_path(name: str) -> str:
+    """A title from a file's or folder's name, as Quarto makes one: ``1-intro_call`` is
+    ``1 Intro Call``, with the small words of a title in lower case but the first and
+    last; a name with a space is kept."""
+    if " " in name:
+        return name
+    words = re.sub(r"[_\-]+", " ", name).split()
+    return " ".join(
+        w[:1].upper() + w[1:] if i in (0, len(words) - 1) or w not in _SMALL_WORDS else w for i, w in enumerate(words)
+    )
+
+
+def _name_key(name: str) -> tuple[tuple[int, Any], ...]:
+    """A sort key of a name, as Quarto compares names: upper case, with localeCompare
+    (punctuation first, then digits, then letters)."""
+    key = []
+    for c in name.upper():
+        if c in _PUNCTUATION:
+            key.append((0, _PUNCTUATION.index(c)))
+        elif c.isdigit():
+            key.append((1, c))
+        else:
+            key.append((2, c))
+    return tuple(key)
+
+
+def _glob_regex(glob: str) -> re.Pattern[str]:
+    """``glob`` as a regular expression of a source's path: ``*`` within a folder,
+    ``**`` across folders; without a ``/``, at any depth."""
+    if "/" not in glob.rstrip("/"):
+        glob = "**/" + glob
+    out = []
+    i = 0
+    while i < len(glob):
+        if glob.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+        elif glob.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif glob[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif glob[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(glob[i]))
+            i += 1
+    return re.compile("".join(out) + r"\Z")
+
+
+def auto_contents(auto: Any, records: Mapping[str, Record], titles: Mapping[str, str] = {}) -> list[dict[str, Any]]:
+    """The sidebar contents (items as ``[navigation] sidebar`` has them) of an ``auto``
+    item: Quarto's sidebarItemsFromAuto, over the sources; ``titles``, by source, the
+    names to give them (else their titles)."""
+    sources = sorted(records)
+    folders = {posixpath.dirname(s) for s in sources}
+    folders |= {f for d in list(folders) for f in _parents(d)}
+    is_index = re.compile(r"^index\.\w+$")
+
+    def title(source: str) -> str:
+        record = records[source]
+        return titles.get(source) or record.title or title_from_path(posixpath.splitext(posixpath.basename(source))[0])
+
+    def entries(root: str, nodes: dict[str, Any]) -> list[dict[str, Any]]:
+        res = []
+        for name, children in nodes.items():
+            if is_index.match(name):
+                continue
+            path = root + name
+            if path in records:
+                res.append({"basename": posixpath.splitext(name)[0], "href": path, "title": title(path)})
+                continue
+            index = next((n for n in children if is_index.match(n)), None)
+            rest = {n: c for n, c in children.items() if n != index}
+            entry: dict[str, Any] = {"basename": "index", "href": path + "/" + index, "title": title(path + "/" + index)} if index else {
+                "basename": name,
+                "title": title_from_path(name),
+            }
+            if rest or not index:
+                entry["children"] = entries(path + "/", rest)
+            res.append(entry)
+        return sorted(res, key=_entry_key)
+
+    globs = [auto] if isinstance(auto, (str, bool)) else list(auto)
+    result: list[dict[str, Any]] = []
+    for glob in globs:
+        if glob is True:
+            glob = "*"
+        elif glob is False:
+            continue
+        glob = str(glob).strip("/")
+        is_dir = "*" not in glob and glob in folders
+        if is_dir:
+            glob += "/**"
+        pattern = _glob_regex(glob)
+        match = re.match(r"(.*?)/\*.*$", glob)
+        directory = match.group(1) if match and match.group(1) in folders else ""
+        tree: dict[str, Any] = {}
+        for source in sources:
+            if pattern.match(source) and not is_index.match(source):
+                node = tree
+                for part in source.split("/"):
+                    node = node.setdefault(part, {})
+        for part in directory.split("/") if directory else ():
+            tree = tree.get(part, {})
+        root = directory + "/" if directory else ""
+        if is_dir:
+            # the folder itself, a section
+            parent, _, name = directory.rpartition("/")
+            root, tree = (parent + "/" if parent else ""), {name: tree}
+        result.extend(entries(root, tree))
+    return [_contents(e) for e in sorted(result, key=_entry_key)]
+
+
+def _parents(folder: str) -> list[str]:
+    parts = folder.split("/") if folder else []
+    return ["/".join(parts[:i]) for i in range(1, len(parts))]
+
+
+def _entry_key(entry: Mapping[str, Any]) -> tuple[int, tuple[tuple[int, Any], ...]]:
+    return (1 if "children" in entry else 0, _name_key(entry["basename"]))
+
+
+def _contents(entry: Mapping[str, Any]) -> dict[str, Any]:
+    if "children" in entry:
+        res = {"section": entry["title"], "contents": [_contents(e) for e in entry["children"]]}
+        if "href" in entry:
+            res["href"] = entry["href"]
+        return res
+    return {"href": entry["href"], "text": entry["title"]}
+
+
+def resolve(spec: Any, records: Mapping[str, Record], titles: Mapping[str, str] = {}) -> list[Item]:
+    """The sidebar's items from ``[navigation] sidebar``; ``records`` by source;
+    ``titles``, by source, the names ``auto`` gives them (else their titles)."""
     counter = [0]
+    if isinstance(spec, str):
+        spec = [{"auto": True if spec == "auto" else spec}]
 
     def link(value: Any, text: str = "") -> Item:
-        record = records.get(posixpath.normpath(value))
+        source = posixpath.normpath(value)
+        record = records.get(source)
         if record is not None:
             return Item(text=text or _title(record), url=record.url)
-        return Item(text=text or value, url=value, external=True)
+        # a relative path is a file of the site's, written from the page's root
+        local = not urlsplit(value).scheme and not value.startswith(("/", "#"))
+        return Item(text=text or value, url=value, external=True, local=local)
 
     def items(values: Sequence[Any]) -> list[Item]:
         res: list[Item] = []
@@ -140,10 +341,7 @@ def resolve(spec: Sequence[Any], records: Mapping[str, Record]) -> list[Item]:
             elif not isinstance(value, dict):
                 raise NavigationError(f"[navigation] sidebar: {value!r} is not a path or a table")
             elif "auto" in value:
-                globs = value["auto"] if isinstance(value["auto"], list) else [value["auto"]]
-                for source in sorted(records):
-                    if any(fnmatch.fnmatchcase(source, g) for g in globs):
-                        res.append(link(source))
+                res.extend(items(auto_contents(value["auto"], records, titles)))
             elif "section" in value or "contents" in value or "menu" in value:
                 counter[0] += 1
                 item = Item(text=str(value.get("section", value.get("text", ""))), section=True, id=counter[0])
@@ -199,7 +397,7 @@ def page_metadata(
     """A page's navigation, as data for its template (see the module's docstring)."""
 
     def target(item: Item) -> str:
-        return item.url if item.external or not item.url else href(root, item.url)
+        return item.url if (item.external and not item.local) or not item.url else href(root, item.url)
 
     def contains(item: Item) -> bool:
         return (not item.external and item.url == url) or any(contains(c) for c in item.children)
@@ -250,7 +448,8 @@ def page_metadata(
     if navbar:
         in_sidebar = set(_urls(items))
         leads = next((u for side in ("left", "right") for u in _urls(navbar.get(side, [])) if u in in_sidebar), None)
-        here = leads if url in in_sidebar and leads else url
+        # every page shows the sidebar (Quarto's single sidebar), its own page or not
+        here = leads if items and leads else url
 
         def bar(values: Sequence[Item], depth: int) -> list[dict[str, Any]]:
             out: list[dict[str, Any]] = []

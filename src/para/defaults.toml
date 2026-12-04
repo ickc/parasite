@@ -98,7 +98,11 @@ globs = []
 # `page-navigation`: links to the previous and next page of the sidebar.
 # `collapse-level`: the sections shown open, by depth (and the one holding the page)
 [navigation]
+# the pages' links: a list of items, or "auto" (every page, as a tree of its folders)
 sidebar = []
+# what names a page `auto` lists: "page", its title; "markdown", its front matter's
+# title, else its first heading's Markdown as written (as Quarto's auto names it)
+titles = "page"
 page-navigation = false
 collapse-level = 2
 # the navbar: links and { text, menu = [ … ] }, at its left and right (Quarto's

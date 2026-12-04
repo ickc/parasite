@@ -10,8 +10,10 @@ A site's `parasite.toml` is merged over the theme's `theme.toml`, merged over th
 ```toml
 # para.site's defaults. The site's theme's theme.toml is merged over this, and the site's
 # parasite.toml over that: tables key by key, everything else (strings, numbers, lists)
-# replaced whole, and so are [files] and [bundle.*], which list the site's own entries. In strings, {root} becomes
-# the relative path from the page to the site's root, and {years} the copyright years.
+# replaced whole, and so are [files] and [bundle.*], which list the site's own entries.
+# In strings, {root} becomes the relative path from the page to the site's root, and
+# {years} the copyright years; in a profile's css, {prefix} is the root as a path's
+# prefix ("" at the top, "../" below).
 
 [site]
 url = ""
@@ -32,6 +34,9 @@ drafts = false
 # how pages look: one of para.site's themes (bootblog4, quarto), or a path to a folder with a
 # theme.toml (see para.themes), whose settings are merged between these and the site's
 theme = "bootblog4"
+# the site runs code of its own: [hooks], and Lua filters by a path in the site
+# (lua = "filters/x.lua"); off, a site runs only what is installed
+local-code = false
 
 # the site's other languages, a table each: [translations.zh-Hans]. A source
 # x.zh-Hans.md is the translation of x.md, written beside it (x/index.zh-hans.html, its
@@ -103,14 +108,25 @@ globs = []
 # `page-navigation`: links to the previous and next page of the sidebar.
 # `collapse-level`: the sections shown open, by depth (and the one holding the page)
 [navigation]
+# the pages' links: a list of items, or "auto" (every page, as a tree of its folders)
 sidebar = []
+# what names a page `auto` lists: "page", its title; "markdown", its front matter's
+# title, else its first heading's Markdown as written (as Quarto's auto names it)
+titles = "page"
 page-navigation = false
 collapse-level = 2
+# the navbar: links and { text, menu = [ … ] }, at its left and right (Quarto's
+# website.navbar)
+navbar = { left = [], right = [] }
+# a site without an index page: index.html redirects to the sidebar's first page
+index-redirect = false
 
-# commands run after the build, in the site's folder: lists of arguments (no shell),
-# "{output}" in them the output folder (also $PARASITE_OUTPUT_DIR). They run code, so a
-# site runs none unless it names them here
+# commands run before the build (pre-render) and after it (post-render), in the site's
+# folder: lists of arguments (no shell), "{output}" in them the output folder (also
+# $PARASITE_OUTPUT_DIR). They are the site's own code: they run only with
+# [site] local-code = true
 [hooks]
+pre-render = []
 post-render = []
 
 # folders of media, copied by reference: only the files pages use (their images, links,
