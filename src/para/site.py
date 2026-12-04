@@ -262,16 +262,22 @@ class Config(LiveConfig):
             ast.metadata["output-links"] = pf.MetaList(*items)
 
     def post_render(self) -> None:
-        """Run ``[hooks] post-render``: commands (lists of arguments, no shell) run in the
-        site's folder after the build, ``{output}`` in them the output folder, which is
-        also in the environment as ``PARASITE_OUTPUT_DIR`` (and ``QUARTO_PROJECT_OUTPUT_DIR``
-        with ``QUARTO_PROJECT_DIR``, for scripts written for Quarto). They run code: a site
-        has none unless it names them."""
+        self.hook("post-render")
+
+    def hook(self, stage: str) -> None:
+        """Run ``[hooks] STAGE`` (pre-render, before the sources are found; post-render,
+        after the build): commands (lists of arguments, no shell) run in the site's
+        folder, ``{output}`` in them the output folder, which is also in the environment
+        as ``PARASITE_OUTPUT_DIR`` (and ``QUARTO_PROJECT_OUTPUT_DIR`` with
+        ``QUARTO_PROJECT_DIR``, for scripts written for Quarto). They are the site's own
+        code: they run only with ``[site] local-code = true``."""
         import subprocess  # nosec
 
-        commands = self.settings.get("hooks", {}).get("post-render", [])
+        commands = self.settings.get("hooks", {}).get(stage, [])
         if not commands:
             return
+        if not self.settings["site"].get("local-code", False):
+            raise SystemExit(f"[hooks] {stage}: commands of the site's run only with [site] local-code = true")
         out = str(self.output_dir)
         env = {**os.environ, "PARASITE_OUTPUT_DIR": out, "QUARTO_PROJECT_OUTPUT_DIR": out, "QUARTO_PROJECT_DIR": "."}
         for command in commands:
@@ -281,6 +287,7 @@ class Config(LiveConfig):
 
     def exec(self) -> None:
         """Build the site."""
+        self.hook("pre-render")
         with ThreadPoolExecutor(max_workers=self.jobs or os.cpu_count()) as pool:
             self._exec(pool)
 

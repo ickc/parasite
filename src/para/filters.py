@@ -1,9 +1,11 @@
 """Filters: the site's allow-list (``[filters.NAME]``), and the documents' choice from it.
 
-A filter is code from something installed, named in the site's config, never a path in
-the site: Python as an importable ``module:function`` (taking and returning a panflute
-document), or Lua by name, found where packages install Lua filters (the environment's
-``share/pandoc/filters/``, as pandoc-forge's do) or in pandoc's user data directory.
+A filter is code from something installed, named in the site's config: Python as an
+importable ``module:function`` (taking and returning a panflute document), or Lua by
+name, found where packages install Lua filters (the environment's
+``share/pandoc/filters/``, as pandoc-forge's do) or in pandoc's user data directory. A
+path in the site (``lua = "filters/x.lua"``, as Quarto sites have) is the escape hatch:
+it runs only if the site says ``[site] local-code = true``.
 
 It runs at ``read`` (after reading, for every output) or ``render`` (for an output whose
 profile names it). A read filter runs on a document if it is a ``default``, and a
@@ -85,9 +87,11 @@ class Filter:
     lua: str = ""
     inputs: tuple[str, ...] = ()
     default: bool = False
+    # a Lua filter of the site's own, by path (needs [site] local-code)
+    local: bool = False
 
     @classmethod
-    def from_spec(cls, name: str, spec: Mapping[str, Any]) -> Filter:
+    def from_spec(cls, name: str, spec: Mapping[str, Any], local_code: bool = False) -> Filter:
         unknown = set(spec) - {"python", "lua", "wasm", "at", "inputs", "default"}
         if unknown:
             raise FilterError(f"[filters.{name}]: unknown keys {sorted(unknown)}")
@@ -98,13 +102,20 @@ class Filter:
         at = spec.get("at", "read")
         if at not in STAGES:
             raise FilterError(f"[filters.{name}]: at = {at!r}, one of {STAGES}")
+        lua = spec.get("lua", "")
+        local = "/" in lua or "\\" in lua
+        if local and not local_code:
+            raise FilterError(
+                f"[filters.{name}]: lua = {lua!r} is a file of the site's: it runs only with [site] local-code = true"
+            )
         return cls(
             name=name,
             at=at,
             python=spec.get("python", ""),
-            lua=spec.get("lua", ""),
+            lua=lua,
             inputs=tuple(spec.get("inputs", ())),
             default=bool(spec.get("default", False)),
+            local=local,
         )
 
     @property
@@ -113,6 +124,11 @@ class Filter:
 
     @property
     def path(self) -> Path:
+        if self.local:
+            path = Path(self.lua).resolve()
+            if not path.is_file():
+                raise FilterError(f"[filters.{self.name}]: lua = {self.lua!r}: no such file")
+            return path
         return find_lua(self.lua)
 
     def check(self) -> None:

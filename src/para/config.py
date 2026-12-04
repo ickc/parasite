@@ -314,7 +314,8 @@ class Config:
     def filters(self) -> dict[str, Filter]:
         """The site's filters (``[filters.NAME]``, see :mod:`para.filters`), in order."""
         try:
-            res = {name: Filter.from_spec(name, spec) for name, spec in self.settings["filters"].items()}
+            local = bool(self.settings["site"].get("local-code", False))
+            res = {name: Filter.from_spec(name, spec, local) for name, spec in self.settings["filters"].items()}
             for f in res.values():
                 f.check()
         except (FilterError, ImportError, AttributeError) as e:

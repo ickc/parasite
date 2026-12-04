@@ -73,3 +73,17 @@ def test_a_documents_lua_render_filter_sees_its_format(lua_dir, tmp_path, monkey
     load(site / "parasite.toml")().exec()
     assert "<p>html</p>" in (site / "output/a/index.html").read_text()
     assert "<p>FMT</p>" in (site / "output/b/index.html").read_text()
+
+
+def test_a_sites_own_lua_filter_needs_local_code(tmp_path, monkeypatch):
+    import pytest
+
+    from para.filters import Filter, FilterError
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "filters").mkdir()
+    (tmp_path / "filters" / "x.lua").write_text("return {}\n")
+    with pytest.raises(FilterError, match="local-code"):
+        Filter.from_spec("x", {"lua": "filters/x.lua"})
+    f = Filter.from_spec("x", {"lua": "filters/x.lua"}, local_code=True)
+    assert f.local and f.path == (tmp_path / "filters" / "x.lua").resolve()
