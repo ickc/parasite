@@ -80,7 +80,8 @@ def xml_safe(html: str) -> str:
     script or style, written as JavaScript's \\u escapes), and
     pandas' <style scoped> (an obsolete attribute without a value); close void elements
     (``<link …>`` in a source's raw HTML) and give attributes without a value an empty
-    one (``<video controls>``), outside scripts and styles; and put inline
+    one (``<video controls>``), and break a comment's ``--`` (XML's comments cannot
+    hold it: a notebook's ``pandoc --to=…``), outside scripts and styles; and put inline
     JavaScript with ``<`` or ``&`` in a CDATA section, behind ``//`` comments, so that
     both an XML and an HTML parser read the same script."""
     # in a script, a character XML cannot hold is written as a JavaScript escape (the
@@ -94,8 +95,25 @@ def xml_safe(html: str) -> str:
     html = SCRIPT.sub(_cdata, html)
     # void elements closed (raw HTML in a source: <link …>), but in scripts and styles
     parts = RAW_TEXT.split(html)
-    html = "".join(part if i % 2 else VOID.sub(r"<\1\2 />", START_TAG.sub(_valued, part)) for i, part in enumerate(parts))
+    html = "".join(part if i % 2 else _comments(VOID.sub(r"<\1\2 />", START_TAG.sub(_valued, part))) for i, part in enumerate(parts))
     return html.replace("<style scoped>", "<style>")
+
+
+COMMENT = re.compile(r"<!--(.*?)-->", re.S)
+
+
+def _comments(html: str) -> str:
+    """``html`` whose comments hold no ``--`` nor end with ``-`` (XML's rule): ``- -``."""
+
+    def safe(m: re.Match[str]) -> str:
+        body = m.group(1)
+        if "--" not in body and not body.endswith("-"):
+            return m.group(0)
+        while "--" in body:
+            body = body.replace("--", "- -")
+        return f"<!--{body} -->" if body.endswith("-") else f"<!--{body}-->"
+
+    return COMMENT.sub(safe, html)
 
 
 # pandoc options that run filters or feed them (citeproc's): with a value, and flags
