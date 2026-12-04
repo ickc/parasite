@@ -180,7 +180,8 @@ citeproc = ""
 # The filters a site may use, in the order they run (a site's [filters] table sets the
 # order: its filters first, in its order, then the defaults it does not mention). `python` is an importable
 # "module:function" taking and returning a panflute Doc; `at` is "read" (after reading,
-# for every output) or "render" (named by a profile, for its output only); `inputs`
+# for every output), "render" (named by a profile, for its output only) or "pre-render"
+# (the same, before the other render filters, seeing the output's FORMAT); `inputs`
 # limits a read filter to some input formats; `default` runs it on every document.
 [filters.lightgallery-from-dir]
 python = "para.panflute_filters:lightgallery_from_dir_filter"

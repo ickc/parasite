@@ -23,6 +23,12 @@ HTML5 parser), with the same scripts and style sheets.
   `listing` shows of the pages it lists, `listings.json`, and List.js's scripts.
 - `templates/revealjs.html`, `templates/revealjs-title.html`: a deck (the `revealjs`
   profile), after Quarto's output of one: its scripts and reveal.js's configuration.
+- `latex/`: Quarto's LaTeX template and its partials (`formats/pdf/pandoc/`), for the
+  `pdf` profile (a page's `format: pdf:`), and `quarto-header-includes.tex`, the LaTeX
+  Quarto adds after a page's own header-includes; the `quarto-pdf` render filter sets
+  Quarto's defaults and maps the page's options.
+- `ansi.py`: terminal colours in a notebook's outputs, as Quarto shows them (ansi_up's
+  classes).
 - `site_libs/`: copied into every site, as Quarto writes them; `listing_libs/`,
   `diagram_libs/`, `revealjs_libs/`, into a site with a listing, a mermaid diagram or a
   deck (Quarto's `site_libs/quarto-listing`, `quarto-diagram`, `revealjs`).

@@ -17,6 +17,7 @@ para.site uses Quarto's name.
 | `category` | one per post, a path (`so-uk/meetings`). It defaults to the source's folder, so it is rarely written; a category lists its subcategories' posts too |
 | `tags` | a list; each tag has a page |
 | `draft: true` | built only with `--include-draft`, and never listed |
+| `search: false` | left out of the search index (also read under `format: html:`, where Quarto has it) |
 | `image`, `image-alt` | its thumbnail in listings, from the site's root, and the thumbnail's text (else the title) |
 | `format` | its output profiles (see [output profiles](../profiles/)) |
 | `format-links` | which of its other outputs an output links to, by each profile's `label`: `true` all, `false` none, or a list of profile names. Without it, slides link to the page beside them (Report) |

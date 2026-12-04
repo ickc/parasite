@@ -349,8 +349,8 @@ class Config:
             missing = [f for f in p["filters"] if f not in self.filters]
             if missing:
                 raise SettingsError(f"[profiles.{name}]: filters {missing} are not in [filters]")
-            if read := [f for f in p["filters"] if self.filters[f].at != "render"]:
-                raise SettingsError(f"[profiles.{name}]: filters {read} are not at = \"render\"")
+            if read := [f for f in p["filters"] if self.filters[f].at == "read"]:
+                raise SettingsError(f"[profiles.{name}]: filters {read} are not at = \"render\" or \"pre-render\"")
             navs = p["nav"] if isinstance(p["nav"], dict) else {self.default_lang: p["nav"]}
             res[name] = Profile(
                 name=name,

@@ -80,6 +80,8 @@ class Record:
     # ``output-file``, by profile; ``image-alt``
     output_files: dict[str, str] = field(default_factory=dict)
     image_alt: Optional[str] = None
+    # in the search index: not with ``search: false`` (also under ``format: html:``, Quarto's place)
+    search: bool = True
 
     @classmethod
     def from_page(cls, page: Page, post: bool, media: Sequence[str] = ()) -> Record:
@@ -114,6 +116,7 @@ class Record:
             converted=bool(page.convert),
             output_files=dict(page.output_files),
             image_alt=page.image_alt,
+            search=_searched(doc),
         )
 
     @property
@@ -154,6 +157,17 @@ class Record:
         data["citations"] = {k: tuple(v) for k, v in data["citations"].items()}
         data["media"] = tuple(data.get("media", ()))
         return cls(**data)
+
+
+def _searched(doc: pf.Doc) -> bool:
+    """Whether a page goes into the search index: its ``search``, else its html
+    format's (``format: html: search: false``)."""
+    value = doc.get_metadata("search", None)
+    if value is None:
+        fmt = doc.get_metadata("format", None)
+        html = fmt.get("html") if isinstance(fmt, dict) else None
+        value = html.get("search") if isinstance(html, dict) else None
+    return value is None or (value not in ("false", "no") and bool(value))
 
 
 def site_years(records: Sequence[Record]) -> Optional[Tuple[int, int]]:

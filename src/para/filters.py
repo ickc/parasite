@@ -25,16 +25,17 @@ from dataclasses import dataclass
 from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Optional
 
 from panflute.tools import convert_text
 
 if TYPE_CHECKING:
-    from typing import Callable, Iterable, Mapping, Sequence
+    from typing import Callable, Iterable, Sequence
 
     from panflute import Doc
 
-STAGES = ("read", "render")
+STAGES = ("read", "pre-render", "render")
 
 
 class FilterError(ValueError):
@@ -144,6 +145,9 @@ def document_choice(value: Any, filters: Mapping[str, Filter], where: str) -> tu
     on: set[str] = set()
     off: set[str] = set()
     for item in names:
+        # Quarto's {path: …, at: …}: the path is the name (the site's [filters] says when it runs)
+        if isinstance(item, Mapping) and isinstance(item.get("path"), str) and set(item) <= {"path", "at"}:
+            item = item["path"]
         if not isinstance(item, str):
             raise FilterError(f"{where}: filters: {item!r}: a filter's name (Quarto's filters with options are not supported)")
         name = item[1:] if item.startswith("-") else item
@@ -188,6 +192,8 @@ class LuaContext:
     input_file: str
     project_directory: str
     api: str = ""
+    # at render, the output's format (pandoc's FORMAT: html, latex, revealjs)
+    format: str = ""
 
     def wrap(self, path: Path, folder: Path) -> Path:
         """A Lua filter in ``folder`` that sets ``PARA``, runs the API, then the filter
@@ -197,6 +203,9 @@ class LuaContext:
             return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
         lines = [f"PARA = {{ input_file = {q(self.input_file)}, project_directory = {q(self.project_directory)} }}"]
+        if self.format:
+            # a filter run before the output's call (pre-render) sees the output's format
+            lines.append(f"FORMAT = {q(self.format)}")
         if self.api:
             lines.append(f"dofile({q(self.api)})")
         lines.append(f"return dofile({q(path)})")
@@ -228,8 +237,30 @@ def run(chain: Iterable[Filter], doc: Doc, context: Optional[LuaContext] = None)
             if not lua:
                 return doc
             args = lua_filter_args(lua, context, Path(tmp))
+            local = context is not None and any(f.local for f in lua)
             lua.clear()
-            return convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=args)
+            if not local:
+                return convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=args)
+            # a site's own filters run in the source's folder, as Quarto runs them (a
+            # file they read is the page's)
+            import io
+            import json
+
+            from panflute import load
+
+            out = subprocess.run(  # nosec
+                ["pandoc", "--from=json", "--to=json", *args],
+                input=json.dumps(doc.to_json()),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                cwd=Path(context.input_file).parent,
+            )
+            if out.returncode:
+                raise FilterError(out.stderr.strip())
+            if out.stderr:
+                sys.stderr.write(out.stderr)
+            return load(io.StringIO(out.stdout))
 
         for f in chain:
             if f.lua:

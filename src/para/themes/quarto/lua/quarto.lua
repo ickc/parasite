@@ -15,7 +15,15 @@ quarto = {
   project = { directory = PARA.project_directory },
   doc = {
     input_file = PARA.input_file,
+    -- the output's format: FORMAT in a pre-render filter (html, latex, revealjs), else
+    -- (a read filter, which every output shares) html
     is_format = function(name)
+      local format = (FORMAT == "latex" or FORMAT == "revealjs") and FORMAT or "html"
+      if format == "latex" then
+        return name == "latex" or name == "pdf"
+      elseif format == "revealjs" then
+        return name == "revealjs" or name == "html" or name == "html:js"
+      end
       return name == "html" or name == "html:js"
     end,
   },

@@ -16,7 +16,7 @@ $endif$
 $if(description)$
 <meta name="description" content="$description-meta$" />
 $endif$
-<title>$if(title)$$pagetitle$$else$$quarto-pagetitle$$endif$$if(quarto-title-suffix)$ – $title-prefix$$endif$</title>
+<title>$if(quarto-untitled)$$quarto-pagetitle$$elseif(title)$$pagetitle$$else$$quarto-pagetitle$$endif$$if(quarto-title-suffix)$ – $title-prefix$$endif$</title>
 <style>
 ${ styles.html() }
 </style>
@@ -56,6 +56,9 @@ $endif$
 <link href="${root-prefix}${bootstrap-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light" />
 <link href="${root-prefix}${bootstrap-dark-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark" />
 <link href="${root-prefix}${bootstrap-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light" />
+$for(quarto-page-header-includes)$
+$quarto-page-header-includes$
+$endfor$
 <script id="quarto-search-options" type="application/json">$search-options$</script>
 $if(quarto-mermaid)$
 <script src="${root-prefix}site_libs/quarto-diagram/mermaid.min.js"></script>
@@ -78,6 +81,9 @@ $endif$
 $for(css)$
 <link rel="stylesheet" href="$css$" />
 $endfor$
+$if(quarto-open-graph)$
+$quarto-open-graph$
+$endif$
 </head>
 <body class="$if(quarto-sidebar-class)$$quarto-sidebar-class$ $endif$$body-class$$if(quarto-fullcontent)$ fullcontent$endif$">
 <a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
@@ -289,6 +295,9 @@ $if(page-footer-center)$
 $page-footer-center$
 $else$
       &#160;
+$endif$
+$if(quarto-repo-footer)$
+$quarto-repo-footer$
 $endif$
     </div>
     <div class="nav-footer-right">

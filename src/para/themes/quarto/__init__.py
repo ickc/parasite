@@ -39,8 +39,10 @@ from typing import TYPE_CHECKING
 
 import panflute as pf
 
+from . import ansi
+
 if TYPE_CHECKING:
-    from typing import Iterable
+    from typing import Callable, Iterable
 
 
 def _inline_html(elems: Iterable[pf.Element]) -> str:
@@ -151,6 +153,180 @@ def _toc(headers: list[pf.Header], depth: int, title: str, expand: object = None
     )
 
 
+def _meta_text(doc: pf.Doc, key: str) -> str:
+    """A metadata value as text (a theme variable's raw HTML as it is)."""
+    value = doc.metadata.content.get(key)
+    if value is None:
+        return ""
+    if isinstance(value, pf.MetaBool):
+        return "true" if value.boolean else "false"
+    if isinstance(value, pf.MetaInlines) and len(value.content) == 1 and isinstance(value.content[0], pf.RawInline):
+        return value.content[0].text
+    return pf.stringify(value)
+
+
+REPO_ACTION_TEXT = {"source": "View source", "issue": "Report an issue", "edit": "Edit this page"}
+
+
+def _repo_actions(doc: pf.Doc, footer: bool = False) -> str:
+    """Quarto's repo actions of the page (its toc-actions), for its TOC or its footer
+    (there on a small screen only, if the page has a TOC)."""
+    url, source = _meta_text(doc, "repo-url"), _meta_text(doc, "quarto-source")
+    actions = _meta_text(doc, "repo-actions").replace(",", " ").split()
+    if not url or not actions or not source:
+        return ""
+    base = url if url.endswith("/") else url + "/"
+    subdir = _meta_text(doc, "repo-subdir")
+    path = (subdir if subdir.endswith("/") else subdir + "/") if subdir else ""
+    branch = _meta_text(doc, "repo-branch") or "main"
+    first_icon = "github" if "github.com" in base else "git"
+    items = []
+    for i, action in enumerate(actions):
+        if action == "source":
+            href = f"{base}blob/{branch}/{path}{source}"
+        elif action == "issue":
+            href = f"{base}issues/new"
+        elif action == "edit" and not source.endswith(".ipynb"):
+            href = f"{base}edit/{branch}/{path}{source}"
+        elif action == "edit" and "github.com" in base:
+            href = f"{base.replace('github.com', 'github.dev')}blob/{branch}/{path}{source}"
+        else:
+            continue
+        icon = f"bi-{first_icon}" if i == 0 else "empty"
+        items.append(f'<li><a href="{html.escape(href)}" class="toc-action"><i class="bi {icon}"></i>{REPO_ACTION_TEXT[action]}</a></li>')
+    if not items:
+        return ""
+    cls = "toc-actions" + (" d-sm-block d-md-none" if footer and "quarto-toc" in doc.metadata.content else "")
+    return f'<div class="{cls}"><ul>' + "".join(items) + "</ul></div>"
+
+
+def _truncate(text: str, length: int = 200) -> str:
+    """Quarto's truncateText at punctuation: a text of ``length`` or more cut after its
+    last sentence in the first ``length`` characters, else at a space, with an ellipsis."""
+    if len(text) < length:
+        return text
+    text = text[:length]
+    if m := re.match(r"([\S\s]*)[.?!]", text):
+        return m.group(0)
+    cut = text[:-1]
+    space = cut.rfind(" ")
+    cut = cut[:space] if space > 0 else cut
+    return (cut[:-1] if cut.endswith((",", "/", ":")) else cut) + "\u2026"
+
+
+# a preview image by its name (Quarto's kNamedFilePattern)
+_NAMED_IMAGE = re.compile(r"(.*?(?:preview|feature|cover|thumbnail).*?(?:\.png|\.gif|\.jpg|\.jpeg|\.webp|\.svg))")
+
+
+def _image_size(path: Path) -> tuple[int, int] | None:
+    """A PNG's, GIF's or JPEG's width and height (Quarto's og:image:width and height)."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+    if data[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 < len(data):
+            if data[i] != 0xFF:
+                return None
+            marker, size = data[i + 1], int.from_bytes(data[i + 2 : i + 4], "big")
+            if marker in (0xC0, 0xC1, 0xC2):
+                return int.from_bytes(data[i + 7 : i + 9], "big"), int.from_bytes(data[i + 5 : i + 7], "big")
+            i += 2 + size
+    return None
+
+
+def _preview_image(doc: pf.Doc) -> pf.Image | None:
+    """Quarto's preview image of a page: one of class preview-image, else one named
+    like one (preview, feature, cover, thumbnail), else the first of the page's own."""
+    images: list[pf.Image] = []
+    doc.walk(lambda e, d: images.append(e) if isinstance(e, pf.Image) else None)
+    usable = [i for i in images if not i.url.startswith("data:")]
+    for img in usable:
+        if "preview-image" in img.classes:
+            return img
+    for img in usable:
+        if _NAMED_IMAGE.match(img.url):
+            return img
+    return next((i for i in usable if not i.url.startswith(("http:", "https:"))), None)
+
+
+def _first_paragraph(doc: pf.Doc) -> str:
+    """Quarto's findDescription: the first paragraph of the page or of a section of it."""
+    depth: list[int] = []
+    for block in doc.content:
+        if isinstance(block, pf.Header):
+            while depth and depth[-1] >= block.level:
+                depth.pop()
+            depth.append(block.level)
+        elif isinstance(block, pf.Para) and len(depth) <= 1 and (text := pf.stringify(block).strip()):
+            return text
+    return ""
+
+
+def _plain_markdown(text: str) -> str:
+    """Markdown as plain text (smart quotes and all)."""
+    return subprocess.run(  # nosec
+        ["pandoc", "--from=markdown", "--to=plain", "--wrap=none"], input=text, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def open_graph(doc: pf.Doc) -> str:
+    """Quarto's open-graph meta tags of a page: its title (with the site's), its
+    description (else the site's, else its first paragraph's), its image (else its
+    preview image) by the site's URL, the site's name."""
+    site = _meta_text(doc, "title-prefix")
+    untitled = doc.get_metadata("shifted-title", False)
+    title = pf.stringify(doc.metadata.content["title"]) if "title" in doc.metadata.content and not untitled else ""
+    page_title = title if title == site and title else f"{title} \u2013 {site}" if title and site else title or site
+    if not page_title:
+        return ""
+    description = ""
+    for key in ("description", "abstract", "subtitle"):
+        if key in doc.metadata.content and (description := pf.stringify(doc.metadata.content[key]).strip()):
+            break
+    # (Quarto writes the tag if the page has a description or a paragraph, and says the
+    # site's description in it if the page has none)
+    if not description and (first := _first_paragraph(doc)):
+        site_description = _meta_text(doc, "site-description")
+        description = _plain_markdown(site_description) if site_description else _truncate(first)
+    tags: list[tuple[str, str]] = [("title", page_title)]
+    if description:
+        tags.append(("description", description))
+    source = _meta_text(doc, "quarto-source")
+    folder = Path(source).parent.as_posix() if source else "."
+    url = _meta_text(doc, "quarto-site-url")
+    image = alt = ""
+    size = None
+    if "image" in doc.metadata.content:
+        image = pf.stringify(doc.metadata.content["image"])
+        alt = str(doc.get_metadata("image-alt", "") or "")
+    elif img := _preview_image(doc):
+        image = img.url
+        # (its alt attribute: a figure's image has none but its fig-alt)
+        in_figure = isinstance(img.parent, pf.Plain) and isinstance(img.parent.parent, pf.Figure)
+        alt = img.attributes.get("fig-alt") or ("" if in_figure else pf.stringify(img))
+    if image and url and not re.match(r"^[a-z][a-z0-9+.-]*:", image):
+        import posixpath
+
+        rel = image.lstrip("/") if image.startswith("/") else posixpath.normpath(posixpath.join(folder, image))
+        size = _image_size(Path(rel))
+        image = url.rstrip("/") + "/" + rel
+    if image:
+        tags.append(("image", image))
+    if site:
+        tags.append(("site_name", site))
+    if alt:
+        tags.append(("image:alt", alt))
+    if size:
+        tags += [("image:height", str(size[1])), ("image:width", str(size[0]))]
+    return "\n".join(f'<meta property="og:{k}" content="{html.escape(v)}" />' for k, v in tags)
+
+
 def _attrs(identifier: str, classes: list[str], attributes: dict[str, str]) -> str:
     res = f' id="{html.escape(identifier)}"' if identifier else ""
     if classes:
@@ -158,6 +334,28 @@ def _attrs(identifier: str, classes: list[str], attributes: dict[str, str]) -> s
     for k, v in attributes.items():
         res += f' {k if k.startswith("data-") or k in ("lang", "dir", "title", "style") else "data-" + k}="{html.escape(v)}"'
     return res
+
+
+def number_sections(doc: pf.Doc) -> None:
+    """pandoc's --number-sections, as Quarto's HTML has it: each heading but those
+    ``.unnumbered`` numbered (1, 1.1, 0.1 under no first-level one), its number before its
+    text and in its ``data-number`` (and its section's)."""
+    numbers: list[int] = []
+
+    def action(elem: pf.Element, doc: pf.Doc) -> None:
+        nonlocal numbers
+        if not isinstance(elem, pf.Header) or "unnumbered" in elem.classes:
+            return
+        level = elem.level
+        if len(numbers) >= level:
+            numbers = numbers[: level - 1] + [numbers[level - 1] + 1]
+        else:
+            numbers = numbers + [0] * (level - len(numbers) - 1) + [1]
+        number = ".".join(map(str, numbers))
+        elem.attributes["data-number"] = number
+        elem.content = [pf.Span(pf.Str(number), classes=["header-section-number"]), pf.Space(), *elem.content]
+
+    doc.walk(action)
 
 
 def sections(blocks: list[pf.Block]) -> list[pf.Block]:
@@ -189,6 +387,46 @@ def sections(blocks: list[pf.Block]) -> list[pf.Block]:
     return out
 
 
+def tabset(elem: pf.Div, count: list[int]) -> list[pf.Block]:
+    """Quarto's panel-tabset: a tab for each heading of the first heading's level in the
+    div, holding what follows it (tabset-N-M, N counting the page's tabsets)."""
+    level = next((b.level for b in elem.content if isinstance(b, pf.Header)), None)
+    if level is None:
+        return [elem]
+    count[0] += 1
+    n = count[0]
+    tabs: list[tuple[pf.Header, list[pf.Block]]] = []
+    for block in elem.content:
+        if isinstance(block, pf.Header) and block.level == level:
+            tabs.append((block, []))
+        elif tabs:
+            tabs[-1][1].append(block)
+    raw = functools.partial(pf.RawBlock, format="html")
+    classes = " ".join(["panel-tabset", *(c for c in elem.classes if c != "panel-tabset")])
+    attrs = "".join(f' data-{html.escape(k)}="{html.escape(v)}"' if k == "group" else f' {html.escape(k)}="{html.escape(v)}"' for k, v in elem.attributes.items())
+    ident = f' id="{html.escape(elem.identifier)}"' if elem.identifier else ""
+    items = []
+    for m, (header, _) in enumerate(tabs, 1):
+        tid = f"tabset-{n}-{m}"
+        active = " active" if m == 1 else ""
+        items.append(
+            f'<li class="nav-item" role="presentation"><a class="nav-link{active}" id="{tid}-tab" data-bs-toggle="tab" '
+            f'data-bs-target="#{tid}" role="tab" aria-controls="{tid}" aria-selected="{"true" if m == 1 else "false"}" href="">'
+            f"{_inline_html(header.content)}</a></li>"
+        )
+    out: list[pf.Block] = [
+        raw(f'<div class="tabset-margin-container"></div><div{ident} class="{classes}"{attrs}>\n<ul class="nav nav-tabs" role="tablist">' + "".join(items) + "</ul>\n<div class=\"tab-content\">")
+    ]
+    for m, (_, blocks) in enumerate(tabs, 1):
+        tid = f"tabset-{n}-{m}"
+        active = " active" if m == 1 else ""
+        out.append(raw(f'<div id="{tid}" class="tab-pane{active}" role="tabpanel" aria-labelledby="{tid}-tab">'))
+        out.extend(blocks)
+        out.append(raw("</div>"))
+    out.append(raw("</div>\n</div>"))
+    return out
+
+
 def table(elem: pf.Table) -> None:
     # Bootstrap's class (and no width, in postprocess) only on a table with rows in its
     # body: Quarto finds its tables by a body's first row (tbody > tr:first-child.odd)
@@ -201,12 +439,16 @@ def table(elem: pf.Table) -> None:
     elem.walk(lambda e, doc: links.append(e) if isinstance(e, pf.Link) and not isinstance(e.parent, pf.Cite) else None)
     if links:
         elem.colspec = [(align, "ColWidthDefault") for align, _ in elem.colspec]
+    # a caption's paragraph is plain (Quarto's: <caption> holds no <p>)
+    if elem.caption is not None:
+        elem.caption.content = [pf.Plain(*b.content) if isinstance(b, pf.Para) else b for b in elem.caption.content]
+    # (a row's own classes kept, before pandoc's)
     if elem.head is not None:
         for row in elem.head.content:
-            row.classes = ["header"]
-    for body in elem.content:
+            row.classes = [c for c in row.classes if c not in ("header", "odd", "even")] + ["header"]
+    for body in [*elem.content, *([elem.foot] if elem.foot is not None else [])]:
         for n, row in enumerate(body.content):
-            row.classes = ["odd" if n % 2 == 0 else "even"]
+            row.classes = [c for c in row.classes if c not in ("header", "odd", "even")] + ["odd" if n % 2 == 0 else "even"]
 
 
 @functools.lru_cache(maxsize=None)
@@ -244,7 +486,8 @@ def notebook_markdown(text: str) -> str:
     """A notebook as the Markdown Quarto makes of it (its jupyter engine, outputs kept):
     the first raw cell's YAML its front matter, Markdown cells as they are, a code cell
     a ``.cell`` div (its id, ``execution_count``) of its code (``.cell-code``) and its
-    outputs (``.cell-output-stdout``/``-stderr``, ``.cell-output-display`` for text)."""
+    outputs (``.cell-output-stdout``/``-stderr``, ``.cell-output-display`` for text,
+    ``.cell-output-markdown`` too for Markdown)."""
     import json
 
     nb = json.loads(text)
@@ -287,17 +530,35 @@ def notebook_markdown(text: str) -> str:
                     o = {**o, "text": stream}
                 outputs.append(o)
             for o in outputs:
-                if o.get("output_type") == "stream":
-                    stream = o["text"]
+                # a result's count (Quarto's data-execution_count)
+                count = o.get("execution_count") if isinstance(o.get("execution_count"), int) else None
+                display = ".cell-output .cell-output-display" + (f' execution_count="{count}"' if count is not None else "")
+                if o.get("output_type") == "stream" and ansi.has_ansi(o["text"]):
+                    parts.append(f"::: {{.cell-output .cell-output-{o.get('name', 'stdout')}}}\n{ansi.block(ansi.to_html(o['text']))}\n:::")
+                elif o.get("output_type") == "stream":
+                    stream = ansi.strip_ansi(o["text"])
                     # its last newline ends the block; another is a blank line in it
                     stream = stream[:-1] if stream.endswith("\n") else stream
                     fence = _fence(stream)
                     parts.append(f"::: {{.cell-output .cell-output-{o.get('name', 'stdout')}}}\n{fence}\n{stream}\n{fence}\n:::")
+                elif "text/markdown" in o.get("data", {}):
+                    # Markdown, read as the page's (Quarto prefers it to the text)
+                    md = o["data"]["text/markdown"]
+                    md = ("".join(md) if isinstance(md, list) else str(md)).rstrip("\n")
+                    colons = ":" * max(3, max((len(m) for m in re.findall(r"^:{3,}", md, re.M)), default=0) + 1)
+                    parts.append(f"{colons} {{{display} .cell-output-markdown}}\n{md}\n{colons}")
                 elif "text/plain" in o.get("data", {}):
-                    plain = o["data"]["text/plain"]
-                    plain = "".join(plain) if isinstance(plain, list) else str(plain)
+                    lines = o["data"]["text/plain"]
+                    lines = lines if isinstance(lines, list) else [str(lines)]
+                    plain = "".join(lines)
+                    if ansi.has_ansi(plain):
+                        # (each line on its own, as Quarto's)
+                        spans = "".join(ansi.to_html(line) for line in lines)
+                        parts.append(f"::: {{{display}}}\n{ansi.block(spans)}\n:::")
+                        continue
+                    plain = ansi.strip_ansi(plain)
                     fence = _fence(plain)
-                    parts.append(f"::: {{.cell-output .cell-output-display}}\n{fence}\n{plain.rstrip(chr(10))}\n{fence}\n:::")
+                    parts.append(f"::: {{{display}}}\n{fence}\n{plain.rstrip(chr(10))}\n{fence}\n:::")
             parts.append(":::")
             out.append("\n\n".join(parts))
     return "\n\n".join(out) + "\n"
@@ -305,13 +566,17 @@ def notebook_markdown(text: str) -> str:
 
 def preprocess(text: str, path: Path, depth: int = 0) -> str | tuple[str, str]:
     """Quarto's ``{{< include file >}}``: the file's text, from the including file's
-    folder (``/file`` from the site's), inside code blocks too, its own includes
-    expanded; a notebook as Quarto's Markdown (:func:`notebook_markdown`)."""
+    folder (``/file`` from the site's), inside code blocks too but not inline code, its
+    own includes expanded; a notebook as Quarto's Markdown (:func:`notebook_markdown`)."""
     if path.suffix == ".ipynb":
         return notebook_markdown(text), "markdown"
     from para import deps
 
     def expand(match: re.Match[str]) -> str:
+        # not in inline code (an odd number of backticks before it on its line)
+        line = text[text.rfind("\n", 0, match.start()) + 1 : match.start()]
+        if line.count("`") % 2 and not line.lstrip().startswith("```"):
+            return match.group(0)
         name = match.group(1).strip("'\"")
         # from the project's root (the site's folder) if it starts with /
         target = (Path.cwd() / name.lstrip("/") if name.startswith("/") else path.parent / name).resolve()
@@ -320,13 +585,37 @@ def preprocess(text: str, path: Path, depth: int = 0) -> str | tuple[str, str]:
         return preprocess(included, target, depth + 1) if depth < 10 else included
 
     text = INCLUDE.sub(expand, text)
-    # references the author placed (::: {#refs}) stay where they are (postprocess)
-    text = POSITIONED_REFS.sub(r'{#refs data-quarto-positioned="true"\1', text)
+    # references the author placed (::: {#refs}) stay where they are (postprocess); not
+    # a {#refs} in code
+    text = _outside_code(text, lambda part: POSITIONED_REFS.sub(r'{#refs data-quarto-positioned="true"\1', part))
     # a mermaid cell, which pandoc reads as inline code: a code block for the filter
     return MERMAID_FENCE.sub(r"\1\2 {.quarto-mermaid}", text)
 
 
 POSITIONED_REFS = re.compile(r"\{#refs(\s|\})")
+_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+_CODE_SPAN = re.compile(r"(`+).*?(?<!`)\1(?!`)", re.S)
+
+
+def _outside_code(text: str, change: Callable[[str], str]) -> str:
+    """``text`` with ``change`` made to its parts outside code blocks and inline code."""
+    out, fence = [], ""
+    for line in text.splitlines(keepends=True):
+        m = _FENCE.match(line)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line[m.end() :].strip():
+                fence = ""
+            out.append(line)
+        elif m:
+            fence = m.group(1)
+            out.append(line)
+        else:
+            pos, parts = 0, []
+            for span in _CODE_SPAN.finditer(line):
+                parts += [change(line[pos : span.start()]), span.group(0)]
+                pos = span.end()
+            out.append("".join(parts) + change(line[pos:]))
+    return "".join(out)
 MERMAID_FENCE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]*\{mermaid\}[ \t]*$", re.M)
 MERMAID_CELL = (
     '<div class="cell" data-layout-align="default">\n<div class="cell-output-display">\n<div>\n'
@@ -335,7 +624,7 @@ MERMAID_CELL = (
 )
 
 
-TABLE_WIDTH = re.compile(r'(<table\b[^>]*? class="(?:[^"]* )?table(?: [^"]*)?") style="width:100%;"')
+TABLE_WIDTH = re.compile(r'(<table\b[^>]*? class="(?:[^"]* )?table(?: [^"]*)?") style="[^"]*"')
 
 
 FOOTNOTES = re.compile(
@@ -463,8 +752,8 @@ def column_grid(html: str) -> str:
 
 
 def postprocess(html: str) -> str:
-    """What Quarto does to pandoc's HTML that a filter cannot: no ``width:100%`` on a
-    table (one of Bootstrap's ``table``) whose columns' widths do not add up; the
+    """What Quarto does to pandoc's HTML that a filter cannot: no style (pandoc's width)
+    on a table (one of Bootstrap's ``table``); the
     footnotes in the appendix, under a heading; the grid around column layouts; the
     numbered code lines' labels."""
     html = appendix(column_grid(TABLE_WIDTH.sub(r"\1", html)))
@@ -782,10 +1071,77 @@ def equations(doc: pf.Doc) -> None:
     doc.walk(ref)
 
 
+# Quarto's escaped engines (its engine-escape.lua): `{{python}} x` is shown as `{python} x`,
+# a block's ```{{python}} as ```{python}; an escaped shortcode is left alone
+_ENGINE_ESCAPE = r"\{(\{+[^<}]+\}+)\}"
+_SHORTCODE = re.compile(r"\{\{+<[^>]+>\}+\}")
+
+
+def engine_escape(doc: pf.Doc) -> None:
+    """Quarto's engine-escape filter on the page's code."""
+
+    def action(elem: pf.Element, doc: pf.Doc) -> None:
+        if isinstance(elem, pf.Code) and "{{" in elem.text:
+            if _SHORTCODE.match(elem.text):
+                return
+            text = re.sub("^" + _ENGINE_ESCAPE, r"\1", elem.text, count=1)
+            elem.text = re.sub("^(`+)" + _ENGINE_ESCAPE, r"\1\2", text, count=1)
+        elif isinstance(elem, pf.CodeBlock) and "{" in elem.text + "".join(elem.classes):
+            classes = elem.classes
+            if len(classes) == 1 or (len(classes) == 2 and classes[1] == "code-annotation-code"):
+                if m := re.search(_ENGINE_ESCAPE, classes[0]):
+                    elem.text = f"```{m.group(1)}\n{elem.text}\n```"
+                    classes[0] = "markdown"
+                    return
+
+            def fence(m: re.Match) -> str:
+                if not classes or not _highlights(classes[0]):
+                    classes.insert(0, "markdown")
+                return "```" + m.group(1)
+
+            elem.text = re.sub("```" + _ENGINE_ESCAPE, fence, elem.text)
+            if "{{" in elem.text:
+                elem.text = "".join(
+                    re.sub(r"([^`\n]+`+)" + _ENGINE_ESCAPE, r"\1\2", line) if "`" in line and "{{" in line else line
+                    for line in elem.text.splitlines(keepends=True)
+                )
+
+    doc.walk(action)
+
+
+# a page's own options of the html format that are its metadata in Quarto (format: html: toc:)
+FORMAT_METADATA = ("toc", "toc-depth", "toc-title", "toc-expand")
+
+
 def html_filter(doc: pf.Doc) -> pf.Doc:
+    # the page's own header-includes (a filter's) before Quarto's search options, the
+    # profile's after them
+    own = int(str(doc.get_metadata("own-header-includes", "0")) or 0)
+    includes = doc.metadata.content.get("header-includes")
+    if own and isinstance(includes, pf.MetaList):
+        doc.metadata["quarto-page-header-includes"] = pf.MetaList(*includes.content[:own])
+        rest = includes.content[own:]
+        if rest:
+            doc.metadata["header-includes"] = pf.MetaList(*rest)
+        else:
+            del doc.metadata["header-includes"]
     format_includes(doc, "html")
+    engine_escape(doc)
+    numbered = doc.get_metadata("number-sections", False)
+    if numbered and numbered not in ("false", "no"):
+        number_sections(doc)
+    # (of the page as written: its images before figures are made)
+    if _meta_text(doc, "open-graph") not in ("", "false") and (tags := open_graph(doc)):
+        doc.metadata["quarto-open-graph"] = pf.MetaBlocks(pf.RawBlock(tags, format="html"))
+    fmt = doc.metadata.content.get("format")
+    options = fmt.content.get("html") if isinstance(fmt, pf.MetaMap) else None
+    if isinstance(options, pf.MetaMap):
+        for key in FORMAT_METADATA:
+            if key in options.content:
+                doc.metadata[key] = options.content[key]
     headers: list[pf.Header] = []
     callouts = [0]
+    tabsets = [0]
     equations(doc)
     listings_meta = doc.metadata.content.get("quarto-listings")
     listings = dict(listings_meta.content) if isinstance(listings_meta, pf.MetaMap) else {}
@@ -798,6 +1154,8 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
                 return listing_div(elem.identifier, listings.pop(elem.identifier), elem)
             if "layout-ncol" in elem.attributes:
                 return layout_panel(elem, headers)
+            if "panel-tabset" in elem.classes:
+                return tabset(elem, tabsets)
             return callout(elem, callouts, headers)
         elif isinstance(elem, pf.Image) and _embedded(elem.url):
             pass
@@ -831,8 +1189,10 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
         doc.metadata["root-slash"] = pf.MetaString("/")
 
         def from_root(elem: pf.Element, doc: pf.Doc) -> None:
+            # (the page's own links keep their ./, as Quarto's: /./index.html, and /. for
+            # the root's)
             if isinstance(elem, (pf.Link, pf.Image)) and elem.url.startswith("./"):
-                elem.url = "/" + (elem.url[2:] or ".")
+                elem.url = "/" + (elem.url if elem.url != "./" else ".")
 
         doc.walk(from_root)
 
@@ -877,7 +1237,14 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     title, site = doc.get_metadata("title"), doc.get_metadata("title-prefix")
     # nor is the home page without a title of its own (Quarto calls it as the site)
     home = stem == "index" and str(doc.get_metadata("root-prefix", "")) == ""
-    if home and title and not doc.get_metadata("source-title", False):
+    if doc.get_metadata("shifted-title", False):
+        # a title from the first heading (shift-heading-level-by): to Quarto the page has
+        # none but in its title block; the home page is called as the site
+        if home:
+            doc.metadata["quarto-pagetitle"] = pf.MetaString(str(site or ""))
+        doc.metadata["quarto-untitled"] = pf.MetaBool(True)
+        doc.metadata["quarto-title-suffix"] = pf.MetaBool(bool(site) and not home)
+    elif home and title and not doc.get_metadata("source-title", False):
         doc.metadata["quarto-title-suffix"] = pf.MetaBool(False)
     else:
         doc.metadata["quarto-title-suffix"] = pf.MetaBool(bool(site) and pf.stringify(doc.metadata["title"]) != str(site) if title else bool(site))
@@ -921,7 +1288,7 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     if toc and toc not in ("false", "no"):
         depth = int(doc.get_metadata("toc-depth", 3))
         title = str(doc.get_metadata("toc-title", "On this page"))
-        if markup := _toc(headers, depth, title, doc.get_metadata("toc-expand", None), _alternate_formats(doc)):
+        if markup := _toc(headers, depth, title, doc.get_metadata("toc-expand", None), _repo_actions(doc) + _alternate_formats(doc)):
             doc.metadata["quarto-toc"] = pf.MetaBlocks(pf.RawBlock(markup, format="html"))
             margin = True
         elif not margin:
@@ -930,6 +1297,9 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     elif layout == "article":
         doc.metadata["quarto-fullcontent"] = pf.MetaBool(True)
     doc.metadata["quarto-margin"] = pf.MetaBool(margin)
+    # the repo actions in the footer too: only on a small screen if in the TOC
+    if actions := _repo_actions(doc, footer=True):
+        doc.metadata["quarto-repo-footer"] = pf.MetaBlocks(pf.RawBlock(actions, format="html"))
     doc.content = sections(list(doc.content))
     if "quarto-listing" in doc.metadata.content:
         # a listing page has Quarto's maths scripts, maths or not: pandoc writes them
@@ -946,6 +1316,68 @@ def _format_options(doc: pf.Doc, name: str) -> dict:
     formats = doc.get_metadata("format", {})
     options = formats.get(name) if isinstance(formats, dict) else None
     return options if isinstance(options, dict) else {}
+
+
+# Quarto's colours of a PDF's links (its defaults over pandoc's)
+PDF_LINK_COLOURS = {"linkcolor": "blue", "filecolor": "Maroon", "citecolor": "Blue", "urlcolor": "Blue"}
+PDF_HEADER_INCLUDES = Path(__file__).parent / "latex" / "quarto-header-includes.tex"
+
+
+def pdf_filter(doc: pf.Doc) -> pf.Doc:
+    """A PDF as Quarto typesets it: its defaults (KOMA-Script's scrartcl, letter paper,
+    its link colours, a table of contents two levels deep), the page's ``format: pdf:``
+    options (pdf-engine, documentclass, top-level-division, toc, …), number-sections, and
+    the LaTeX Quarto adds after the page's header-includes."""
+    options = _format_options(doc, "pdf")
+    meta = doc.metadata
+
+    def set_default(key: str, value: pf.MetaValue) -> None:
+        if key not in meta.content:
+            meta[key] = value
+
+    # the site's language, as Quarto's (babel's, in the class's options)
+    if "lang" not in meta.content and (lang := doc.get_metadata("page-lang", "")):
+        meta["lang"] = pf.MetaString(str(lang))
+    documentclass = str(options.get("documentclass") or doc.get_metadata("documentclass", "scrartcl"))
+    meta["documentclass"] = pf.MetaString(documentclass)
+    koma = documentclass.startswith("scr")
+    if "classoption" in options:
+        value = options["classoption"]
+        meta["classoption"] = pf.MetaList(*(pf.MetaString(str(v)) for v in (value if isinstance(value, list) else [value])))
+    elif koma:
+        set_default("classoption", pf.MetaList(pf.MetaString("DIV=11"), pf.MetaString("numbers=noendperiod")))
+    set_default("papersize", pf.MetaString(str(options.get("papersize", "letter"))))
+    set_default("colorlinks", pf.MetaBool(True))
+    for key, value in PDF_LINK_COLOURS.items():
+        set_default(key, pf.MetaString(value))
+    for key in ("toc", "toc-depth", "toc-title"):
+        if key in options:
+            value = options[key]
+            meta[key] = pf.MetaBool(value) if isinstance(value, bool) else pf.MetaString(str(value))
+    set_default("toc-depth", pf.MetaString("2"))
+    set_default("toc-title", pf.MetaString("Table of contents"))
+    extra = []
+    if engine := options.get("pdf-engine"):
+        extra.append(f"--pdf-engine={engine}")
+    if division := options.get("top-level-division"):
+        extra.append(f"--top-level-division={division}")
+    numbered = options.get("number-sections", doc.get_metadata("number-sections", False))
+    if numbered and numbered not in ("false", "no"):
+        extra.append("--number-sections")
+    if extra:
+        meta["output-options"] = pf.MetaList(*(pf.MetaString(e) for e in extra))
+    text = PDF_HEADER_INCLUDES.read_text(encoding="utf-8").rstrip("\n")
+    if not koma:
+        text = text.replace("\\KOMAoption{captions}{tableheading}\n", "")
+    block = pf.MetaBlocks(pf.RawBlock(text, format="latex"))
+    current = meta.content.get("header-includes")
+    if isinstance(current, pf.MetaList):
+        current.content.append(block)
+    elif current is not None:
+        meta["header-includes"] = pf.MetaList(current, block)
+    else:
+        meta["header-includes"] = pf.MetaList(block)
+    return doc
 
 
 def format_includes(doc: pf.Doc, name: str) -> None:

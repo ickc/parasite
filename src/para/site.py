@@ -16,6 +16,7 @@ import panflute as pf
 
 from .apps import post_to_html, post_to_pdf, profile_metadata, read_md_to_ast
 from .data import Pages, Posts, format_years, front_matter, root_of
+from .filters import LuaContext
 from .helpers import report_urls, to_feed, to_sitemap
 from . import deps, navigation
 from .lang import lookup, matches
@@ -779,6 +780,8 @@ class Config(LiveConfig):
                         epoch=0 if updated is None else int(updated.timestamp()),
                         output=output,
                         owner=record.source,
+                        context=lua_context(page),
+                        lang=page.lang,
                     )
                     store.put_render(record.source, profile.name, render_key)
                     continue
@@ -792,11 +795,18 @@ class Config(LiveConfig):
                     output=output,
                     owner=record.source,
                     years=years_,
+                    context=lua_context(page),
                 )
                 store.put_render(record.source, profile.name, render_key)
             store.put_fragment(record.source, fragment)
             del page.ast
             return fragment, len(todo)
+
+        lua_api = str(self.settings["theme"].get("lua-api", ""))
+
+        def lua_context(page: Page) -> LuaContext:
+            """What a site's own pre-render Lua filters run with."""
+            return LuaContext(str(page.path.resolve()), str(Path.cwd()), lua_api)
 
         page_futures = [pool.submit(render, page) for page in all_pages]
         time_elapse.report("staging pages/posts HTML output.")
@@ -805,7 +815,7 @@ class Config(LiveConfig):
             from .search import write_pagefind
 
             # a conversion is the same text in another script: not searched twice
-            write_pagefind([r for r in all_records if not r.converted], self.output_dir, output, self.default_lang)
+            write_pagefind([r for r in all_records if not r.converted and r.search], self.output_dir, output, self.default_lang)
             time_elapse.report("wrote the search index.")
         if self.write_sitemap:
             to_sitemap(

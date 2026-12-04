@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -203,6 +204,7 @@ def read_md_to_ast(
         doc = convert_text(text, input_format=input_format, standalone=True, extra_args=reader)
         doc = select_content(doc, select)
         doc = convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=filters)
+    shift_headings(doc)
     # the page's own include files (Quarto's keys), from its folder: kept apart, put after
     # the profile's when the page is rendered
     for key, part in PAGE_INCLUDES.items():
@@ -240,6 +242,44 @@ def read_md_to_ast(
     if conversion:
         doc = convert(doc, conversion)
     return doc
+
+
+def shift_headings(doc: pf.Doc) -> None:
+    """pandoc's ``--shift-heading-level-by``, from the front matter (as Quarto reads it):
+    headings shifted by N, those shifted below level 1 paragraphs, but that a shift by
+    -N makes a level-N heading first in the document its title."""
+    value = doc.get_metadata("shift-heading-level-by", None)
+    try:
+        n = int(value) if value is not None else 0
+    except (TypeError, ValueError):
+        return
+    if n == 0:
+        return
+    first = doc.content[0] if doc.content else None
+    if n < 0 and isinstance(first, pf.Header) and first.level + n == 0:
+        doc.metadata["title"] = pf.MetaInlines(*first.content)
+        # (a theme may tell it from a title the source names: Quarto's page is untitled)
+        doc.metadata["shifted-title"] = pf.MetaBool(True)
+        del doc.content[0]
+
+    def shift(elem: pf.Element, doc: pf.Doc):
+        if isinstance(elem, pf.Header):
+            if elem.level + n > 0:
+                elem.level += n
+            else:
+                return pf.Para(*elem.content)
+        return None
+
+    doc.walk(shift)
+
+
+def pre_render(ast: pf.Doc, profile: Profile, out_path: Path, config: Config, context: Optional[LuaContext], fmt: str) -> pf.Doc:
+    """``ast`` through its ``pre-render`` filters (Quarto's pre-ast): before the profile's
+    render filters, a site's own seeing the output's format ``fmt`` as ``FORMAT``."""
+    chain = chosen(config.filters, "pre-render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
+    if not chain:
+        return ast
+    return run(chain, ast, dataclasses.replace(context, format=fmt) if context is not None else None)
 
 
 def profile_metadata(ast: pf.elements.Doc, name: str, handled: Sequence[str] = ()) -> None:
@@ -288,15 +328,26 @@ def post_to_pdf(
     epoch: int = 0,
     output: Optional[Output] = None,
     owner: str = "",
+    context: Optional[LuaContext] = None,
+    lang: str = "",
 ) -> None:
     """Write ``ast`` as a PDF in profile ``profile`` (its engine, its template or pandoc's).
     Its images are found from its folder in the output (``out_path``'s), where they are
     copied, and it is dated ``epoch`` (``SOURCE_DATE_EPOCH``), its page's date, so that
     the same page gives the same bytes. It changes ``ast`` (the render filters)."""
     profile_metadata(ast, profile.name, config.settings["theme"].get("format-options", {}).get(profile.name, ()))
+    if lang:
+        # (its language, for a filter: a template's lang is the page's own)
+        ast.metadata["page-lang"] = pf.MetaString(lang)
+    ast = pre_render(ast, profile, out_path, config, context, "latex")
     chain = chosen(config.filters, "render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
     ast = run([f for f in chain if not f.lua], ast)
-    args = list(profile.options) + variables(ast, profile.name) + [f"--lua-filter={f.path}" for f in chain if f.lua]
+    # options a render filter adds for this output (Quarto's format: pdf: options)
+    extra = ast.metadata.content.get("output-options")
+    if extra is not None:
+        del ast.metadata["output-options"]
+    extra_options = [pf.stringify(o) for o in extra.content] if isinstance(extra, pf.MetaList) else []
+    args = list(profile.options) + extra_options + variables(ast, profile.name) + [f"--lua-filter={f.path}" for f in chain if f.lua]
     if profile.template is not None:
         args.append(f"--template={profile.template}")
     with tempfile.TemporaryDirectory() as tmp:
@@ -331,6 +382,7 @@ def post_to_html(
     years: str = "",
     output: Optional[Output] = None,
     owner: str = "",
+    context: Optional[LuaContext] = None,
 ) -> None:
     """Write ``ast`` as a standalone page in output profile ``profile`` (its template,
     or ``template``), with the page's parts from ``config``. ``{root}`` and ``{years}``
@@ -345,8 +397,12 @@ def post_to_html(
         return config.part(profile, name, lang).replace("{root}", root).replace("{years}", years)
 
     profile_metadata(ast, profile.name, config.settings["theme"].get("format-options", {}).get(profile.name, ()))
+    ast = pre_render(ast, profile, out_path, config, context, "revealjs" if profile.to == "revealjs" else "html")
     if "lang" not in ast.metadata.content:
         ast.metadata["lang"] = lang
+    # (how many header-includes are the page's own, before the profile's: for a theme)
+    own = ast.metadata.content.get("header-includes")
+    ast.metadata["own-header-includes"] = pf.MetaString(str(len(own.content) if isinstance(own, pf.MetaList) else int(own is not None)))
     meta_append(ast.metadata, "header-includes", part("header_includes"))
     meta_append(ast.metadata, "include-before", part("include_before"))
     meta_append(ast.metadata, "include-after", part("include_after"))

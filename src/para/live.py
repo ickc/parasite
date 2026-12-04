@@ -175,6 +175,9 @@ class Config(StaticConfig):
         page.ast = read(page.profiles[0] if page.per_profile else None)
         page.set_profiles()
         outputs = page.outputs
+        from .filters import LuaContext
+
+        context = LuaContext(str(page.path.resolve()), str(Path.cwd()), str(self.settings["theme"].get("lua-api", "")))
         for i, (profile, out_path) in enumerate(outputs):
             if page.per_profile:
                 ast = page.ast if i == 0 else read(profile)
@@ -184,7 +187,7 @@ class Config(StaticConfig):
                 ast.metadata["report-url"] = "index.html"
             if profile.to == "pdf":
                 updated = page.record.updated if page.record is not None else None
-                post_to_pdf(ast, profile, self.output_dir / out_path, self, epoch=0 if updated is None else int(updated.timestamp()))
+                post_to_pdf(ast, profile, self.output_dir / out_path, self, epoch=0 if updated is None else int(updated.timestamp()), context=context, lang=page.lang)
                 continue
             post_to_html(
                 ast,
@@ -195,6 +198,7 @@ class Config(StaticConfig):
                 self,
                 # its own years; a page without dates gets the site's only in a full build
                 years=format_years(page.years),
+                context=context,
             )
         time_elapse.report(f"{page.path} redone.")
 

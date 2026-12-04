@@ -805,12 +805,22 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         index.append({"listing": "/" + page.url, "items": hrefs})
     if finishing:
         out["finish"] = functools.partial(finish, sorted(set(finishing)))
+    # each page's source and the site's URL, for its repo actions and open-graph tags
+    theme_vars = config.theme_vars
+    if theme_vars.get("repo-url") or theme_vars.get("open-graph"):
+        for page in pages:
+            variables = out["pages"].setdefault(page.source, {})
+            variables["quarto-source"] = page.source
+            if config.site_url:
+                variables["quarto-site-url"] = str(config.site_url)
     # Quarto's sitemap and robots.txt, for a site with a URL ([site] url, its site-url),
     # and its links to the site's URL internal
     if config.site_url:
         out["files"].update(sitemap(pages, str(config.site_url)))
-        # (para.site ends the URL with a slash; site-url is written without one)
-        pattern = str(config.site_url).rstrip("/").replace(".", "\\.").replace("/", "\\/")
+        # (para.site ends the URL with a slash; site-url as written, theme variable site-url,
+        # else without one)
+        written = str(config.theme_vars.get("site-url") or "") or str(config.site_url).rstrip("/")
+        pattern = written.replace(".", "\\.").replace("/", "\\/")
         for page in pages:
             out["pages"].setdefault(page.source, {})["quarto-site-url-regex"] = pattern
     # reveal.js, its plugins and Quarto's scripts of a deck, in a site with one
@@ -1032,7 +1042,8 @@ def sitemap(pages: Sequence[Any], site_url: str) -> dict[str, str]:
     entries = []
     for page in sorted(pages, key=lambda p: p.source):
         meta = _yaml(split_front_matter(page.path.read_text(encoding="utf-8"))[0]) if page.path.suffix in (".md", ".qmd") else {}
-        if meta.get("draft"):
+        # (nor the 404 page, as Quarto's)
+        if meta.get("draft") or page.url == "404.html":
             continue
         mtime = page.path.stat().st_mtime_ns // 1_000_000
         when = datetime.fromtimestamp(mtime / 1000, tz=timezone.utc)
