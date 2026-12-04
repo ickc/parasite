@@ -143,38 +143,56 @@ def _plain_title(title: str) -> str:
     return re.sub(r"^#{1,}\s*", "", title).strip()
 
 
-def markdown_title(text: str) -> Optional[str]:
-    """A source's name as Quarto's navigation gives it, from its Markdown ``text``, if it
-    has no ``title`` in its front matter (its title then): its first heading's Markdown
-    (any level, anywhere, not in a code block), as written."""
+def split_front_matter(text: str) -> tuple[Optional[str], list[str]]:
+    """A Markdown source's front matter (None without), and its lines after it."""
     lines = text.splitlines()
     if lines and lines[0].rstrip() == "---":
         end = next((i for i in range(1, len(lines)) if lines[i].rstrip() in ("---", "...")), None)
         if end is not None:
-            if any(re.match(r"^title\s*:\s*\S", line) for line in lines[1:end]):
-                return None
-            lines = lines[end + 1 :]
+            return "\n".join(lines[1:end]), lines[end + 1 :]
+    return None, lines
+
+
+def extract_heading(lines: Sequence[str]) -> tuple[Optional[str], list[str]]:
+    """The first heading's Markdown (any level, anywhere, not in a code block), and the
+    lines without it (Quarto's markdownWithExtractedHeading)."""
+    rest: list[str] = []
+    heading: Optional[str] = None
     fence: Optional[tuple[str, int]] = None
-    previous: list[str] = []
     for line in lines:
+        if heading is not None:
+            rest.append(line)
+            continue
         if fence:
+            rest.append(line)
             close = _FENCE_CLOSE.match(line)
             if close and close.group(1)[0] == fence[0] and len(close.group(1)) >= fence[1]:
                 fence = None
-            previous.append(line)
             continue
         opening = _FENCE_OPEN.match(line)
         if opening:
             fence = (opening.group(1)[0], len(opening.group(1)))
-            previous.append(line)
-            continue
-        if re.match(r"^#{1,}\s", line):
-            return _plain_title(line) or None
-        if re.match(r"^=+\s*$", line) or re.match(r"^-+\s*$", line):
-            if previous and previous[-1]:
-                return previous[-1]
-        previous.append(line)
-    return None
+            rest.append(line)
+        elif re.match(r"^#{1,}\s", line):
+            heading = _plain_title(line)
+        elif re.match(r"^=+\s*$", line) or re.match(r"^-+\s*$", line):
+            if rest and rest[-1]:
+                heading = rest.pop()
+            else:
+                rest.append(line)
+        else:
+            rest.append(line)
+    return heading, rest
+
+
+def markdown_title(text: str) -> Optional[str]:
+    """A source's name as Quarto's navigation gives it, from its Markdown ``text``, if it
+    has no ``title`` in its front matter (its title then): its first heading's Markdown
+    (any level, anywhere, not in a code block), as written."""
+    front, lines = split_front_matter(text)
+    if front is not None and re.search(r"^title\s*:\s*\S", front, re.M):
+        return None
+    return extract_heading(lines)[0] or None
 
 
 # the words Quarto leaves in lower case in a title made from a file's name

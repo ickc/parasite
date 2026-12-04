@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, fields
 from logging import getLogger
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import defopt
 import panflute as pf
@@ -131,6 +131,27 @@ def page_options(page: Page) -> Iterator[list[str]]:
         path = Path(tmp) / "primary.yaml"
         path.write_text(front, encoding="utf-8")
         yield [*options, f"--metadata-file={path}"]
+
+
+@dataclass(frozen=True)
+class SitePage:
+    """A page as a theme's site hook sees it: its source (from its collection's folder),
+    its file, and its URL (from the site's root)."""
+
+    source: str
+    path: Path
+    url: str
+
+
+def hook_meta(value: Any) -> pf.MetaValue:
+    """A site hook's variable as metadata: a string is raw HTML."""
+    if isinstance(value, bool):
+        return pf.MetaBool(value)
+    if isinstance(value, dict):
+        return pf.MetaMap(**{k: hook_meta(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return pf.MetaList(*(hook_meta(v) for v in value))
+    return pf.MetaInlines(pf.RawInline(str(value), format="html"))
 
 
 @inherit_args
@@ -502,6 +523,17 @@ class Config(LiveConfig):
         )
 
         page_vars = self.settings["theme"].get("page-vars", {})
+        # the theme's site hook: variables of pages made from other pages (a listing),
+        # and files of the site's
+        hook_vars: dict[str, dict[str, Any]] = {}
+        if (site_hook := self.settings["theme"].get("site-hook")) is not None:
+            from .filters import import_filter
+
+            primary_pages = [p for p in all_pages if not p.record.translation]
+            made = import_filter(site_hook)([SitePage(p.record.source, p.path, p.record.url) for p in primary_pages], self)
+            hook_vars = made.get("pages", {})
+            for rel, data in sorted(made.get("files", {}).items()):
+                output.write(self.output_dir / rel, data, "theme")
 
         def navigate(ast: pf.Doc, url: str, root: str) -> None:
             if not sidebar and not navbar:
@@ -630,6 +662,8 @@ class Config(LiveConfig):
             targets = navigation.linked_targets(record, urls)
             if sidebar or navbar:
                 targets.append(nav_key)
+            if record.source in hook_vars:
+                targets.append(json.dumps(hook_vars[record.source], sort_keys=True))
             for profile, out_path in page.outputs:
                 report = out_path.as_posix() in reports
                 render_key = hash_key(page.read_key, profile.name, years_, report, json.dumps(links), *targets)
@@ -658,6 +692,9 @@ class Config(LiveConfig):
                 for name, value in page_vars.get(record.source, {}).items():
                     if name not in ast.metadata.content:
                         ast.metadata[name] = pf.MetaInlines(pf.RawInline(str(value).replace("{root}", root_of(out_path)), format="html"))
+                for name, value in hook_vars.get(record.source, {}).items():
+                    if name not in ast.metadata.content:
+                        ast.metadata[name] = hook_meta(value)
                 self.output_links(ast, profile, page.outputs, out_path, report)
                 if links:
                     self.version_links(ast, links, profile.name, out_path, record)

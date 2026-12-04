@@ -9,6 +9,10 @@ search form, …), and a ``[theme]`` table of its own:
 - ``nav``: the classes of the nav's HTML (:func:`para.helpers.nav`);
 - ``postprocess``: an importable ``module:function`` taking and returning a page's HTML,
   for what a filter cannot do (installed code only, as filters);
+- ``site-hook``: an importable ``module:function`` called once a build with the site's
+  pages (``source``, ``path``, ``url``) and its configuration, returning ``pages``,
+  variables by source (raw HTML, booleans, tables of them), and ``files``, data by path
+  in the output: what pages show of other pages (the quarto theme's listings);
 - ``files``: folders of the theme copied whole into the output: theme folder = output
   folder;
 - ``vars``: template variables of every page (a page's own metadata wins), raw HTML or
