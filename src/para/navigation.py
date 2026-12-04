@@ -17,6 +17,8 @@ list of items:
 is active on its page, and the first item leading into the sidebar on every page of the
 sidebar (as Quarto marks it).
 
+An item may have an ``icon`` (Bootstrap's name) and an ``aria-label``.
+
 A page gets them as metadata for its template, flat, since pandoc's templates cannot
 recurse: ``sidebar``, a list of entries, each a link (``link``), a section's start
 (``start``) or its end (``end``), all with ``href``, ``text``, ``active``, ``id``,
@@ -98,9 +100,15 @@ class Item:
     # in a menu: a heading (text, no link) or a divider ("---")
     header: bool = False
     divider: bool = False
+    # an icon's name (Bootstrap's: "github"), and what a screen reader says for it
+    icon: str = ""
+    label: str = ""
 
     def to_json(self) -> Any:
-        return [self.text, self.url, self.external, self.section, self.id, [c.to_json() for c in self.children], self.header, self.divider]
+        return [
+            self.text, self.url, self.external, self.section, self.id,
+            [c.to_json() for c in self.children], self.header, self.divider, self.icon, self.label,
+        ]
 
 
 def slug(text: str) -> str:
@@ -144,7 +152,13 @@ def resolve(spec: Sequence[Any], records: Mapping[str, Record]) -> list[Item]:
                 item.children = items(value.get("contents", value.get("menu", [])))
                 res.append(item)
             elif "href" in value:
-                res.append(link(value["href"], str(value.get("text", ""))))
+                item = link(value["href"], str(value.get("text", "")))
+                if "icon" in value:
+                    item.icon = str(value["icon"])
+                    # an icon alone has no text
+                    item.text = str(value.get("text", ""))
+                item.label = str(value.get("aria-label", ""))
+                res.append(item)
             elif str(value.get("text", "")).strip() == "---":
                 res.append(Item(text="", divider=True))
             elif "text" in value:
@@ -207,6 +221,11 @@ def page_metadata(
             "slug": slug(item.text),
             "active": active,
             "external": item.external,
+            "icon": item.icon,
+            "label": item.label,
+            # a section with a link of its own, and one with nothing in it
+            "linked": item.section and bool(item.url),
+            "empty": item.section and not item.children,
             "id": str(item.id),
             "depth": str(depth),
             "top": depth == 1,

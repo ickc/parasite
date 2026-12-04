@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import panflute as pf
 
-from para.themes.quarto import html_filter
+from para.themes.quarto import html_filter, postprocess
 
 
 def render(md: str, **meta) -> tuple[pf.Doc, str]:
@@ -42,10 +42,16 @@ def test_toc():
 
 
 def test_tables_quotes_code_title():
-    _, html = render("| a | b |\n|---|---|\n| [x](y) | 2 |\n| 3 | 4 |\n\n> q\n\n```\nc\n```\n")
+    _, html = render("| a | b |\n|---|---|\n| [x](y) | 2 |\n| 3 | 4 |\n\n> q\n\n```sh\nc\n```\n\n```\nplain\n```\n")
     assert '<table class="caption-top table">' in html and "<colgroup>" not in html
     assert '<tr class="header">' in html and '<tr class="odd">' in html and '<tr class="even">' in html
     assert '<blockquote class="blockquote">' in html
-    assert '<div class="code-copy-outer-scaffold">' in html and "code-with-copy" in html
+    # the copy button on what pandoc highlights (sh is bash), not on a plain block
+    assert html.count('<div class="code-copy-outer-scaffold">') == 1 and "code-with-copy" in html
+    assert "<pre><code>plain</code></pre>" in html
     doc, _ = render("x", **{"page-stem": pf.MetaString("01-README")})
     assert doc.get_metadata("quarto-pagetitle") == "readme"
+
+
+def test_postprocess():
+    assert postprocess('<table class="t" style="width:100%;">') == '<table class="t">'

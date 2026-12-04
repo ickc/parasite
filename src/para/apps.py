@@ -345,6 +345,10 @@ def post_to_html(
         standalone=True,
         extra_args=extra_args,
     )
+    if (post := config.settings["theme"].get("postprocess")) is not None:
+        from .filters import import_filter
+
+        html = import_filter(post)(html)
     html = xml_safe(html)
     if output is None:
         with open(out_path, "w") as f:

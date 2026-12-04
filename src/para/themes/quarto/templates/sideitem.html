@@ -1,0 +1,38 @@
+$if(it.link)$
+<li class="sidebar-item">
+  <div class="sidebar-item-container">
+    <a href="$it.href$" class="sidebar-item-text sidebar-link$if(it.active)$ active$endif$">
+ <span class="menu-text">$it.text$</span></a>
+  </div>
+</li>
+$endif$
+$if(it.start)$
+$if(it.empty)$
+<li class="sidebar-item sidebar-item-section">
+  <span class="sidebar-item-text sidebar-link text-start">
+ <span class="menu-text">$it.text$</span></span>
+</li>
+$else$
+<li class="sidebar-item sidebar-item-section">
+  <div class="sidebar-item-container">
+$if(it.linked)$
+    <a href="$it.href$" class="sidebar-item-text sidebar-link$if(it.active)$ active$endif$">
+ <span class="menu-text" id="quarto-sidebar-section-$it.id$-label">$it.text$</span></a>
+    <button type="button" class="sidebar-item-toggle text-start$if(it.expanded)$$else$ collapsed$endif$" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-$it.id$" aria-controls="quarto-sidebar-section-$it.id$" aria-expanded="$if(it.expanded)$true$else$false$endif$" aria-label="Toggle section: $it.text$">
+      <i class="bi bi-chevron-right ms-2" aria-hidden="true"></i>
+    </button>
+$else$
+    <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start$if(it.expanded)$$else$ collapsed$endif$" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-$it.id$" aria-controls="quarto-sidebar-section-$it.id$" aria-expanded="$if(it.expanded)$true$else$false$endif$">
+ <span class="menu-text" id="quarto-sidebar-section-$it.id$-label">$it.text$</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+$endif$
+  </div>
+  <ul id="quarto-sidebar-section-$it.id$" aria-labelledby="quarto-sidebar-section-$it.id$-label" class="collapse list-unstyled sidebar-section depth$it.depth$$if(it.expanded)$ show$endif$">
+$endif$
+$endif$
+$if(it.end)$
+$if(it.empty)$
+$else$
+  </ul>
+</li>
+$endif$
+$endif$

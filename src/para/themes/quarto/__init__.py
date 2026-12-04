@@ -22,8 +22,10 @@ writer does not write.
 
 from __future__ import annotations
 
+import functools
 import html
 import re
+import subprocess  # nosec
 from typing import TYPE_CHECKING
 
 import panflute as pf
@@ -163,6 +165,24 @@ def table(elem: pf.Table) -> None:
             row.classes = ["odd" if n % 2 == 0 else "even"]
 
 
+@functools.lru_cache(maxsize=None)
+def _highlights(lang: str) -> bool:
+    """Whether pandoc highlights a code block of class ``lang`` (its aliases too: sh)."""
+    out = subprocess.run(  # nosec
+        ["pandoc", "--from=markdown", "--to=html"], input=f"```{lang}\nx\n```\n", capture_output=True, text=True, check=True
+    ).stdout
+    return "sourceCode" in out
+
+
+TABLE_WIDTH = re.compile(r'(<table\b[^>]*?) style="width:100%;"')
+
+
+def postprocess(html: str) -> str:
+    """What Quarto does to pandoc's HTML that a filter cannot: no ``width:100%`` on a
+    table whose columns' widths do not add up."""
+    return TABLE_WIDTH.sub(r"\1", html)
+
+
 def _date_ok(value) -> bool:
     """Whether Quarto reads ``value`` as a date (ISO 8601, or its words for now)."""
     from datetime import datetime
@@ -190,7 +210,8 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             table(elem)
         elif isinstance(elem, pf.BlockQuote):
             return [pf.RawBlock('<blockquote class="blockquote">', format="html"), *elem.content, pf.RawBlock("</blockquote>", format="html")]
-        elif isinstance(elem, pf.CodeBlock):
+        elif isinstance(elem, pf.CodeBlock) and elem.classes and _highlights(elem.classes[0]):
+            # Quarto's copy button is on what pandoc highlights (pre.sourceCode)
             elem.classes.append("code-with-copy")
             return [pf.RawBlock('<div class="code-copy-outer-scaffold">', format="html"), elem, pf.RawBlock(COPY_BUTTON, format="html")]
         return None

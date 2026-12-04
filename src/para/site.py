@@ -53,7 +53,8 @@ def bundle(inputs: List[str], output_path: str, output: Output) -> None:
 
 def resource_files(globs: Iterable[str], skip: set[Path]) -> list[Path]:
     """The files matching ``globs`` (from the working directory; ``!glob`` leaves out
-    what it matches), sorted; nothing under ``skip`` or in a hidden folder."""
+    what it matches), sorted; nothing under ``skip``, nor in a hidden folder that no glob
+    names."""
     import fnmatch
 
     keep = [g for g in globs if not g.startswith("!")]
@@ -61,9 +62,18 @@ def resource_files(globs: Iterable[str], skip: set[Path]) -> list[Path]:
     if not keep:
         return []
     res = []
+    def named(rel: str) -> bool:
+        """A hidden folder is entered only if a glob names it (.github/workflows/x.yml)."""
+        return any(g.startswith(rel + "/") for g in keep)
+
     for dirpath, dirnames, filenames in os.walk("."):
         here = Path(dirpath)
-        dirnames[:] = [n for n in dirnames if not n.startswith(".") and (here / n).resolve() not in skip]
+        dirnames[:] = [
+            n
+            for n in dirnames
+            if (not n.startswith(".") or named((here / n).as_posix().removeprefix("./")))
+            and (here / n).resolve() not in skip
+        ]
         for n in filenames:
             rel = (here / n).as_posix().removeprefix("./")
             if any(fnmatch.fnmatchcase(rel, g) for g in keep) and not any(fnmatch.fnmatchcase(rel, g) for g in drop):

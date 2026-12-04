@@ -6,6 +6,8 @@ templates = { post = "templates/page.html", index = "templates/page.html", slide
 # Quarto's scripts and style sheets, as Quarto writes them into a site (MIT, README.md);
 # a site adds its own compiled Bootstrap themes (bootstrap-css, bootstrap-dark-css)
 files = { site_libs = "site_libs" }
+# what Quarto does to pandoc's HTML that a filter cannot (an installed module:function)
+postprocess = "para.themes.quarto:postprocess"
 
 # the page's variables; a site sets its own in [theme.vars]
 [theme.vars]

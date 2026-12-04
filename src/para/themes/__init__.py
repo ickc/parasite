@@ -7,6 +7,8 @@ search form, …), and a ``[theme]`` table of its own:
 - ``templates``: the pandoc templates by name (``post``, ``index``, ``slides``, …),
   relative to the folder: a profile's ``template`` names one of them, or is a path;
 - ``nav``: the classes of the nav's HTML (:func:`para.helpers.nav`);
+- ``postprocess``: an importable ``module:function`` taking and returning a page's HTML,
+  for what a filter cannot do (installed code only, as filters);
 - ``files``: folders of the theme copied whole into the output: theme folder = output
   folder;
 - ``vars``: template variables of every page (a page's own metadata wins), raw HTML or

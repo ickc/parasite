@@ -1,7 +1,7 @@
 $if(it.link)$
 $if(it.top)$
-<li class="nav-item">
-  <a class="nav-link$if(it.active)$ active$endif$" href="$it.href$"$if(it.active)$ aria-current="page"$endif$>
+<li class="nav-item$if(it.icon)$$if(it.text)$$else$ compact$endif$$endif$">
+  <a class="nav-link$if(it.active)$ active$endif$" href="$it.href$"$if(it.active)$ aria-current="page"$endif$>$if(it.icon)$ <i class="bi bi-$it.icon$" role="img"$if(it.label)$ aria-label="$it.label$"$endif$></i> $endif$
 <span class="menu-text">$it.text$</span></a>
 </li>
 $else$
