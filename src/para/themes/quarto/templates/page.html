@@ -31,6 +31,10 @@ $else$
 <script src="${root-prefix}site_libs/para-search/para-search.js"></script>
 $endif$
 <meta name="quarto:offset" content="${root-slash}" />
+$if(quarto-listing)$
+<script src="${root-prefix}site_libs/quarto-listing/list.min.js"></script>
+<script src="${root-prefix}site_libs/quarto-listing/quarto-listing.js"></script>
+$endif$
 $if(next)$
 <link href="$next.href$" rel="next" />
 $endif$
@@ -53,6 +57,9 @@ $endif$
 <link href="${root-prefix}${bootstrap-dark-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark" />
 <link href="${root-prefix}${bootstrap-css}" rel="stylesheet" append-hash="true" class="quarto-color-scheme-extra" id="quarto-bootstrap" data-mode="light" />
 <script id="quarto-search-options" type="application/json">$search-options$</script>
+$if(quarto-listing-script)$
+$quarto-listing-script$
+$endif$
 $for(header-includes)$
 $header-includes$
 $endfor$
@@ -153,10 +160,15 @@ ${ sidebar:sideitem() }
 </nav>
 <div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
 $endif$
-$if(quarto-toc)$
+$if(quarto-margin)$
 <!-- margin-sidebar -->
 <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+$if(quarto-toc)$
 $quarto-toc$
+$endif$
+$if(quarto-listing-margin)$
+$quarto-listing-margin$
+$endif$
 </div>
 $endif$
 $if(quarto-margin-empty)$
@@ -208,6 +220,14 @@ $if(date)$
     <div class="quarto-title-meta-heading">$published-label$</div>
     <div class="quarto-title-meta-contents">
       <p class="date">$date$</p>
+    </div>
+  </div>
+$endif$
+$if(date-modified)$
+  <div>
+    <div class="quarto-title-meta-heading">$modified-label$</div>
+    <div class="quarto-title-meta-contents">
+      <p class="date-modified">$date-modified$</p>
     </div>
   </div>
 $endif$

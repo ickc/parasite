@@ -8,6 +8,8 @@ templates = { post = "templates/page.html", index = "templates/page.html", slide
 files = { site_libs = "site_libs" }
 # what Quarto does to pandoc's HTML that a filter cannot (an installed module:function)
 postprocess = "para.themes.quarto:postprocess"
+# Quarto's listings: what a page's listing shows of the pages it lists
+site-hook = "para.themes.quarto.listing:site_hook"
 
 # the page's variables; a site sets its own in [theme.vars]
 [theme.vars]
@@ -22,6 +24,8 @@ body-class = "nav-sidebar docked quarto-light"
 document-css = false
 # the title block's heading of the date (Quarto's language: title-block-published)
 published-label = "Published"
+# and of the date modified (title-block-modified)
+modified-label = "Modified"
 # the page footer, raw HTML: page-footer true, and its left, center and right (each
 # a non-breaking space if empty)
 page-footer = false

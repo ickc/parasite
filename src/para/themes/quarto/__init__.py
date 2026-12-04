@@ -342,18 +342,41 @@ def format_date(value: str, fmt: str) -> str | None:
 COPY_BUTTON = '<button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>'
 
 
+def _raw_text(value: pf.MetaValue | None) -> str:
+    """A site hook's string (raw HTML in MetaInlines)."""
+    if isinstance(value, pf.MetaInlines) and value.content and isinstance(value.content[0], pf.RawInline):
+        return value.content[0].text
+    return pf.stringify(value) if value is not None else ""
+
+
+def listing_div(listing_id: str, listing: pf.MetaMap, div: pf.Div | None) -> pf.RawBlock:
+    """A listing's HTML in its div (the page's own ``::: {#id}``, else a new one), as
+    Quarto places it: ``listing-id``, ``quarto-listing`` and its type's class."""
+    kind = _raw_text(listing.content.get("type"))
+    classes = [*(div.classes if div is not None else []), "quarto-listing", f"quarto-listing-container-{kind}"]
+    attrs = "".join(f' {k}="{html.escape(v)}"' for k, v in (div.attributes.items() if div is not None else []))
+    inner = _raw_text(listing.content.get("html"))
+    return pf.RawBlock(f'<div id="listing-{html.escape(listing_id)}" class="{" ".join(classes)}"{attrs}>\n{inner}</div>', format="html")
+
+
 def html_filter(doc: pf.Doc) -> pf.Doc:
     headers: list[pf.Header] = []
     callouts = [0]
+    listings_meta = doc.metadata.content.get("quarto-listings")
+    listings = dict(listings_meta.content) if isinstance(listings_meta, pf.MetaMap) else {}
 
     def action(elem: pf.Element, doc: pf.Doc):
         if isinstance(elem, pf.Header):
             headers.append(elem)
         elif isinstance(elem, pf.Div):
+            if elem.identifier in listings:
+                return listing_div(elem.identifier, listings.pop(elem.identifier), elem)
             return callout(elem, callouts, headers)
         elif isinstance(elem, pf.Image):
             if "img-fluid" not in elem.classes:
                 elem.classes.insert(0, "img-fluid")
+            if (alt := elem.attributes.pop("fig-alt", None)) is not None and not isinstance(elem.parent, pf.Plain | pf.Link):
+                elem.content = [pf.Str(alt)]
         elif isinstance(elem, pf.Figure):
             return figure(elem)
         elif isinstance(elem, pf.Table):
@@ -373,6 +396,8 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     language = doc.get_metadata("language", {})
     if isinstance(language, dict) and language.get("title-block-published"):
         doc.metadata["published-label"] = pf.MetaString(str(language["title-block-published"]))
+    if isinstance(language, dict) and language.get("title-block-modified"):
+        doc.metadata["modified-label"] = pf.MetaString(str(language["title-block-modified"]))
     authors = doc.metadata.content.get("author")
     plural = isinstance(authors, pf.MetaList) and len(authors.content) > 1
     doc.metadata["author-heading"] = pf.MetaString("Authors" if plural else "Author")
@@ -398,6 +423,12 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             doc.metadata["date"] = pf.MetaString("Invalid Date")
         elif (shown := format_date(date, str(doc.get_metadata("date-format", "long")))) is not None:
             doc.metadata["date"] = pf.MetaString(shown)
+    if "date-modified" in doc.metadata.content:
+        modified = str(doc.get_metadata("date-modified"))
+        if not _date_ok(modified):
+            doc.metadata["date-modified"] = pf.MetaString("Invalid Date")
+        elif (shown := format_date(modified, str(doc.get_metadata("date-format", "long")))) is not None:
+            doc.metadata["date-modified"] = pf.MetaString(shown)
     # the title block, for any of what it shows
     doc.metadata["quarto-title-block"] = pf.MetaBool(any(k in doc.metadata.content for k in ("title", "subtitle", "author", "date", "categories")))
     crumbs = doc.metadata.content.get("breadcrumbs")
@@ -414,15 +445,26 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
             if isinstance(text, pf.MetaString) and _MARKDOWN.search(text.text):
                 crumb.content["text"] = pf.MetaInlines(pf.RawInline(_inline_markdown(text.text), format="html"))
     toc = doc.get_metadata("toc", True)
+    # a listing's categories are in the margin too
+    margin = "quarto-listing-margin" in doc.metadata.content
     if toc and toc not in ("false", "no"):
         depth = int(doc.get_metadata("toc-depth", 3))
         title = str(doc.get_metadata("toc-title", "On this page"))
         if markup := _toc(headers, depth, title, doc.get_metadata("toc-expand", None)):
             doc.metadata["quarto-toc"] = pf.MetaBlocks(pf.RawBlock(markup, format="html"))
-        else:
+            margin = True
+        elif not margin:
             # a table of contents without headings: Quarto's empty margin
             doc.metadata["quarto-margin-empty"] = pf.MetaBool(True)
     elif layout == "article":
         doc.metadata["quarto-fullcontent"] = pf.MetaBool(True)
+    doc.metadata["quarto-margin"] = pf.MetaBool(margin)
     doc.content = sections(list(doc.content))
+    if "quarto-listing" in doc.metadata.content:
+        # a listing page has Quarto's maths scripts, maths or not: pandoc writes them
+        # for maths anywhere, metadata too
+        doc.metadata["quarto-listing-math"] = pf.MetaInlines(pf.Math("x", format="InlineMath"))
+    # a listing without a div of its own: at the end of the page
+    for listing_id, listing in listings.items():
+        doc.content.append(listing_div(listing_id, listing, None))
     return doc

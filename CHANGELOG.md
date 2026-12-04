@@ -12,7 +12,11 @@
   (`[theme] vars`).
 - **The quarto theme:** the look of a Quarto website (Quarto 1.11.9's), for sites moving
   from Quarto; its pages have the same document as Quarto's: its navigation, title
-  block (dates as `date-format`, categories), callouts, figures and tables.
+  block (dates as `date-format`, categories), callouts, figures and tables, and table
+  listings (a page's `listing`: sortable, filterable, with categories, and
+  `listings.json`).
+- **A theme's site hook:** `[theme] site-hook`, called once a build with the site's
+  pages, gives pages variables made from other pages, and the site files.
 - **Pages are well-formed XML** in more cases: inline JavaScript with `<` or `&` is in a
   CDATA section (behind `//` comments), and void elements in a source's raw HTML are
   closed.

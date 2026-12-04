@@ -17,13 +17,17 @@ HTML5 parser), with the same scripts and style sheets.
   every page (the colour scheme, code copying, footnotes, …), as Quarto 1.11.9 writes
   them for the options sites share (ickc/quarto-template's `_quarto.yml`).
 - `__init__.py`: the render filter, the markup Quarto adds to pandoc's: sections with
-  anchored headings, tables, block quotes, code blocks' copy button, the table of
-  contents, the page's title when it has none.
-- `site_libs/`: copied into every site, as Quarto writes them.
+  anchored headings, tables, block quotes, code blocks' copy button, callouts, figures,
+  the title block, the table of contents, the page's title when it has none.
+- `listing.py`: the site hook, Quarto's listings (the table type): what a page's
+  `listing` shows of the pages it lists, `listings.json`, and List.js's scripts.
+- `site_libs/`: copied into every site, as Quarto writes them; `listing_libs/`, into a
+  site with a listing (Quarto's `site_libs/quarto-listing`).
 
 ## Licences
 
 Quarto's files (the templates, scripts and `site_libs/quarto-*`) are MIT, © Posit Software,
 PBC (`COPYING.quarto.md`). In `site_libs/`: Bootstrap 5.3.1 and Bootstrap Icons (MIT),
 Popper 2.11.7 (MIT), Tippy.js (MIT), clipboard.js (MIT), AnchorJS (MIT), Headroom.js
-(MIT), Algolia's autocomplete (MIT), Fuse.js 6.6.2 (Apache-2.0).
+(MIT), Algolia's autocomplete (MIT), Fuse.js 6.6.2 (Apache-2.0). In `listing_libs/`:
+List.js (MIT).
