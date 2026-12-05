@@ -191,6 +191,9 @@ directory-metadata = ""
 # "auto": citeproc runs on a source whose front matter names a bibliography (Quarto's);
 # "": as the options say (--citeproc)
 citeproc = ""
+# the reader of the Markdown sources, with its extensions ("markdown+mark", the project's
+# `from` in Quarto); a source's front matter `from` is its own; "": markdown
+from = ""
 
 # The filters a site may use, in the order they run (a site's [filters] table sets the
 # order: its filters first, in its order, then the defaults it does not mention). `python` is an importable

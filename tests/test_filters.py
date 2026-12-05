@@ -100,4 +100,6 @@ def test_lua_context(tmp_path):
     out.mkdir()
     wrapper = LuaContext('/a "b"/x.md', "/site", str(api)).wrap(site_filter, out).read_text()
     assert 'PARA = { input_file = "/a \\"b\\"/x.md", project_directory = "/site" }' in wrapper
-    assert f'dofile("{api}")' in wrapper and wrapper.rstrip().endswith(f'return dofile("{site_filter}")')
+    # the API, then the filter's filters and what the API collected for the header
+    assert f'dofile("{api}")' in wrapper and f'local filters = dofile("{site_filter}")' in wrapper
+    assert wrapper.rstrip().endswith("return filters")

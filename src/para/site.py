@@ -52,6 +52,27 @@ def bundle(inputs: List[str], output_path: str, output: Output) -> None:
     output.write(Path(output_path), data, "bundle")
 
 
+def page_resources(records: Iterable["Record"]) -> list[str]:
+    """The files of the pages' own (their ``resources``, paths or globs from their
+    folders, and their local ``image``), from the site's folder, in it."""
+    import posixpath
+    from urllib.parse import urlsplit
+
+    res = []
+    for record in records:
+        folder = Path(record.source).parent
+        specs = list(record.resources)
+        if record.image and not urlsplit(record.image).scheme and not record.image.startswith("/"):
+            specs.append(record.image)
+        for spec in specs:
+            found = sorted(folder.glob(spec)) if any(c in spec for c in "*?[") else [folder / spec]
+            for src in found:
+                rel = posixpath.normpath(src.as_posix())
+                if src.is_file() and not rel.startswith("../"):
+                    res.append(rel)
+    return res
+
+
 def resource_files(globs: Iterable[str], skip: set[Path]) -> list[Path]:
     """The files matching ``globs`` (from the working directory; ``!glob`` leaves out
     what it matches), sorted; nothing under ``skip``, nor in a hidden folder that no glob
@@ -142,6 +163,8 @@ class SitePage:
     source: str
     path: Path
     url: str
+    # a draft built but linked nowhere (``[site] draft-mode = "unlinked"``)
+    draft: bool = False
 
 
 def hook_meta(value: Any) -> pf.MetaValue:
@@ -413,6 +436,7 @@ class Config(LiveConfig):
                     preprocess=preprocess,
                     lua_api=str(self.settings["theme"].get("lua-api", "")),
                     citeproc_auto=self.settings["read"].get("citeproc") == "auto",
+                    markdown_from=str(self.settings["read"].get("from", "")),
                 )
 
         def read(page: Page, post: bool) -> Record:
@@ -503,10 +527,14 @@ class Config(LiveConfig):
         logger.info("read %s of %s sources (the rest unchanged)", n_read, n_sources)
         time_elapse.report("got all ASTs and records.")
 
-        if not self.include_draft:
+        # drafts: "gone" (not built), "unlinked" (built, in no listing, feed, search, graph or
+        # sitemap: Quarto's draft-mode), "visible" (as any page; --include-draft)
+        draft_mode = "visible" if self.include_draft else str(self.settings["site"].get("draft-mode", "gone"))
+        if draft_mode == "gone":
             pages = Pages([page for page in pages.pages if not page.record.draft])
             posts = Posts([page for page in posts.pages if not page.record.draft])
             time_elapse.report("filter out drafts.")
+        unlinked = draft_mode == "unlinked"
 
         # newest first; sorted() is stable, so posts of the same date stay in path order
         posts.pages = sorted(posts.pages, key=lambda page: page.record.time, reverse=True)
@@ -524,8 +552,12 @@ class Config(LiveConfig):
             for dest in media
             if (src := media_source(dest, self.media_folders)) is not None
         ]
+        # a page's own resources (front matter `resources`) and its local image, as Quarto
+        # copies them: to the same paths
+        own = sorted(set(page_resources(all_records)) - sources - set(media))
+        media_copies += [pool.submit(output.copy, Path(rel), self.output_dir / rel, "page resources") for rel in own]
         # listings, feeds and the graph show a page once: its primary version
-        post_records = [page.record for page in posts.pages if not page.record.translation]
+        post_records = [page.record for page in posts.pages if not page.record.translation and not (unlinked and page.record.draft)]
         primaries = [record for record in all_records if not record.translation]
         versions = self.versions(all_records)
         reports = report_urls(all_records)
@@ -597,7 +629,7 @@ class Config(LiveConfig):
             from .filters import import_filter
 
             primary_pages = [p for p in all_pages if not p.record.translation]
-            made = import_filter(site_hook)([SitePage(p.record.source, p.path, p.record.url) for p in primary_pages], self)
+            made = import_filter(site_hook)([SitePage(p.record.source, p.path, p.record.url, unlinked and p.record.draft) for p in primary_pages], self)
             hook_vars = made.get("pages", {})
             # what the hook does to the output once every page is written
             hook_finish = made.get("finish")
@@ -822,7 +854,7 @@ class Config(LiveConfig):
             from .search import write_pagefind
 
             # a conversion is the same text in another script: not searched twice
-            write_pagefind([r for r in all_records if not r.converted and r.search], self.output_dir, output, self.default_lang)
+            write_pagefind([r for r in all_records if not r.converted and r.search and not (unlinked and r.draft)], self.output_dir, output, self.default_lang)
             time_elapse.report("wrote the search index.")
         if self.write_sitemap:
             to_sitemap(
@@ -835,7 +867,7 @@ class Config(LiveConfig):
             from .graph import records, write_graph
 
             write_graph(
-                records(primaries, {post.out_path for post in post_records}, self.site_url or None),
+                records([r for r in primaries if not (unlinked and r.draft)], {post.out_path for post in post_records}, self.site_url or None),
                 self.output_dir,
                 site_url=self.site_url or None,
                 uncoloured=self.graph_uncoloured,

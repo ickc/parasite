@@ -25,9 +25,12 @@ from .media import (
 )
 from .data import MARKDOWN_EXTS, front_matter_text
 from .deps import touch
-from .filters import LuaContext, chosen, run
+from .filters import LuaContext, chosen, lua_filter_args, run
 from .lang import convert
 from .panflute_filters import meta_append, select_content, select_text
+
+# raw Typst (```{=typst}), which panflute 2.3 does not know of
+pf.elements.RAW_FORMATS.add("typst")
 
 if TYPE_CHECKING:
     from .config import Config, Profile
@@ -116,6 +119,17 @@ def _comments(html: str) -> str:
     return COMMENT.sub(safe, html)
 
 
+def _meta_value(value: Any) -> pf.MetaValue:
+    """A TOML value as metadata: a table a map, a list a list, a boolean, else a string."""
+    if isinstance(value, bool):
+        return pf.MetaBool(value)
+    if isinstance(value, dict):
+        return pf.MetaMap(**{str(k): _meta_value(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return pf.MetaList(*(_meta_value(v) for v in value))
+    return pf.MetaString(str(value))
+
+
 # pandoc options that run filters or feed them (citeproc's): with a value, and flags
 FILTER_OPTIONS = ("--filter", "-F", "--lua-filter", "-L", "--bibliography", "--csl", "--citation-abbreviations",
                   "--metadata", "-M", "--metadata-file")
@@ -156,6 +170,7 @@ def read_md_to_ast(
     preprocess: Optional[Callable[[str, Path], str]] = None,
     lua_api: str = "",
     citeproc_auto: bool = False,
+    markdown_from: str = "",
 ) -> pf.elements.Doc:
     """Read from markdown to panflute AST
 
@@ -171,6 +186,8 @@ def read_md_to_ast(
     ``preprocess`` (the theme's) takes a Markdown source's or a notebook's text and path,
     and gives the text pandoc reads (or the text and its format: a notebook as Markdown); ``lua_api`` (the theme's) is run before the site's own Lua filters;
     ``citeproc_auto`` runs citeproc on a source whose front matter names a bibliography.
+    ``markdown_from`` reads a Markdown source (the site's ``[read] from``) unless its
+    front matter names its own reader.
     ``filters`` is the site's allow-list: the read filters the document chooses run
     after pandoc's (see :mod:`para.filters`).
     ``extra_options`` are the page's own pandoc options (its language, its primary's
@@ -183,7 +200,7 @@ def read_md_to_ast(
 
     with open(path, "r") as f:
         text = f.read()
-    input_format = "markdown" if ext in MARKDOWN_EXTS else ext[1:]
+    input_format = (markdown_from or "markdown") if ext in MARKDOWN_EXTS else ext[1:]
     if preprocess is not None and (ext in MARKDOWN_EXTS or ext == ".ipynb"):
         # the theme's: Markdown, or a notebook made Markdown (text and its format)
         made = preprocess(text, path)
@@ -259,6 +276,10 @@ def read_md_to_ast(
         doc = relative_root_urls(doc, out_dir, output_dir)
     if conversion:
         doc = convert(doc, conversion)
+    if front is not None and front.strip():
+        # the front matter as written, for what must not be read as Markdown (a theme's:
+        # Quarto's format: NAME: include-in-header text)
+        doc.metadata["source-front-matter"] = pf.MetaString(front)
     return doc
 
 
@@ -357,7 +378,12 @@ def post_to_pdf(
     if lang:
         # (its language, for a filter: a template's lang is the page's own)
         ast.metadata["page-lang"] = pf.MetaString(lang)
-    ast = pre_render(ast, profile, out_path, config, context, "latex")
+    # (the format a pre-render filter sees: the engine's)
+    fmt = "typst" if profile.engine == "typst" else "latex"
+    ast = pre_render(ast, profile, out_path, config, context, fmt)
+    # the profile's raw header, after the page's own and before the render filters'
+    if header := config.part(profile, "header_includes", lang):
+        meta_append(ast.metadata, "header-includes", header, fmt)
     chain = chosen(config.filters, "render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
     ast = run([f for f in chain if not f.lua], ast)
     # options a render filter adds for this output (Quarto's format: pdf: options)
@@ -365,11 +391,15 @@ def post_to_pdf(
     if extra is not None:
         del ast.metadata["output-options"]
     extra_options = [pf.stringify(o) for o in extra.content] if isinstance(extra, pf.MetaList) else []
-    args = list(profile.options) + extra_options + variables(ast, profile.name) + [f"--lua-filter={f.path}" for f in chain if f.lua]
+    args = list(profile.options) + extra_options + variables(ast, profile.name)
     if profile.template is not None:
         args.append(f"--template={profile.template}")
     with tempfile.TemporaryDirectory() as tmp:
+        # (a site's own Lua filters with the theme's Lua API)
+        args += lua_filter_args([f for f in chain if f.lua], context, Path(tmp))
         pdf = Path(tmp) / "out.pdf"
+        if os.environ.get("PARA_DEBUG_PDF"):
+            subprocess.run(["pandoc", "--from=json", f"--output={out_path.with_suffix('.debug.txt')}", *[a for a in args if not a.startswith("--pdf-engine")], "--to=" + ("typst-citations" if profile.engine == "typst" else "latex")], input=json.dumps(ast.to_json()), text=True)  # nosec
         res = subprocess.run(  # nosec
             ["pandoc", "--from=json", f"--output={pdf}", f"--resource-path={out_path.parent}", *args],
             input=json.dumps(ast.to_json()),
@@ -415,7 +445,7 @@ def post_to_html(
         return config.part(profile, name, lang).replace("{root}", root).replace("{years}", years)
 
     profile_metadata(ast, profile.name, config.settings["theme"].get("format-options", {}).get(profile.name, ()))
-    ast = pre_render(ast, profile, out_path, config, context, "revealjs" if profile.to == "revealjs" else "html")
+    ast = pre_render(ast, profile, out_path, config, context, profile.to if profile.to in ("revealjs", "slidy") else "html")
     if "lang" not in ast.metadata.content:
         ast.metadata["lang"] = lang
     # (how many header-includes are the page's own, before the profile's: for a theme)
@@ -476,8 +506,9 @@ def post_to_html(
     for name, value in config.theme_vars.items():
         if name in ast.metadata.content:
             continue
-        if isinstance(value, bool):
-            ast.metadata[name] = pf.MetaBool(value)
+        if isinstance(value, (bool, dict, list)):
+            # (a table or a list as metadata: a theme's options, giscus' say)
+            ast.metadata[name] = _meta_value(value)
         else:
             ast.metadata[name] = pf.MetaInlines(pf.RawInline(str(value).replace("{root}", root), format="html"))
 

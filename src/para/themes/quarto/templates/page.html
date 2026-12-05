@@ -91,6 +91,9 @@ $endif$
 <div id="quarto-search-results"></div>
 $if(quarto-header)$
 <header id="quarto-header" class="headroom fixed-top">
+$if(quarto-draft)$
+<div id="quarto-draft-alert" class="alert alert-warning"><i class="bi bi-pencil-square"></i>Draft</div>
+$endif$
 $if(quarto-announcement-above)$
 $quarto-announcement-above$
 $endif$
@@ -229,6 +232,24 @@ $description$
   </div>
 </div>
 $endif$
+$if(quarto-by-affiliation)$
+<div class="quarto-title-meta-author">
+  <div class="quarto-title-meta-heading">$author-heading$</div>
+  <div class="quarto-title-meta-heading">Affiliation</div>
+$for(quarto-by-affiliation)$
+  <div class="quarto-title-meta-contents">
+    <p class="author">$if(it.url)$<a href="$it.url$">$it.name$</a>$else$$it.name$$endif$ </p>
+  </div>
+  <div class="quarto-title-meta-contents">
+$for(it.affiliations)$
+    <p class="affiliation">
+      $it$
+    </p>
+$endfor$
+  </div>
+$endfor$
+</div>
+$endif$
 <div class="quarto-title-meta$if(quarto-column)$ $quarto-column$$endif$">
 $if(author)$
   <div>
@@ -257,6 +278,14 @@ $if(date-modified)$
   </div>
 $endif$
 </div>
+$if(abstract)$
+<div>
+  <div class="abstract">
+    <div class="block-title">$abstract-label$</div>
+    $abstract$
+  </div>
+</div>
+$endif$
 $if(keywords)$
 <div>
   <div class="keywords">
@@ -301,6 +330,9 @@ $endif$
   </div>
 </nav>
 $endif$
+$if(quarto-giscus)$
+$quarto-giscus$
+$endif$
 </div> <!-- /content -->
 $if(page-footer)$
 <footer class="footer">
@@ -334,5 +366,11 @@ $endif$
 $elseif(quarto-repo-footer)$
 <footer class="footer"><div class="nav-footer"><div class="nav-footer-center">$quarto-repo-footer$</div></div></footer>
 $endif$
+$if(after-footer)$
+$after-footer$
+$endif$
+$for(quarto-after-footer)$
+$quarto-after-footer$
+$endfor$
 </body>
 </html>

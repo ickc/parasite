@@ -499,6 +499,18 @@ def filter_markdown(listing: Listing) -> str:
     return "\n".join(out)
 
 
+def _filter_actions(listing: Listing) -> list[str]:
+    """The listing's filter box (filter-ui), as Quarto's _filter.ejs.md writes it."""
+    if not listing.filter_ui:
+        return []
+    return [
+        "```{=html}\n<div class=\"listing-actions-group\">",
+        '<div class="input-group input-group-sm quarto-listing-filter">\n<span class="input-group-text"><i class="bi bi-search"></i></span>\n'
+        f'<input type="text" class="search form-control" placeholder="{LANGUAGE["filter"]}" />\n</div>',
+        "</div>\n```\n",
+    ]
+
+
 def table_markdown(listing: Listing, root: str, date_format: Optional[str]) -> str:
     """The table listing's Markdown, as Quarto's templates write it (_filter.ejs.md,
     listing-table.ejs.md, _pagination.ejs.md)."""
@@ -567,6 +579,10 @@ def _description(listing: Listing, item: Item) -> str:
     return DESCRIPTION.format(max=int(listing.spec.get("max-description-length", MAX_DESCRIPTION)), file=item.url)
 
 
+# a Markdown link (not an image's): its text
+MD_LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\([^)]*\)")
+
+
 def default_markdown(listing: Listing, root: str, date_format: Optional[str]) -> str:
     """The default listing's Markdown, as Quarto's templates write it
     (listing-default.ejs.md, item-default.ejs.md, _pagination.ejs.md)."""
@@ -574,7 +590,7 @@ def default_markdown(listing: Listing, root: str, date_format: Optional[str]) ->
     align = str(listing.spec.get("image-align", "right"))
     known = {"title", "image", "image-alt", "date", "author", "subtitle", "description", "reading-time", "categories"}
     other = [f for f in fields if f not in known]
-    out = ["::: {.list .quarto-listing-default}\n"]
+    out = [*_filter_actions(listing), "::: {.list .quarto-listing-default}\n"]
     for n, item in enumerate(listing.items):
         href = f"{root}/{item.url}"
 
@@ -608,7 +624,9 @@ def default_markdown(listing: Listing, root: str, date_format: Optional[str]) ->
             )
             out.append(f'```{{=html}}\n<div class="listing-categories">\n{cats}\n</div>\n```\n')
         if "description" in fields:
-            out.append(f'::: {{.listing-description}}\n\n```{{=html}}\n<a href="{href}" class="no-external-icon">\n```\n\n{_description(listing, item)}\n\n```{{=html}}\n</a>\n```\n\n:::\n')
+            # (its own links are spans: it is a link itself, Quarto's)
+            described = MD_LINK_RE.sub(r"[\1]{}", _description(listing, item))
+            out.append(f'::: {{.listing-description}}\n\n```{{=html}}\n<a href="{href}" class="no-external-icon">\n```\n\n{described}\n\n```{{=html}}\n</a>\n```\n\n:::\n')
         out.append(":::\n\n::: {.metadata}\n")
         if has_meta:
             out.append(f'```{{=html}}\n<a href="{href}" class="no-external-icon">\n```\n')
@@ -736,6 +754,7 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         {p.as_posix() for g in getattr(config, "settings", {}).get("resources", {}).get("globs", []) for p in Path(".").glob(g) if p.is_file()}
     )
     finishing: list[str] = []
+    feeds: list[tuple[Any, Listing, Any]] = []
     items: dict[str, Optional[Item]] = {}
     site_dir = Path(".")
     date_format = config.theme_vars.get("date-format")
@@ -749,10 +768,20 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
             continue
         spec = _yaml(front).get("listing")
         listings = []
+        feed_link = ""
         for one in _listings(spec):
             kind = "custom" if isinstance(one.get("template"), str) else str(one.get("type", "default"))
             listing = Listing(id=str(one["id"]), type=kind, spec=one)
             for other in _contents(page, one, by_source):
+                # (a draft is in no listing: [site] draft-mode = "unlinked")
+                if getattr(other, "draft", False):
+                    continue
+                # the listing's exclude: a page whose front matter has each of its values
+                exclude = one.get("exclude")
+                if isinstance(exclude, dict) and exclude and other.path.suffix in (".md", ".qmd"):
+                    meta = _yaml(split_front_matter(other.path.read_text(encoding="utf-8"))[0])
+                    if all(meta.get(k) == v for k, v in exclude.items()):
+                        continue
                 if other.source not in items:
                     items[other.source] = read_item(other, site_dir)
                 if items[other.source] is not None:
@@ -761,6 +790,13 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
             listing.items += yaml_items(page, one)
             hydrate(listing)
             listings.append(listing)
+            if one.get("feed"):
+                feeds.append((page, listing, one["feed"]))
+                # (its link in the listing page's head)
+                stem_name = posixpath.basename(posixpath.splitext(page.url)[0])
+                title = str(config.localized(config.blog_title, config.default_lang) or "")
+                feed_link = f'<link rel="alternate" type="application/rss+xml" title="{html.escape(title)}" href="{html.escape(stem_name)}.xml" data-external="1" />'
+
         if not listings:
             continue
         depth = page.url.count("/")
@@ -796,6 +832,8 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         if categories:
             style = {"unnumbered": "category-unnumbered", "cloud": "category-cloud"}.get(categories, "category-default") if isinstance(categories, str) else "category-default"
             variables["quarto-listing-margin"] = categories_html(listings, style)
+        if feed_link:
+            variables["quarto-feed-link"] = feed_link
         out["pages"][page.source] = variables
         seen, hrefs = set(), []
         for listing in listings:
@@ -806,8 +844,17 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
                     seen.add(item.values["path"])
                     hrefs.append("/" + item.url)
         index.append({"listing": "/" + page.url, "items": hrefs})
-    if finishing:
-        out["finish"] = functools.partial(finish, sorted(set(finishing)))
+    # a listing's feed (Quarto's listing feed: an RSS of its newest items, in full), its
+    # file claimed now and written once every page is
+    made = []
+    if feeds and getattr(config, "site_url", None):
+        for page, listing, spec in feeds:
+            stem = posixpath.splitext(page.url)[0]
+            out["files"][stem + ".xml"] = ""
+            made.append(functools.partial(write_feed, page, listing, spec, config))
+    if finishing or made:
+        steps = ([functools.partial(finish, sorted(set(finishing)))] if finishing else []) + made
+        out["finish"] = lambda output_dir: [step(output_dir) for step in steps]
     out["files"].update(aliases(pages))
     # the pages whose own source has raw HTML tables, which Quarto reads as tables (its
     # flags, before any filter: a table a filter makes is left as it is)
@@ -819,6 +866,13 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         made = preprocess(page.path.read_text(encoding="utf-8"), page.path)
         if RAW_TABLE_START.search(made[0] if isinstance(made, tuple) else made):
             out["pages"].setdefault(page.source, {})["quarto-raw-tables"] = True
+    # the drafts ([site] draft-mode = "unlinked"): a link to one is its text alone (Quarto's)
+    drafts = sorted(p.url for p in pages if getattr(p, "draft", False))
+    if drafts:
+        for page in pages:
+            variables = out["pages"].setdefault(page.source, {})
+            variables["quarto-drafts"] = drafts
+            variables["quarto-page-url"] = page.url
     # each page's source and the site's URL, for its repo actions and open-graph tags
     theme_vars = config.theme_vars
     if theme_vars.get("repo-url") or theme_vars.get("open-graph"):
@@ -1120,3 +1174,64 @@ def sitemap(pages: Sequence[Any], site_url: str) -> dict[str, str]:
     if not Path("robots.txt").is_file():
         files["robots.txt"] = f"Sitemap: {base}sitemap.xml\n"
     return files
+
+
+# -- a listing's feed
+
+
+MAIN_RE = re.compile(r'<main\b[^>]*id="quarto-document-content"[^>]*>(.*)</main>', re.S)
+TITLE_BLOCK_RE = re.compile(r'<header id="title-block-header".*?</header>', re.S)
+URL_ATTR_RE = re.compile(r'(\s(?:href|src)=")([^"#][^"]*)"')
+
+
+def write_feed(page: Any, listing: Listing, spec: Any, config: Any, output_dir: Path) -> None:
+    """Quarto's RSS feed of a listing (``feed: true``, or its options): its newest items
+    (``items``, 20), each in full (its page's content without the title block, links from
+    the site's URL), at the listing page's name with ``.xml``."""
+    from email.utils import format_datetime
+    from urllib.parse import urljoin
+
+    options = spec if isinstance(spec, dict) else {}
+    count = int(options.get("items", 20))
+    base = str(config.site_url)
+    base = base if base.endswith("/") else base + "/"
+    stem = posixpath.splitext(page.url)[0]
+    theme_vars = getattr(config, "theme_vars", {}) or {}
+    title = html.escape(str(config.localized(config.blog_title, config.default_lang) or ""), quote=False)
+    description = html.escape(str(theme_vars.get("site-description") or ""), quote=False)
+    items, newest = [], None
+    for item in [i for i in listing.items if not i.external and not i.raw][:count]:
+        url = base + item.url
+        when = item.values.get("date")
+        pub = format_datetime(datetime(when[0].year, when[0].month, when[0].day, tzinfo=timezone.utc), usegmt=True) if when else None
+        newest = newest or pub
+        content = ""
+        target = output_dir / item.url
+        if target.exists():
+            m = MAIN_RE.search(target.read_text(encoding="utf-8"))
+            if m:
+                content = TITLE_BLOCK_RE.sub("", m.group(1), count=1)
+                content = URL_ATTR_RE.sub(lambda u: u.group(1) + html.escape(urljoin(url, html.unescape(u.group(2)))) + '"', content)
+        parts = [f"<item>\n  <title>{html.escape(str(item.values.get('title') or ''), quote=False)}</title>\n"]
+        for author in item.values.get("author") or []:
+            parts.append(f"  <dc:creator>{html.escape(str(author), quote=False)}</dc:creator>\n")
+        parts.append(f"  <link>{html.escape(url, quote=False)}</link>\n")
+        parts.append(f"  <description><![CDATA[ {content.replace(']]>', ']]]]><![CDATA[>')} ]]></description>\n")
+        for category in item.values.get("categories") or []:
+            parts.append(f"  <category>{html.escape(str(category), quote=False)}</category>\n")
+        parts.append(f"  <guid>{html.escape(url, quote=False)}</guid>\n")
+        if pub:
+            parts.append(f"  <pubDate>{pub}</pubDate>\n")
+        parts.append("</item>\n")
+        items.append("".join(parts))
+    head = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<rss  xmlns:atom="http://www.w3.org/2005/Atom" \n      xmlns:media="http://search.yahoo.com/mrss/" \n'
+        '      xmlns:content="http://purl.org/rss/1.0/modules/content/" \n      xmlns:dc="http://purl.org/dc/elements/1.1/" \n'
+        '      version="2.0">\n<channel>\n'
+        f"<title>{title}</title>\n<link>{html.escape(base, quote=False)}</link>\n"
+        f'<atom:link href="{html.escape(base + stem + ".xml")}" rel="self" type="application/rss+xml"/>\n'
+        f"<description>{description}</description>\n<generator>para.site</generator>\n"
+        + (f"<lastBuildDate>{newest}</lastBuildDate>\n" if newest else "")
+    )
+    (output_dir / (stem + ".xml")).write_text(head + "".join(items) + "</channel>\n</rss>\n", encoding="utf-8")

@@ -208,9 +208,26 @@ class LuaContext:
         if self.format:
             # a filter run before the output's call (pre-render) sees the output's format
             lines.append(f"FORMAT = {q(self.format)}")
-        if self.api:
+        if not self.api:
+            lines.append(f"return dofile({q(path)})")
+        else:
             lines.append(f"dofile({q(self.api)})")
-        lines.append(f"return dofile({q(path)})")
+            # the filter's filters (a list, a table, else its global functions), then what
+            # the API's quarto.doc.include_text collected, in the document's header
+            lines += [
+                f"local filters = dofile({q(path)})",
+                "if filters == nil then",
+                "  local own = {}",
+                "  for name, fn in pairs(_G) do",
+                '    if type(fn) == "function" and name:match("^%u") then own[name] = fn end',
+                "  end",
+                "  filters = {own}",
+                "elseif filters[1] == nil then",
+                "  filters = {filters}",
+                "end",
+                "if PARA_INCLUDES then table.insert(filters, PARA_INCLUDES) end",
+                "return filters",
+            ]
         out = folder / f"{len(list(folder.iterdir()))}-{path.name}"
         out.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return out

@@ -82,6 +82,9 @@ class Record:
     image_alt: Optional[str] = None
     # in the search index: not with ``search: false`` (also under ``format: html:``, Quarto's place)
     search: bool = True
+    # files of its own, copied to the same paths: front matter ``resources`` (Quarto's,
+    # paths or globs from its folder)
+    resources: Tuple[str, ...] = ()
 
     @classmethod
     def from_page(cls, page: Page, post: bool, media: Sequence[str] = ()) -> Record:
@@ -117,6 +120,7 @@ class Record:
             output_files=dict(page.output_files),
             image_alt=page.image_alt,
             search=_searched(doc),
+            resources=_resources(doc),
         )
 
     @property
@@ -156,6 +160,7 @@ class Record:
         data["links"] = tuple(data["links"])
         data["citations"] = {k: tuple(v) for k, v in data["citations"].items()}
         data["media"] = tuple(data.get("media", ()))
+        data["resources"] = tuple(data.get("resources", ()))
         return cls(**data)
 
 
@@ -203,3 +208,10 @@ def by_year(posts: Sequence[Record]) -> dict[int, list[Record]]:
     for post in posts:
         res.setdefault(post.time.year, []).append(post)
     return dict(sorted(res.items(), reverse=True))
+
+
+def _resources(doc: pf.Doc) -> Tuple[str, ...]:
+    """Front matter ``resources``: a path or glob, or a list of them."""
+    value = doc.get_metadata("resources", None)
+    items = value if isinstance(value, list) else [value] if value else []
+    return tuple(str(item) for item in items if isinstance(item, str) and item)
