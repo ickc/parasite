@@ -85,6 +85,24 @@ def front_matter_text(text: str) -> Optional[str]:
     return None
 
 
+def format_csl(text: str) -> dict[str, str]:
+    """A Markdown source's citation styles by format (its front matter's ``format: NAME:
+    csl:``, Quarto's), from the source's folder."""
+    front = front_matter_text(text)
+    if front is None or "csl" not in front:
+        return {}
+    import yaml
+
+    try:
+        data = yaml.safe_load(front)
+    except yaml.YAMLError:
+        return {}
+    formats = data.get("format") if isinstance(data, dict) else None
+    if not isinstance(formats, dict):
+        return {}
+    return {str(k): str(v["csl"]) for k, v in formats.items() if isinstance(v, dict) and isinstance(v.get("csl"), str)}
+
+
 def root_of(out_path: Path) -> str:
     """The relative path from the output ``out_path`` to the site's root.
 
@@ -229,8 +247,10 @@ class Page:
     @cached_property
     def per_profile(self) -> bool:
         """Whether the source has content per profile (``.content-visible``,
-        ``.content-hidden``): a cheap test of its text."""
-        return b"content-visible" in (data := self.path.read_bytes()) or b"content-hidden" in data
+        ``.content-hidden``, or a format's own citation style, ``format: NAME: csl:``): a
+        cheap test of its text."""
+        data = self.path.read_bytes()
+        return b"content-visible" in data or b"content-hidden" in data or bool(format_csl(data.decode("utf-8", "replace")))
 
     @property
     def url(self) -> str:

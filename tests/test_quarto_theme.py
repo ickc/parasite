@@ -144,7 +144,8 @@ def test_notebook_markdown():
 def test_equations_and_layout():
     _, html = render("$$x$$ {#eq-a}\n\nSee @eq-a and (-@eq-a).\n\n:::: {layout-ncol=\"2\"}\n::: {}\n### H\n\nt\n:::\n::: {}\nu\n:::\n::::\n")
     # (MathML here: the test's render has no --mathjax)
-    assert 'id="eq-a"' in html and "x\\tag{1}" in html
+    # (a space before the tag, as Quarto writes it)
+    assert 'id="eq-a"' in html and "x \\tag{1}" in html
     assert '<a href="#eq-a" class="quarto-xref">Equation&#160;1</a>' in html and '(<a href="#eq-a" class="quarto-xref">1</a>)' in html
     assert '<div class="quarto-layout-panel" data-layout-ncol="2">' in html
     assert '<section id="h" class="level3 quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">' in html

@@ -23,7 +23,7 @@ from .media import (
     rebase_relative_urls,
     relative_root_urls,
 )
-from .data import MARKDOWN_EXTS, front_matter_text
+from .data import MARKDOWN_EXTS, format_csl, front_matter_text
 from .deps import touch
 from .filters import LuaContext, chosen, lua_filter_args, run
 from .lang import convert
@@ -201,6 +201,8 @@ def read_md_to_ast(
     with open(path, "r") as f:
         text = f.read()
     input_format = (markdown_from or "markdown") if ext in MARKDOWN_EXTS else ext[1:]
+    # the front matter as written, before a theme's preprocess
+    written = front_matter_text(text) if ext in MARKDOWN_EXTS else None
     if preprocess is not None and (ext in MARKDOWN_EXTS or ext == ".ipynb"):
         # the theme's: Markdown, or a notebook made Markdown (text and its format)
         made = preprocess(text, path)
@@ -230,6 +232,11 @@ def read_md_to_ast(
         # (then the site's), as for a file pandoc reads itself
         extra_args = extra_args + [f"--resource-path={path.parent}{os.pathsep}."]
     if select is not None and input_format != "ipynb":
+        # the output's own citation style (format: NAME: csl:), from the source's folder
+        if input_format.startswith("markdown") and (csl := format_csl(text).get(select.name)):
+            # (else from the site's folder, as Quarto finds it)
+            found = path.parent / csl if (path.parent / csl).exists() else Path(csl)
+            extra_args = [*extra_args, f"--csl={found.resolve()}"]
         text = select_text(text, select)
     if select is None or input_format != "ipynb":
         doc = convert_text(text, input_format=input_format, standalone=True, extra_args=extra_args)
@@ -276,10 +283,10 @@ def read_md_to_ast(
         doc = relative_root_urls(doc, out_dir, output_dir)
     if conversion:
         doc = convert(doc, conversion)
-    if front is not None and front.strip():
+    if (written := written if written is not None else front) is not None and written.strip():
         # the front matter as written, for what must not be read as Markdown (a theme's:
         # Quarto's format: NAME: include-in-header text)
-        doc.metadata["source-front-matter"] = pf.MetaString(front)
+        doc.metadata["source-front-matter"] = pf.MetaString(written)
     return doc
 
 

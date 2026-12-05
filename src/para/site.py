@@ -165,6 +165,8 @@ class SitePage:
     url: str
     # a draft built but linked nowhere (``[site] draft-mode = "unlinked"``)
     draft: bool = False
+    # its outputs, from the site's root (its URL's first)
+    outputs: tuple = ()
 
 
 def hook_meta(value: Any) -> pf.MetaValue:
@@ -629,7 +631,7 @@ class Config(LiveConfig):
             from .filters import import_filter
 
             primary_pages = [p for p in all_pages if not p.record.translation]
-            made = import_filter(site_hook)([SitePage(p.record.source, p.path, p.record.url, unlinked and p.record.draft) for p in primary_pages], self)
+            made = import_filter(site_hook)([SitePage(p.record.source, p.path, p.record.url, unlinked and p.record.draft, tuple(p.record.outputs.values())) for p in primary_pages], self)
             hook_vars = made.get("pages", {})
             # what the hook does to the output once every page is written
             hook_finish = made.get("finish")

@@ -48,6 +48,8 @@
       window.document.body.appendChild(container);
     }
     setColorSchemeToggle(hasAlternateSentinel())
+$if(quarto-about)$
+$else$
     const icon = "";
     const anchorJS = new window.AnchorJS();
     anchorJS.options = {
@@ -55,6 +57,7 @@
       icon: icon
     };
     anchorJS.add('.anchored');
+$endif$
     const isCodeAnnotation = (el) => {
       for (const clz of el.classList) {
         if (clz.startsWith('code-annotation-')) {                     

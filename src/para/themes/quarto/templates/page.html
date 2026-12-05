@@ -46,7 +46,10 @@ $endif$
 <script src="${root-prefix}site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
 <script src="${root-prefix}site_libs/quarto-html/popper.min.js"></script>
 <script src="${root-prefix}site_libs/quarto-html/tippy.umd.min.js"></script>
+$if(quarto-about)$
+$else$
 <script src="${root-prefix}site_libs/quarto-html/anchor.min.js"></script>
+$endif$
 <link href="${root-prefix}site_libs/quarto-html/tippy.css" rel="stylesheet" />
 <link href="${root-prefix}${highlight-css}" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles" />
 <link href="${root-prefix}${highlight-dark-css}" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles" />
@@ -201,6 +204,31 @@ $if(quarto-margin-empty)$
 </div>
 $endif$
 <!-- main -->
+$if(quarto-about)$
+<div class="quarto-about-$quarto-about$">
+<div class="about-entity">
+$if(quarto-about-image)$
+$quarto-about-image$
+$endif$
+<header id="title-block-header" class="quarto-title-block default">
+<div class="quarto-title">
+<h1 class="title">$title$</h1>
+$if(subtitle)$
+<p class="subtitle lead">$subtitle$</p>
+$endif$
+</div>
+<div class="quarto-title-meta">
+</div>
+</header>
+$if(quarto-about-links)$
+$quarto-about-links$
+$endif$
+</div>
+<div class="about-contents"><main class="content" id="quarto-document-content" tabindex="-1">
+$body$
+</main></div>
+</div>
+$else$
 <main class="content$if(quarto-column)$ $quarto-column$$endif$" id="quarto-document-content" tabindex="-1">
 $for(include-before)$
 $include-before$
@@ -305,6 +333,7 @@ $endif$
 $endif$
 $body$
 </main> <!-- /main -->
+$endif$
 $for(include-after)$
 $include-after$
 $endfor$

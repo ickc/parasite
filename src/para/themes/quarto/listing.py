@@ -866,6 +866,20 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         made = preprocess(page.path.read_text(encoding="utf-8"), page.path)
         if RAW_TABLE_START.search(made[0] if isinstance(made, tuple) else made):
             out["pages"].setdefault(page.source, {})["quarto-raw-tables"] = True
+    # an about page's image (about: image:, Quarto's), copied as it is
+    for page in pages:
+        if page.path.suffix not in (".md", ".qmd"):
+            continue
+        front = split_front_matter(page.path.read_text(encoding="utf-8"))[0]
+        if front is None or not re.search(r"^about\s*:", front, re.M):
+            continue
+        about = _yaml(front).get("about")
+        image = about.get("image") if isinstance(about, dict) else None
+        if isinstance(image, str) and not re.match(r"^[a-z][a-z0-9+.-]*:|/", image):
+            source = page.path.parent / image
+            if source.is_file():
+                rel = posixpath.normpath(posixpath.join(posixpath.dirname(page.url), image))
+                out["files"][rel] = source.read_bytes()
     # the drafts ([site] draft-mode = "unlinked"): a link to one is its text alone (Quarto's)
     drafts = sorted(p.url for p in pages if getattr(p, "draft", False))
     if drafts:
@@ -1168,8 +1182,11 @@ def sitemap(pages: Sequence[Any], site_url: str) -> dict[str, str]:
         mtime = page.path.stat().st_mtime_ns // 1_000_000
         when = datetime.fromtimestamp(mtime / 1000, tz=timezone.utc)
         lastmod = when.strftime("%Y-%m-%dT%H:%M:%S.") + f"{mtime % 1000:03d}Z"
-        loc = html.escape(html.escape(base + page.url))
-        entries.append(f"  <url>\n    <loc>{loc}</loc>\n    <lastmod>{lastmod}</lastmod>\n  </url>\n")
+        # (each of its HTML outputs: a talk's deck and its article)
+        urls = [page.url, *(u for u in getattr(page, "outputs", ()) if u.endswith(".html") and u != page.url)]
+        for url in urls:
+            loc = html.escape(html.escape(base + url))
+            entries.append(f"  <url>\n    <loc>{loc}</loc>\n    <lastmod>{lastmod}</lastmod>\n  </url>\n")
     files = {"sitemap.xml": '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(entries) + "</urlset>\n"}
     if not Path("robots.txt").is_file():
         files["robots.txt"] = f"Sitemap: {base}sitemap.xml\n"
@@ -1201,9 +1218,11 @@ def write_feed(page: Any, listing: Listing, spec: Any, config: Any, output_dir: 
     description = html.escape(str(theme_vars.get("site-description") or ""), quote=False)
     items, newest = [], None
     for item in [i for i in listing.items if not i.external and not i.raw][:count]:
-        url = base + item.url
+        # (a folder's index page as its folder, Quarto's)
+        url = base + (item.url[: -len("index.html")] if posixpath.basename(item.url) == "index.html" else item.url)
         when = item.values.get("date")
-        pub = format_datetime(datetime(when[0].year, when[0].month, when[0].day, tzinfo=timezone.utc), usegmt=True) if when else None
+        # (the date's local midnight, in GMT: Quarto's)
+        pub = format_datetime(datetime.fromtimestamp(when[1] / 1000, tz=timezone.utc), usegmt=True) if when else None
         newest = newest or pub
         content = ""
         target = output_dir / item.url
@@ -1212,7 +1231,11 @@ def write_feed(page: Any, listing: Listing, spec: Any, config: Any, output_dir: 
             if m:
                 content = TITLE_BLOCK_RE.sub("", m.group(1), count=1)
                 content = URL_ATTR_RE.sub(lambda u: u.group(1) + html.escape(urljoin(url, html.unescape(u.group(2)))) + '"', content)
-        parts = [f"<item>\n  <title>{html.escape(str(item.values.get('title') or ''), quote=False)}</title>\n"]
+        # (its title as Markdown makes it: smart quotes)
+        from . import _plain_markdown
+
+        title_text = _plain_markdown(str(item.values.get("title") or "")) if item.values.get("title") else ""
+        parts = [f"<item>\n  <title>{html.escape(title_text, quote=False)}</title>\n"]
         for author in item.values.get("author") or []:
             parts.append(f"  <dc:creator>{html.escape(str(author), quote=False)}</dc:creator>\n")
         parts.append(f"  <link>{html.escape(url, quote=False)}</link>\n")

@@ -699,6 +699,8 @@ def preprocess(text: str, path: Path, depth: int = 0, main: Path | None = None) 
         return preprocess(included, target, depth + 1, main or path) if depth < 10 else included
 
     text = INCLUDE.sub(expand, text)
+    if depth == 0:
+        text = _raw_includes_out(text)
     # references the author placed (::: {#refs}) stay where they are (postprocess); not
     # a {#refs} in code
     text = _outside_code(text, lambda part: POSITIONED_REFS.sub(r'{#refs data-quarto-positioned="true"\1', part))
@@ -1242,7 +1244,7 @@ def equations(doc: pf.Doc) -> None:
                     j += 1
                 if j < len(content) and isinstance(content[j], pf.Str) and (m := EQ_LABEL.match(content[j].text)):
                     numbers[m.group(1)] = n = len(numbers) + 1
-                    out.append(pf.Span(pf.Math(f"{e.text}\\tag{{{n}}}", format="DisplayMath"), identifier=m.group(1)))
+                    out.append(pf.Span(pf.Math(f"{e.text} \\tag{{{n}}}", format="DisplayMath"), identifier=m.group(1)))
                     i = j + 1
                     continue
             out.append(e)
@@ -1367,6 +1369,8 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
                 return listing_div(elem.identifier, listings.pop(elem.identifier), elem)
             if "layout-ncol" in elem.attributes:
                 return layout_panel(elem, headers, xrefs.get(elem.identifier, (None, None))[1])
+            if elem.identifier.startswith("tbl-") and elem.identifier in xrefs and (made := _table_float(elem, xrefs[elem.identifier][1])) is not None:
+                return made
             if "panel-tabset" in elem.classes:
                 return tabset(elem, tabsets)
             if "column-margin" in elem.classes and not any(c.startswith("callout") for c in elem.classes):
@@ -1552,6 +1556,27 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
     elif layout == "article":
         doc.metadata["quarto-fullcontent"] = pf.MetaBool(True)
     doc.metadata["quarto-margin"] = pf.MetaBool(margin)
+    # Quarto's about page (about: template, image, links): no margin, the page's entity
+    # beside its contents
+    about = _front(doc).get("about")
+    if isinstance(about, dict):
+        doc.metadata["quarto-about"] = pf.MetaString(str(about.get("template", "jolla")))
+        if image := about.get("image"):
+            shape = str(about.get("image-shape", "round"))
+            width = f' style="width: {html.escape(str(about["image-width"]))};"' if about.get("image-width") else ""
+            doc.metadata["quarto-about-image"] = pf.MetaBlocks(pf.RawBlock(f'<img src="{html.escape(str(image))}" class="about-image {html.escape(shape)}"{width} />', format="html"))
+        links = [
+            f'<a href="{html.escape(str(link.get("href", "")))}" class="about-link" rel="" target="">\n<i class="bi bi-{html.escape(str(link.get("icon", "")))}"></i>\n '
+            f'<span class="about-link-text">{html.escape(str(link.get("text", "")), quote=False)}</span>\n</a>'
+            for link in about.get("links") or [] if isinstance(link, dict)
+        ]
+        if links:
+            doc.metadata["quarto-about-links"] = pf.MetaBlocks(pf.RawBlock('<div class="about-links">\n' + "\n".join(links) + "\n</div>", format="html"))
+        doc.metadata["quarto-fullcontent"] = pf.MetaBool(True)
+        doc.metadata["quarto-margin"] = pf.MetaBool(False)
+        for key in ("quarto-margin-empty", "quarto-toc"):
+            if key in doc.metadata.content:
+                del doc.metadata[key]
     # the repo actions in the footer too: only on a small screen if in the TOC
     if announcement := _meta_text(doc, "announcement"):
         import hashlib
@@ -1787,7 +1812,7 @@ def revealjs_filter(doc: pf.Doc) -> pf.Doc:
             return []
         if isinstance(elem, pf.Figure) and (made := _deck_figure(elem)) is not None:
             return made
-        if isinstance(elem, pf.CodeBlock) and elem.classes and _highlights(elem.classes[0]) and doc.get_metadata("code-line-numbers", True) not in (False, "false"):
+        if isinstance(elem, pf.CodeBlock) and elem.classes and doc.get_metadata("code-line-numbers", True) not in (False, "false"):
             # Quarto's deck numbers its code lines, with a copy button
             elem.classes += [c for c in ("numberLines", "number-lines", "code-with-copy") if c not in elem.classes]
             return [pf.RawBlock('<div class="code-copy-outer-scaffold">', format="html"), elem, pf.RawBlock(COPY_BUTTON, format="html")]
@@ -2282,4 +2307,66 @@ def _deck_figure(elem: pf.Figure) -> list[pf.Block] | None:
         pf.Para(inner),
         pf.Plain(pf.RawInline("<figcaption>", format="html"), *caption, pf.RawInline("</figcaption>", format="html")),
         raw("</figure>\n</div>"),
+    ]
+
+
+INCLUDE_KEYS = ("include-in-header", "include-before-body", "include-after-body")
+
+
+def _raw_includes_out(text: str) -> str:
+    """``text`` without its front matter's ``format: NAME:`` text includes, which Quarto
+    reads as written (the theme reads them from para.site's ``source-front-matter``), so
+    that pandoc reads no Markdown in them (``@preview/…`` a citation)."""
+    from para.data import front_matter_text
+
+    front = front_matter_text(text)
+    if front is None or not any(k in front for k in INCLUDE_KEYS):
+        return text
+    import yaml
+
+    try:
+        data = yaml.safe_load(front)
+    except yaml.YAMLError:
+        return text
+    formats = data.get("format") if isinstance(data, dict) else None
+    if not isinstance(formats, dict):
+        return text
+    changed = False
+    for options in formats.values():
+        if isinstance(options, dict):
+            for key in INCLUDE_KEYS:
+                if key in options:
+                    del options[key]
+                    changed = True
+    if not changed:
+        return text
+    body = text[text.index(front) + len(front):]
+    return "---\n" + yaml.safe_dump(data, allow_unicode=True, sort_keys=False) + body
+
+
+def _table_float(elem: pf.Div, number: int | str) -> list[pf.Block] | None:
+    """A div of one captioned table with a cross-reference's identifier (``tbl-``) as
+    Quarto's float: its number and caption above the table."""
+    tables = [b for b in elem.content if isinstance(b, pf.Table)]
+    if len(tables) != 1 or len(elem.content) != 1:
+        return None
+    table = tables[0]
+    caption = [i for b in table.caption.content for i in (b.content if isinstance(b, (pf.Plain, pf.Para)) else [])]
+    if not caption:
+        return None
+    table.caption = pf.Caption()
+    ident = elem.identifier
+    caption_id = f"{ident}-caption-{FLOAT_CAPTION_UUID}"
+    raw = functools.partial(pf.RawBlock, format="html")
+    return [
+        raw(f'<div{_attrs(ident, [*elem.classes, "quarto-float", "quarto-figure", "quarto-figure-center", "anchored"], dict(elem.attributes))}>\n'
+            '<figure class="quarto-float quarto-float-tbl figure">'),
+        pf.Plain(
+            pf.RawInline(f'<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="{caption_id}">\n', format="html"),
+            pf.Str(f"Table\u00a0{number}:"), pf.Space(), *caption,
+            pf.RawInline("\n</figcaption>", format="html"),
+        ),
+        raw(f'<div aria-describedby="{caption_id}">'),
+        table,
+        raw("</div>\n</figure>\n</div>"),
     ]
