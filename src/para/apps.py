@@ -388,6 +388,10 @@ def post_to_pdf(
     # (the format a pre-render filter sees: the engine's)
     fmt = "typst" if profile.engine == "typst" else "latex"
     ast = pre_render(ast, profile, out_path, config, context, fmt)
+    # the theme's variables a filter reads (its date-format), unless the page sets its own
+    for name, value in config.theme_vars.items():
+        if name not in ast.metadata.content and isinstance(value, (bool, str)):
+            ast.metadata[name] = pf.MetaBool(value) if isinstance(value, bool) else pf.MetaString(value)
     # the profile's raw header, after the page's own and before the render filters'
     if header := config.part(profile, "header_includes", lang):
         meta_append(ast.metadata, "header-includes", header, fmt)
