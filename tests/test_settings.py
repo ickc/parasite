@@ -67,3 +67,58 @@ def test_math_method(monkeypatch):
     )
     monkeypatch.setattr(config, "pandoc_version", lambda: (3, 1, 1))
     assert config.math_method(("--mathjax",)) == ("--mathjax",)
+
+
+def test_default_theme(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    config = load(write(tmp_path, ""))()
+    assert config.theme_dir.name == "bootblog4"
+    assert config.profiles["html"].template == config.theme_dir / "templates" / "post.html"
+    assert config.index_template == config.theme_dir / "templates" / "index.html"
+    assert config.profiles["html"].css[0] == "{root}/assets/css/all-nocdn.css"
+    # a bundled file the site lacks is the theme's
+    (css,) = config.bundle_css.values()
+    assert css[0] == str(config.theme_dir / "_css" / "bootstrap.css")
+
+
+def test_a_sites_own_theme(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    theme = tmp_path / "my-theme"
+    (theme / "t").mkdir(parents=True)
+    (theme / "theme.toml").write_text(
+        """
+[theme]
+templates = { post = "t/page.html", index = "t/list.html", slides = "t/slides.html" }
+[theme.nav]
+ul-class = "menu"
+[profiles.html]
+css = ["{root}/theme.css"]
+js = []
+search-form = "<form></form>"
+"""
+    )
+    path = write(
+        tmp_path,
+        """
+[site]
+theme = "my-theme"
+[profiles.html]
+search-form = ""
+nav = [{ text = "Home", href = "/" }]
+""",
+    )
+    config = load(path)()
+    html = config.profiles["html"]
+    assert html.template == theme / "t" / "page.html"
+    assert config.index_template == theme / "t" / "list.html"
+    assert html.css == ("{root}/theme.css",)
+    assert html.js == ()
+    # the site's value wins over its theme's
+    assert html.search_form == ""
+    assert config.part(html, "nav", "en").startswith('<ul class="menu">')
+
+
+def test_unknown_theme(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="no theme.toml"):
+        load(write(tmp_path, '[site]\ntheme = "nope"\n'))

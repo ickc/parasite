@@ -38,6 +38,19 @@ def test_read_md_to_ast(filters):
 def test_xml_safe():
     assert apps.xml_safe("a\x1b[0;31mred\x1b[0m\x08b\tc\n") == "aredb\tc\n"
     assert apps.xml_safe("<style scoped>x</style>") == "<style>x</style>"
+    # void elements closed, but in scripts; quoted ">" kept
+    assert apps.xml_safe('<link rel="a"><br><img alt="a>b" /><script>x="<br>"</script>') == (
+        '<link rel="a" /><br /><img alt="a>b" /><script>//<![CDATA[\nx="<br>"\n//]]></script>'
+    )
+    # JavaScript with < or & in a CDATA section; JSON and scripts without them left alone
+    assert apps.xml_safe("<script>a && b</script>") == "<script>//<![CDATA[\na && b\n//]]></script>"
+    assert apps.xml_safe('<script type="module">a<b</script>') == '<script type="module">//<![CDATA[\na<b\n//]]></script>'
+    json = '<script type="application/json">{"a": "<"}</script>'
+    assert apps.xml_safe(json) == json
+    assert apps.xml_safe("<script>a()</script>") == "<script>a()</script>"
+    # a comment holds no "--" nor ends with "-"; a script's are its own
+    assert apps.xml_safe("<!-- pandoc --to=html ---><!-- ok -->") == "<!-- pandoc - -to=html - --><!-- ok -->"
+    assert apps.xml_safe("<script><!-- a--b --></script>") == "<script>//<![CDATA[\n<!-- a--b -->\n//]]></script>"
 
 
 def test_mathjax_bold_ell():
@@ -101,3 +114,12 @@ def test_select_text():
     profiles = Config().profiles
     assert select_text(text, profiles["html"]) == "# A\n\n# B\n\n::: {.columns}\nx\n:::\n\n\n# C\n"
     assert select_text(text, profiles["slides"]) == "# A\n\n\n# B\n\n```\n:::\n```\n\n# C\n"
+
+
+def test_xml_safe_bare_attributes():
+    from para.apps import xml_safe
+
+    out = xml_safe('<video controls preload="metadata" src="a.mp4"></video><input type="file" hidden><script>if (a<b) x("<i hidden>")</script>')
+    assert '<video controls="" preload="metadata" src="a.mp4">' in out and '<input type="file" hidden="" />' in out
+    # not in a script
+    assert '"<i hidden>"' in out

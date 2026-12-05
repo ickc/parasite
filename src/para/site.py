@@ -9,15 +9,16 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, fields
 from logging import getLogger
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import defopt
 import panflute as pf
 
 from .apps import post_to_html, post_to_pdf, profile_metadata, read_md_to_ast
 from .data import Pages, Posts, format_years, front_matter, root_of
+from .filters import LuaContext
 from .helpers import report_urls, to_feed, to_sitemap
-from . import deps
+from . import deps, navigation
 from .lang import lookup, matches
 from .lang import name as lang_name
 from .live import Config as LiveConfig
@@ -49,6 +50,57 @@ def bundle(inputs: List[str], output_path: str, output: Output) -> None:
     """Concatenate ``inputs`` into ``output_path``; written only if changed."""
     data = "\n".join(Path(i).read_text(encoding="utf-8") for i in inputs).encode("utf-8")
     output.write(Path(output_path), data, "bundle")
+
+
+def page_resources(records: Iterable["Record"]) -> list[str]:
+    """The files of the pages' own (their ``resources``, paths or globs from their
+    folders, and their local ``image``), from the site's folder, in it."""
+    import posixpath
+    from urllib.parse import urlsplit
+
+    res = []
+    for record in records:
+        folder = Path(record.source).parent
+        specs = list(record.resources)
+        if record.image and not urlsplit(record.image).scheme and not record.image.startswith("/"):
+            specs.append(record.image)
+        for spec in specs:
+            found = sorted(folder.glob(spec)) if any(c in spec for c in "*?[") else [folder / spec]
+            for src in found:
+                rel = posixpath.normpath(src.as_posix())
+                if src.is_file() and not rel.startswith("../"):
+                    res.append(rel)
+    return res
+
+
+def resource_files(globs: Iterable[str], skip: set[Path]) -> list[Path]:
+    """The files matching ``globs`` (from the working directory; ``!glob`` leaves out
+    what it matches), sorted; nothing under ``skip``, nor in a hidden folder that no glob
+    names."""
+    import fnmatch
+
+    keep = [g for g in globs if not g.startswith("!")]
+    drop = [g[1:] for g in globs if g.startswith("!")]
+    if not keep:
+        return []
+    res = []
+    def named(rel: str) -> bool:
+        """A hidden folder is entered only if a glob names it (.github/workflows/x.yml)."""
+        return any(g.startswith(rel + "/") for g in keep)
+
+    for dirpath, dirnames, filenames in os.walk("."):
+        here = Path(dirpath)
+        dirnames[:] = [
+            n
+            for n in dirnames
+            if (not n.startswith(".") or named((here / n).as_posix().removeprefix("./")))
+            and (here / n).resolve() not in skip
+        ]
+        for n in filenames:
+            rel = (here / n).as_posix().removeprefix("./")
+            if any(fnmatch.fnmatchcase(rel, g) for g in keep) and not any(fnmatch.fnmatchcase(rel, g) for g in drop):
+                res.append(Path(rel))
+    return sorted(res)
 
 
 def cites(doc: pf.Doc) -> bool:
@@ -103,6 +155,31 @@ def page_options(page: Page) -> Iterator[list[str]]:
         yield [*options, f"--metadata-file={path}"]
 
 
+@dataclass(frozen=True)
+class SitePage:
+    """A page as a theme's site hook sees it: its source (from its collection's folder),
+    its file, and its URL (from the site's root)."""
+
+    source: str
+    path: Path
+    url: str
+    # a draft built but linked nowhere (``[site] draft-mode = "unlinked"``)
+    draft: bool = False
+    # its outputs, from the site's root (its URL's first)
+    outputs: tuple = ()
+
+
+def hook_meta(value: Any) -> pf.MetaValue:
+    """A site hook's variable as metadata: a string is raw HTML."""
+    if isinstance(value, bool):
+        return pf.MetaBool(value)
+    if isinstance(value, dict):
+        return pf.MetaMap(**{k: hook_meta(v) for k, v in value.items()})
+    if isinstance(value, list):
+        return pf.MetaList(*(hook_meta(v) for v in value))
+    return pf.MetaInlines(pf.RawInline(str(value), format="html"))
+
+
 @inherit_args
 @dataclass
 class Config(LiveConfig):
@@ -137,6 +214,10 @@ class Config(LiveConfig):
         res = option_files(options, FILE_OPTIONS)
         # para.site's own templates are in the code stamp too: counted twice is harmless
         res += [str(p.template) for p in self.profiles.values() if p.template is not None]
+        # the files the profiles include (include-in-header, …)
+        from .config import INCLUDE_FILES
+
+        res += [f for p in self.settings["profiles"].values() for key in INCLUDE_FILES for f in p.get(key, [])]
         res.append("pandoc-crossref.yaml")
         return sorted(set(res))
 
@@ -203,15 +284,17 @@ class Config(LiveConfig):
         if record.translation:
             ast.metadata["self-href"] = pf.MetaString(out_path.name)
 
-    @staticmethod
-    def output_links(ast: pf.Doc, profile: Profile, outputs: list[tuple[Profile, Path]], out_path: Path, report: bool) -> None:
+    def output_links(self, ast: pf.Doc, profile: Profile, outputs: list[tuple[Profile, Path]], out_path: Path, report: bool) -> None:
         """Link the output ``out_path`` (in ``profile``) to the page's other outputs, as its
         ``format-links`` says (Quarto's key): ``true`` all of them, ``false`` none, or a
         list of profile names; ``output-links`` for the templates, each with its
         profile's ``label``. Without it, as before: slides link to the page beside them
         (``report``, slidy's Report)."""
-        profile_metadata(ast, profile.name)
+        profile_metadata(ast, profile.name, self.settings["theme"].get("format-options", {}).get(profile.name, ()))
         value = ast.get_metadata("format-links")
+        if value is None:
+            # the theme's default (the quarto theme's: true, as Quarto's)
+            value = self.settings["theme"].get("format-links")
         if value is None:
             if report:
                 ast.metadata["report-url"] = "index.html"
@@ -233,12 +316,37 @@ class Config(LiveConfig):
             href = Path(os.path.relpath(path, out_path.parent)).as_posix()
             if path.name == "index.html":
                 href = href.removesuffix("index.html") or "./"
-            items.append(pf.MetaMap(label=pf.MetaString(other.label), href=pf.MetaString(href)))
+            items.append(pf.MetaMap(label=pf.MetaString(other.label), href=pf.MetaString(href), name=pf.MetaString(other.name)))
         if items:
             ast.metadata["output-links"] = pf.MetaList(*items)
 
+    def post_render(self) -> None:
+        self.hook("post-render")
+
+    def hook(self, stage: str) -> None:
+        """Run ``[hooks] STAGE`` (pre-render, before the sources are found; post-render,
+        after the build): commands (lists of arguments, no shell) run in the site's
+        folder, ``{output}`` in them the output folder, which is also in the environment
+        as ``PARASITE_OUTPUT_DIR`` (and ``QUARTO_PROJECT_OUTPUT_DIR`` with
+        ``QUARTO_PROJECT_DIR``, for scripts written for Quarto). They are the site's own
+        code: they run only with ``[site] local-code = true``."""
+        import subprocess  # nosec
+
+        commands = self.settings.get("hooks", {}).get(stage, [])
+        if not commands:
+            return
+        if not self.settings["site"].get("local-code", False):
+            raise SystemExit(f"[hooks] {stage}: commands of the site's run only with [site] local-code = true")
+        out = str(self.output_dir)
+        env = {**os.environ, "PARASITE_OUTPUT_DIR": out, "QUARTO_PROJECT_OUTPUT_DIR": out, "QUARTO_PROJECT_DIR": "."}
+        for command in commands:
+            argv = [arg.replace("{output}", out) for arg in command]
+            logger.info("post-render: %s", " ".join(argv))
+            subprocess.run(argv, check=True, env=env)  # nosec
+
     def exec(self) -> None:
         """Build the site."""
+        self.hook("pre-render")
         with ThreadPoolExecutor(max_workers=self.jobs or os.cpu_count()) as pool:
             self._exec(pool)
 
@@ -252,6 +360,12 @@ class Config(LiveConfig):
             for in_dir, out_sub_dir in self.files_folders.items()
             for src, dest in output.claim_tree(Path(in_dir), self.output_dir / out_sub_dir, f"files_folders {in_dir}")
         ]
+        # resources: files copied as they are, to the same path
+        resources = resource_files(self.resources, skip={self.output_dir.resolve(), self.store_path.parent.resolve()})
+        for src in resources:
+            dest = self.output_dir / src
+            output.claim(dest, "resources")
+            files.append((src, dest, "resources"))
         bundles = [
             pool.submit(bundle, paths, out_path, output)
             for out_path, paths in {**self.bundle_css, **self.bundle_js}.items()
@@ -281,6 +395,14 @@ class Config(LiveConfig):
         store = Store(self.store_path, load=not self.full)
         time_elapse.report("site key.")
 
+        directory_metadata = str(self.settings["read"].get("directory-metadata", ""))
+        # the theme's preprocess of a Markdown source's text (Quarto's includes)
+        preprocess = None
+        if (preprocess_spec := self.settings["theme"].get("preprocess")) is not None:
+            from .filters import import_filter
+
+            preprocess = import_filter(preprocess_spec)
+
         def read_ast(page: Page, select: Profile | None, claimed: list[str], pandoc_filters: bool = True) -> pf.Doc:
             """The page's AST, as ``select``'s output sees it (for a source with content
             per profile)."""
@@ -290,6 +412,19 @@ class Config(LiveConfig):
                 claimed.append(Path(os.path.relpath(path, self.output_dir)).as_posix())
 
             with page_options(page) as extra:
+                if directory_metadata:
+                    # the folders' metadata, the outer first; the page's own wins (pandoc)
+                    files = []
+                    top = page.collection.dir.resolve()
+                    folder = page.path.parent.resolve()
+                    for parent in [folder, *folder.parents]:
+                        if (candidate := parent / directory_metadata).is_file():
+                            files.append(candidate)
+                        if parent == top:
+                            break
+                    for candidate in files:
+                        deps.touch(candidate)
+                    extra = [*(f"--metadata-file={f}" for f in reversed(files)), *extra]
                 return read_md_to_ast(
                     self.pandoc_input_options,
                     self.filters,
@@ -300,6 +435,10 @@ class Config(LiveConfig):
                     pandoc_filters=pandoc_filters,
                     extra_options=extra,
                     conversion=page.convert,
+                    preprocess=preprocess,
+                    lua_api=str(self.settings["theme"].get("lua-api", "")),
+                    citeproc_auto=self.settings["read"].get("citeproc") == "auto",
+                    markdown_from=str(self.settings["read"].get("from", "")),
                 )
 
         def read(page: Page, post: bool) -> Record:
@@ -390,10 +529,14 @@ class Config(LiveConfig):
         logger.info("read %s of %s sources (the rest unchanged)", n_read, n_sources)
         time_elapse.report("got all ASTs and records.")
 
-        if not self.include_draft:
+        # drafts: "gone" (not built), "unlinked" (built, in no listing, feed, search, graph or
+        # sitemap: Quarto's draft-mode), "visible" (as any page; --include-draft)
+        draft_mode = "visible" if self.include_draft else str(self.settings["site"].get("draft-mode", "gone"))
+        if draft_mode == "gone":
             pages = Pages([page for page in pages.pages if not page.record.draft])
             posts = Posts([page for page in posts.pages if not page.record.draft])
             time_elapse.report("filter out drafts.")
+        unlinked = draft_mode == "unlinked"
 
         # newest first; sorted() is stable, so posts of the same date stay in path order
         posts.pages = sorted(posts.pages, key=lambda page: page.record.time, reverse=True)
@@ -402,19 +545,115 @@ class Config(LiveConfig):
         all_pages: List[Page] = list(pages.pages) + list(posts.pages)
         all_records = [page.record for page in all_pages]
         # media, by reference: what the pages built use
-        media = sorted({dest for record in all_records for dest in record.media})
+        # a source that is built is not also copied (a media folder may hold sources),
+        # nor a resource (copied already)
+        sources = {record.source for record in all_records} | {p.as_posix() for p in resources}
+        media = sorted({dest for record in all_records for dest in record.media} - sources)
         media_copies = [
             pool.submit(output.copy, src, self.output_dir / dest, "media folders")
             for dest in media
             if (src := media_source(dest, self.media_folders)) is not None
         ]
+        # a page's own resources (front matter `resources`) and its local image, as Quarto
+        # copies them: to the same paths
+        own = sorted(set(page_resources(all_records)) - sources - set(media))
+        media_copies += [pool.submit(output.copy, Path(rel), self.output_dir / rel, "page resources") for rel in own]
         # listings, feeds and the graph show a page once: its primary version
-        post_records = [page.record for page in posts.pages if not page.record.translation]
+        post_records = [page.record for page in posts.pages if not page.record.translation and not (unlinked and page.record.draft)]
         primaries = [record for record in all_records if not record.translation]
         versions = self.versions(all_records)
         reports = report_urls(all_records)
         years = site_years(all_records)
         years_str = format_years(years)
+        # links to sources and the sidebar: a page's render depends on the URLs of the
+        # sources it links to, and on the whole sidebar if there is one
+        urls = {record.source: record.url for record in primaries}
+        nav = self.navigation
+        by_source = {r.source: r for r in primaries}
+        # Quarto's names of the pages: from their Markdown
+        titles = (
+            {page.record.source: t for page in all_pages if (t := navigation.markdown_title(page.path.read_text(encoding="utf-8")))}
+            if nav.get("titles") == "markdown"
+            else {}
+        )
+        markdown_text = bool(nav.get("text-markdown", False))
+        sidebar = navigation.resolve(nav["sidebar"], by_source, titles, markdown_text) if nav["sidebar"] else []
+        # the named sidebars (Quarto's website.sidebar as a list): a page has the one
+        # that lists it (else none), and a navbar item "sidebar:id" is a menu of one
+        sidebars = {
+            str(one["id"]): (
+                navigation.resolve(one.get("contents", []), by_source, titles, markdown_text),
+                navigation.smart(str(one.get("title", one["id"]))) if markdown_text else str(one.get("title", one["id"])),
+                int(one.get("collapse-level", nav["collapse-level"])),
+            )
+            for one in nav.get("sidebars", [])
+        }
+
+        def navbar_side(spec: list[Any]) -> list[navigation.Item]:
+            out: list[navigation.Item] = []
+            for value in spec:
+                ref = value if isinstance(value, str) else value.get("href", value.get("text", "")) if isinstance(value, dict) else ""
+                if isinstance(ref, str) and ref.startswith("sidebar:") and ref[len("sidebar:") :] in sidebars:
+                    items, title, _ = sidebars[ref[len("sidebar:") :]]
+                    out.append(navigation.sidebar_menu(items, title))
+                else:
+                    out += navigation.resolve([value], by_source, titles, markdown_text)
+            return out
+
+        navbar = {side: navbar_side(nav["navbar"].get(side, [])) for side in ("left", "right")}
+        tools = navigation.resolve(nav.get("tools", []), by_source, titles, markdown_text)
+        navbar = navbar if any(navbar.values()) else {}
+        sidebar_urls = {name: set(navigation.page_urls(items)) for name, (items, _, _) in sidebars.items()}
+
+        def page_sidebar(url: str) -> tuple[list[navigation.Item], int]:
+            if sidebar or not sidebars:
+                return sidebar, nav["collapse-level"]
+            name = next((n for n, urls in sidebar_urls.items() if url in urls), None)
+            return (sidebars[name][0], sidebars[name][2]) if name is not None else ([], nav["collapse-level"])
+
+        nav_key = json.dumps(
+            [
+                [i.to_json() for i in sidebar],
+                {k: [i.to_json() for i in v[0]] for k, v in sidebars.items()},
+                {k: [i.to_json() for i in v] for k, v in navbar.items()},
+                [i.to_json() for i in tools],
+                nav["page-navigation"],
+                nav["collapse-level"],
+            ]
+        )
+
+        page_vars = self.settings["theme"].get("page-vars", {})
+        # the theme's site hook: variables of pages made from other pages (a listing),
+        # and files of the site's
+        hook_vars: dict[str, dict[str, Any]] = {}
+        hook_finish = None
+        if (site_hook := self.settings["theme"].get("site-hook")) is not None:
+            from .filters import import_filter
+
+            primary_pages = [p for p in all_pages if not p.record.translation]
+            made = import_filter(site_hook)([SitePage(p.record.source, p.path, p.record.url, unlinked and p.record.draft, tuple(p.record.outputs.values())) for p in primary_pages], self)
+            hook_vars = made.get("pages", {})
+            # what the hook does to the output once every page is written
+            hook_finish = made.get("finish")
+            for rel, data in sorted(made.get("files", {}).items()):
+                output.write(self.output_dir / rel, data, "theme")
+
+        def navigate(ast: pf.Doc, url: str, root: str) -> None:
+            if not sidebar and not sidebars and not navbar:
+                return
+            items, collapse_level = page_sidebar(url)
+            # a page without the sidebar (its front matter's sidebar: false, Quarto's)
+            if ast.get_metadata("sidebar", None) is False:
+                items = []
+            meta = navigation.page_metadata(items, url, root, collapse_level, navbar, tools if items else ())
+            # the navigation's text is Markdown (a theme's breadcrumbs too)
+            meta["navigation-markdown"] = markdown_text
+            if nav["page-navigation"] and items:
+                meta["page-navigation"] = True
+            else:
+                meta.pop("prev", None)
+                meta.pop("next", None)
+            navigation.annotate(ast, meta)
         # Step 4: what crosses pages comes from the records alone. Step 5 renders the
         # derived pages, and each page in its own task; rendering changes the page's AST
         # (includes, output filters), and nothing else reads it any more.
@@ -428,6 +667,8 @@ class Config(LiveConfig):
         def derived(ast: pf.Doc, root: str, out_path: Path, owner: str, template: Path | None) -> None:
             """Render a derived page, unless it was rendered from the same AST last time."""
             rel = Path(os.path.relpath(out_path, self.output_dir)).as_posix()
+            url = rel.removesuffix("index.html") if listing_profile.pretty else rel
+            navigate(ast, url, root)
             renders[rel] = render_key = hash_key(key, rel, root, years_str, json.dumps(ast.to_json(), sort_keys=True))
             if store.renders.get(rel) == render_key and out_path.exists():
                 output.claim(out_path, owner)
@@ -507,6 +748,12 @@ class Config(LiveConfig):
             search = Path(self.search_page + "index.html" if self.search_page.endswith("/") else self.search_page)
             search_root = root_of(search)
             derived(search_page_ast(search_root, lang=self.default_lang), search_root, self.output_dir / search, "search page", inputs)
+        # a site without a front page: index.html sends the reader to the sidebar's first
+        if nav["index-redirect"] and "index.html" not in {r.out_path for r in all_records}:
+            first = next((u for u in navigation.page_urls(sidebar)), None)
+            if first is not None:
+                html = navigation.redirect_page(first)
+                output.write(self.output_dir / "index.html", html, "index redirect")
         time_elapse.report("staging derived pages.")
 
         feed = {post.out_path for post in post_records[: self.feed_length]} if self.write_atom or self.write_rss else set()
@@ -521,9 +768,14 @@ class Config(LiveConfig):
             fragment = store.fragment(record.source) if in_feed else None
             todo = []
             links = versions.get(record.source, [])
+            targets = navigation.linked_targets(record, urls)
+            if sidebar or sidebars or navbar:
+                targets.append(nav_key)
+            if record.source in hook_vars:
+                targets.append(json.dumps(hook_vars[record.source], sort_keys=True))
             for profile, out_path in page.outputs:
                 report = out_path.as_posix() in reports
-                render_key = hash_key(page.read_key, profile.name, years_, report, json.dumps(links))
+                render_key = hash_key(page.read_key, profile.name, years_, report, json.dumps(links), *targets)
                 if store.rendered(record.source, profile.name, render_key) and (self.output_dir / out_path).exists():
                     output.claim(self.output_dir / out_path, record.source)
                 else:
@@ -543,6 +795,15 @@ class Config(LiveConfig):
                 else:
                     # rendering changes the AST: a copy for all but the last output
                     ast = pf.load(io.StringIO(json.dumps(page.ast.to_json())))
+                navigation.rewrite_links(ast, record.source, root_of(out_path), urls)
+                navigate(ast, record.url, root_of(out_path))
+                # the theme's variables of this source, over the theme's (a page's own win)
+                for name, value in page_vars.get(record.source, {}).items():
+                    if name not in ast.metadata.content:
+                        ast.metadata[name] = pf.MetaInlines(pf.RawInline(str(value).replace("{root}", root_of(out_path)), format="html"))
+                for name, value in hook_vars.get(record.source, {}).items():
+                    if name not in ast.metadata.content:
+                        ast.metadata[name] = hook_meta(value)
                 self.output_links(ast, profile, page.outputs, out_path, report)
                 if links:
                     self.version_links(ast, links, profile.name, out_path, record)
@@ -560,6 +821,8 @@ class Config(LiveConfig):
                         epoch=0 if updated is None else int(updated.timestamp()),
                         output=output,
                         owner=record.source,
+                        context=lua_context(page),
+                        lang=page.lang,
                     )
                     store.put_render(record.source, profile.name, render_key)
                     continue
@@ -573,11 +836,18 @@ class Config(LiveConfig):
                     output=output,
                     owner=record.source,
                     years=years_,
+                    context=lua_context(page),
                 )
                 store.put_render(record.source, profile.name, render_key)
             store.put_fragment(record.source, fragment)
             del page.ast
             return fragment, len(todo)
+
+        lua_api = str(self.settings["theme"].get("lua-api", ""))
+
+        def lua_context(page: Page) -> LuaContext:
+            """What a site's own pre-render Lua filters run with."""
+            return LuaContext(str(page.path.resolve()), str(Path.cwd()), lua_api)
 
         page_futures = [pool.submit(render, page) for page in all_pages]
         time_elapse.report("staging pages/posts HTML output.")
@@ -586,7 +856,7 @@ class Config(LiveConfig):
             from .search import write_pagefind
 
             # a conversion is the same text in another script: not searched twice
-            write_pagefind([r for r in all_records if not r.converted], self.output_dir, output, self.default_lang)
+            write_pagefind([r for r in all_records if not r.converted and r.search and not (unlinked and r.draft)], self.output_dir, output, self.default_lang)
             time_elapse.report("wrote the search index.")
         if self.write_sitemap:
             to_sitemap(
@@ -599,7 +869,7 @@ class Config(LiveConfig):
             from .graph import records, write_graph
 
             write_graph(
-                records(primaries, {post.out_path for post in post_records}, self.site_url or None),
+                records([r for r in primaries if not (unlinked and r.draft)], {post.out_path for post in post_records}, self.site_url or None),
                 self.output_dir,
                 site_url=self.site_url or None,
                 uncoloured=self.graph_uncoloured,
@@ -648,9 +918,13 @@ class Config(LiveConfig):
         logger.info("media: %s files used, %s copied (the rest unchanged)", len(media_copies), copied)
         logger.info("rendered %s of %s derived pages (the rest unchanged)", len(output_futures), len(renders))
         time_elapse.report("collecting all futures.")
+        if hook_finish is not None:
+            hook_finish(self.output_dir)
+            time_elapse.report("the theme's site hook finished.")
         store.renders = renders
         store.save()
         output.finish(prune=self.prune)
+        self.post_render()
         if self.check_links:
             from .check import check_links
 

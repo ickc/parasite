@@ -171,7 +171,8 @@ def rebase_relative_urls(
             if not is_image:
                 return None
             new = copy_media(file, out_dir, convert_pdf=convert_pdf, claim=claim).name
-        if new == url_path:
+        # (the URL as written if it names the same file: ./a.svg stays ./a.svg)
+        if new in (url_path, posixpath.normpath(url_path)):
             return None
         # keep the quoting style of the original
         return parts._replace(path=quote(new) if "%" in parts.path else new).geturl()
@@ -225,7 +226,8 @@ def media_source(dest: str, folders: Dict[str, str]) -> Optional[Path]:
     """The source file of ``dest`` (relative to the output directory), if it is in one
     of the media ``folders`` (source folder → output folder)."""
     for src, out in folders.items():
-        prefix = f"{out}/" if out else ""
+        # "." is the root, as "" is
+        prefix = f"{out}/" if out and out != "." else ""
         if dest.startswith(prefix):
             candidate = Path(src) / dest[len(prefix):]
             touch(candidate)

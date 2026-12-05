@@ -1,5 +1,84 @@
 # Revision history for `para`
 
+## Unreleased
+
+- **Themes:** how pages look is a theme, a folder with a `theme.toml` (its settings,
+  merged between para.site's defaults and the site's `parasite.toml`), its templates and
+  its files, named by `[site] theme`: one of para.site's, or a path to the site's own.
+  bootblog4, the only one so far and the default, moved from `para/templates` and
+  `para/theme` to `para/themes/bootblog4`, with the style sheets, scripts and search form
+  `defaults.toml` had. Sites build byte for byte as before. A theme can also copy
+  folders into the output (`[theme] files`) and give every page template variables
+  (`[theme] vars`).
+- **The quarto theme:** the look of a Quarto website (Quarto 1.11.9's), for sites moving
+  from Quarto; its pages have the same document as Quarto's: its navigation, title
+  block (dates as `date-format`, categories, keywords), Open Graph and Twitter cards,
+  callouts, figures, tables, footnotes,
+  mermaid cells, column layouts, numbered code lines, layout panels, equation
+  cross-references, references in the appendix, notebooks, the 404 page, reveal.js
+  decks (a `revealjs` profile), a page's Other Formats, raw HTML tables,
+  listings (a page's `listing`, of the table, the default or a site's own type: sortable,
+  filterable, with categories, `listings.json`, and descriptions and thumbnails read
+  from the listed pages' output) and Quarto's `{{< include >}}`.
+- **A theme's hooks:** `[theme] site-hook`, called once a build with the site's pages,
+  gives pages variables made from other pages, the site files, and a step once every
+  page is written; `[theme] preprocess` changes a Markdown source's text before pandoc
+  reads it.
+- **Named sidebars:** `[[navigation.sidebars]]` (Quarto's `website.sidebar` as a
+  list): a page has the one that lists it, and a navbar item `"sidebar:id"` is a menu
+  of one.
+- **`.qmd` sources** are read as Markdown; a theme's preprocess may also read a notebook
+  as Markdown (the quarto theme's: Quarto's cells and outputs).
+- **Citations where there is a bibliography:** `[read] citeproc = "auto"` runs citeproc
+  on a source whose front matter names one, from the source's folder.
+- **Excludes from the folder:** an `exclude` starting with `/` matches from the
+  collection's folder only.
+- **Well-formed pages:** an attribute without a value in a source's raw HTML
+  (`<video controls>`) gets an empty one.
+- **A notebook's linked files** are found from its folder.
+- **A page's own include files:** front matter `include-in-header`,
+  `include-before-body` and `include-after-body` (Quarto's keys), from its folder,
+  after the profile's.
+- **A theme's format links and options:** `[theme] format-links`, a page's default
+  `format-links`; `[theme] format-options`, the options of `format: NAME:` the theme
+  reads itself.
+- **Scripts keep their characters:** a control character in a script (which XML cannot
+  hold) is written as a JavaScript escape rather than dropped.
+- **A theme's Lua API:** `[theme] lua-api`, run before each of the site's own Lua
+  filters with the source's and the site's paths (the quarto theme's: the parts of
+  Quarto's `quarto` table such filters use).
+- **Navigation text as Markdown:** `[navigation] text-markdown` gives the text the
+  configuration names (not the pages' titles) pandoc's smart punctuation (Quarto's).
+- **Folders' metadata:** `[read] directory-metadata` names a file (Quarto's
+  `_metadata.yml`) whose metadata every source below its folder has, under its own.
+- **Pages are well-formed XML** in more cases: inline JavaScript with `<` or `&` is in a
+  CDATA section (behind `//` comments), and void elements in a source's raw HTML are
+  closed.
+- **Includes from files:** a profile's `include-in-header`, `include-before-body` and
+  `include-after-body` (Quarto's keys) add files' text to its parts.
+- **Hooks:** `[hooks] pre-render` and `post-render`, commands run before and after the
+  build. They are the site's own code, as Lua filters given by a path in the site are:
+  either runs only with `[site] local-code = true`.
+- **Links to sources** (`../a/b.md#x`) are written to their outputs, from the site's
+  root (`{root}/a/b.html#x`), as Quarto does.
+- **Navigation:** `[navigation] sidebar` (Quarto's `website.sidebar.contents`: paths,
+  sections, `auto`) and `navbar` reach each page's template flat, with breadcrumbs and,
+  with `page-navigation`, the previous and next page. `auto` (a glob, a folder, or
+  `sidebar = "auto"`) is a tree of the folders' sections, ordered and named as Quarto's;
+  `[navigation] titles = "markdown"` names its pages as Quarto does. A link to a file of
+  the site's that is not a page (a PDF) is written from the page's root.
+  `[navigation] tools` are icons beside the sidebar's title (Quarto's sidebar tools); a
+  page whose front matter says `sidebar: false` has no sidebar.
+- **A source's own reader:** front matter `from: markdown+hard_line_breaks` reads the
+  source with that pandoc format and extensions (Quarto's `from`).
+- **Search under a path:** results linked to the site's path twice when the site was not
+  at the root of its host (`/sub/path/sub/path/a.html`); they link from the site's root.
+- **Resources:** `[resources] globs`, files copied as they are (Quarto's
+  `project.resources`).
+- **Sources are found without entering hidden folders, the output or the store**, so a
+  collection may be the site's own folder (`dir = "."`); an `exclude` glob also matches
+  from the collection's folder (`.pixi/**`).
+
 ## v0.3.0
 
 Breaking: `[minify.*]` is now `[bundle.*]`, and `--watch-with` is gone.

@@ -1,9 +1,11 @@
 """Filters: the site's allow-list (``[filters.NAME]``), and the documents' choice from it.
 
-A filter is code from something installed, named in the site's config, never a path in
-the site: Python as an importable ``module:function`` (taking and returning a panflute
-document), or Lua by name, found where packages install Lua filters (the environment's
-``share/pandoc/filters/``, as pandoc-forge's do) or in pandoc's user data directory.
+A filter is code from something installed, named in the site's config: Python as an
+importable ``module:function`` (taking and returning a panflute document), or Lua by
+name, found where packages install Lua filters (the environment's
+``share/pandoc/filters/``, as pandoc-forge's do) or in pandoc's user data directory. A
+path in the site (``lua = "filters/x.lua"``, as Quarto sites have) is the escape hatch:
+it runs only if the site says ``[site] local-code = true``.
 
 It runs at ``read`` (after reading, for every output) or ``render`` (for an output whose
 profile names it). A read filter runs on a document if it is a ``default``, and a
@@ -23,16 +25,17 @@ from dataclasses import dataclass
 from functools import lru_cache
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Optional
 
 from panflute.tools import convert_text
 
 if TYPE_CHECKING:
-    from typing import Callable, Iterable, Mapping, Sequence
+    from typing import Callable, Iterable, Sequence
 
     from panflute import Doc
 
-STAGES = ("read", "render")
+STAGES = ("read", "pre-render", "render")
 
 
 class FilterError(ValueError):
@@ -85,9 +88,11 @@ class Filter:
     lua: str = ""
     inputs: tuple[str, ...] = ()
     default: bool = False
+    # a Lua filter of the site's own, by path (needs [site] local-code)
+    local: bool = False
 
     @classmethod
-    def from_spec(cls, name: str, spec: Mapping[str, Any]) -> Filter:
+    def from_spec(cls, name: str, spec: Mapping[str, Any], local_code: bool = False) -> Filter:
         unknown = set(spec) - {"python", "lua", "wasm", "at", "inputs", "default"}
         if unknown:
             raise FilterError(f"[filters.{name}]: unknown keys {sorted(unknown)}")
@@ -98,13 +103,20 @@ class Filter:
         at = spec.get("at", "read")
         if at not in STAGES:
             raise FilterError(f"[filters.{name}]: at = {at!r}, one of {STAGES}")
+        lua = spec.get("lua", "")
+        local = "/" in lua or "\\" in lua
+        if local and not local_code:
+            raise FilterError(
+                f"[filters.{name}]: lua = {lua!r} is a file of the site's: it runs only with [site] local-code = true"
+            )
         return cls(
             name=name,
             at=at,
             python=spec.get("python", ""),
-            lua=spec.get("lua", ""),
+            lua=lua,
             inputs=tuple(spec.get("inputs", ())),
             default=bool(spec.get("default", False)),
+            local=local,
         )
 
     @property
@@ -113,6 +125,11 @@ class Filter:
 
     @property
     def path(self) -> Path:
+        if self.local:
+            path = Path(self.lua).resolve()
+            if not path.is_file():
+                raise FilterError(f"[filters.{self.name}]: lua = {self.lua!r}: no such file")
+            return path
         return find_lua(self.lua)
 
     def check(self) -> None:
@@ -128,6 +145,9 @@ def document_choice(value: Any, filters: Mapping[str, Filter], where: str) -> tu
     on: set[str] = set()
     off: set[str] = set()
     for item in names:
+        # Quarto's {path: …, at: …}: the path is the name (the site's [filters] says when it runs)
+        if isinstance(item, Mapping) and isinstance(item.get("path"), str) and set(item) <= {"path", "at"}:
+            item = item["path"]
         if not isinstance(item, str):
             raise FilterError(f"{where}: filters: {item!r}: a filter's name (Quarto's filters with options are not supported)")
         name = item[1:] if item.startswith("-") else item
@@ -164,21 +184,106 @@ def chosen(
     return res
 
 
-def run(chain: Iterable[Filter], doc: Doc) -> Doc:
-    """``doc`` through ``chain``: Python in process, consecutive Lua filters in one pandoc
-    call."""
-    lua: list[str] = []
+@dataclass(frozen=True)
+class LuaContext:
+    """What a site's own Lua filter is run with: the source's and the site's folders,
+    and the theme's Lua API (``[theme] lua-api``), run before it."""
 
-    def flush(doc: Doc) -> Doc:
-        if not lua:
-            return doc
-        args = [f"--lua-filter={path}" for path in lua]
-        lua.clear()
-        return convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=args)
+    input_file: str
+    project_directory: str
+    api: str = ""
+    # at render, the output's format (pandoc's FORMAT: html, latex, revealjs)
+    format: str = ""
 
-    for f in chain:
-        if f.lua:
-            lua.append(str(f.path))
+    def wrap(self, path: Path, folder: Path) -> Path:
+        """A Lua filter in ``folder`` that sets ``PARA``, runs the API, then the filter
+        ``path`` (its returned filters, else its global functions)."""
+        def q(text: object) -> str:
+            """A Lua string literal (UTF-8 as it is)."""
+            return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+        lines = [f"PARA = {{ input_file = {q(self.input_file)}, project_directory = {q(self.project_directory)} }}"]
+        # the filter's own path, as pandoc sets it (the wrapper is elsewhere)
+        lines.append(f"PANDOC_SCRIPT_FILE = {q(path)}")
+        if self.format:
+            # a filter run before the output's call (pre-render) sees the output's format
+            lines.append(f"FORMAT = {q(self.format)}")
+        if not self.api:
+            lines.append(f"return dofile({q(path)})")
         else:
-            doc = f.function(flush(doc))
-    return flush(doc)
+            lines.append(f"dofile({q(self.api)})")
+            # the filter's filters (a list, a table, else its global functions), then what
+            # the API's quarto.doc.include_text collected, in the document's header
+            lines += [
+                f"local filters = dofile({q(path)})",
+                "if filters == nil then",
+                "  local own = {}",
+                "  for name, fn in pairs(_G) do",
+                '    if type(fn) == "function" and name:match("^%u") then own[name] = fn end',
+                "  end",
+                "  filters = {own}",
+                "elseif filters[1] == nil then",
+                "  filters = {filters}",
+                "end",
+                "if PARA_INCLUDES then table.insert(filters, PARA_INCLUDES) end",
+                "return filters",
+            ]
+        out = folder / f"{len(list(folder.iterdir()))}-{path.name}"
+        out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return out
+
+
+def lua_filter_args(chain: Iterable[Filter], context: Optional[LuaContext], folder: Optional[Path]) -> list[str]:
+    """The ``--lua-filter`` options of ``chain``'s Lua filters, a site's own wrapped in
+    ``context`` (written into ``folder``)."""
+    return [
+        f"--lua-filter={context.wrap(f.path, folder) if f.local and context is not None and folder is not None else f.path}"
+        for f in chain
+        if f.lua
+    ]
+
+
+def run(chain: Iterable[Filter], doc: Doc, context: Optional[LuaContext] = None) -> Doc:
+    """``doc`` through ``chain``: Python in process, consecutive Lua filters in one pandoc
+    call; a site's own Lua filters with ``context`` (:class:`LuaContext`)."""
+    import tempfile
+
+    lua: list[Filter] = []
+
+    with tempfile.TemporaryDirectory() as tmp:
+
+        def flush(doc: Doc) -> Doc:
+            if not lua:
+                return doc
+            args = lua_filter_args(lua, context, Path(tmp))
+            local = context is not None and any(f.local for f in lua)
+            lua.clear()
+            if not local:
+                return convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=args)
+            # a site's own filters run in the source's folder, as Quarto runs them (a
+            # file they read is the page's)
+            import io
+            import json
+
+            from panflute import load
+
+            out = subprocess.run(  # nosec
+                ["pandoc", "--from=json", "--to=json", *args],
+                input=json.dumps(doc.to_json()),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                cwd=Path(context.input_file).parent,
+            )
+            if out.returncode:
+                raise FilterError(out.stderr.strip())
+            if out.stderr:
+                sys.stderr.write(out.stderr)
+            return load(io.StringIO(out.stdout))
+
+        for f in chain:
+            if f.lua:
+                lua.append(f)
+            else:
+                doc = f.function(flush(doc))
+        return flush(doc)

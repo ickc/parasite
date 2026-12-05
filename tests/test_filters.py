@@ -73,3 +73,33 @@ def test_a_documents_lua_render_filter_sees_its_format(lua_dir, tmp_path, monkey
     load(site / "parasite.toml")().exec()
     assert "<p>html</p>" in (site / "output/a/index.html").read_text()
     assert "<p>FMT</p>" in (site / "output/b/index.html").read_text()
+
+
+def test_a_sites_own_lua_filter_needs_local_code(tmp_path, monkeypatch):
+    import pytest
+
+    from para.filters import Filter, FilterError
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "filters").mkdir()
+    (tmp_path / "filters" / "x.lua").write_text("return {}\n")
+    with pytest.raises(FilterError, match="local-code"):
+        Filter.from_spec("x", {"lua": "filters/x.lua"})
+    f = Filter.from_spec("x", {"lua": "filters/x.lua"}, local_code=True)
+    assert f.local and f.path == (tmp_path / "filters" / "x.lua").resolve()
+
+
+def test_lua_context(tmp_path):
+    from para.filters import LuaContext
+
+    site_filter = tmp_path / "f.lua"
+    site_filter.write_text("return {}\n")
+    api = tmp_path / "api.lua"
+    api.write_text("quarto = {}\n")
+    out = tmp_path / "w"
+    out.mkdir()
+    wrapper = LuaContext('/a "b"/x.md', "/site", str(api)).wrap(site_filter, out).read_text()
+    assert 'PARA = { input_file = "/a \\"b\\"/x.md", project_directory = "/site" }' in wrapper
+    # the API, then the filter's filters and what the API collected for the header
+    assert f'dofile("{api}")' in wrapper and f'local filters = dofile("{site_filter}")' in wrapper
+    assert wrapper.rstrip().endswith("return filters")

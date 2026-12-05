@@ -80,6 +80,11 @@ class Record:
     # ``output-file``, by profile; ``image-alt``
     output_files: dict[str, str] = field(default_factory=dict)
     image_alt: Optional[str] = None
+    # in the search index: not with ``search: false`` (also under ``format: html:``, Quarto's place)
+    search: bool = True
+    # files of its own, copied to the same paths: front matter ``resources`` (Quarto's,
+    # paths or globs from its folder)
+    resources: Tuple[str, ...] = ()
 
     @classmethod
     def from_page(cls, page: Page, post: bool, media: Sequence[str] = ()) -> Record:
@@ -114,6 +119,8 @@ class Record:
             converted=bool(page.convert),
             output_files=dict(page.output_files),
             image_alt=page.image_alt,
+            search=_searched(doc),
+            resources=_resources(doc),
         )
 
     @property
@@ -153,7 +160,19 @@ class Record:
         data["links"] = tuple(data["links"])
         data["citations"] = {k: tuple(v) for k, v in data["citations"].items()}
         data["media"] = tuple(data.get("media", ()))
+        data["resources"] = tuple(data.get("resources", ()))
         return cls(**data)
+
+
+def _searched(doc: pf.Doc) -> bool:
+    """Whether a page goes into the search index: its ``search``, else its html
+    format's (``format: html: search: false``)."""
+    value = doc.get_metadata("search", None)
+    if value is None:
+        fmt = doc.get_metadata("format", None)
+        html = fmt.get("html") if isinstance(fmt, dict) else None
+        value = html.get("search") if isinstance(html, dict) else None
+    return value is None or (value not in ("false", "no") and bool(value))
 
 
 def site_years(records: Sequence[Record]) -> Optional[Tuple[int, int]]:
@@ -189,3 +208,10 @@ def by_year(posts: Sequence[Record]) -> dict[int, list[Record]]:
     for post in posts:
         res.setdefault(post.time.year, []).append(post)
     return dict(sorted(res.items(), reverse=True))
+
+
+def _resources(doc: pf.Doc) -> Tuple[str, ...]:
+    """Front matter ``resources``: a path or glob, or a list of them."""
+    value = doc.get_metadata("resources", None)
+    items = value if isinstance(value, list) else [value] if value else []
+    return tuple(str(item) for item in items if isinstance(item, str) and item)

@@ -1,7 +1,8 @@
 """parasite.toml: a site's configuration, as data.
 
-The site's file is merged over para.site's defaults (``defaults.toml``, which documents
-every key). :func:`load` returns the site's :class:`para.site.Config`: its fields'
+The site's file is merged over its theme's ``theme.toml`` (see :mod:`para.themes`),
+merged over para.site's defaults (``defaults.toml``, which documents every key).
+:func:`load` returns the site's :class:`para.site.Config`: its fields'
 defaults come from the file, so a command line can still override them, and the rest
 is read from its ``settings``. Code runs only from what is installed: filters are named
 as importable ``module:function``, never as paths in the site.
@@ -17,33 +18,14 @@ from typing import Any
 from .config import SettingsError, defaults, mathjax_config
 from .lang import tag
 from .site import Config
+from .themes import apply, merge
 
 FILE = "parasite.toml"
-
-# tables that list a site's own entries: a site's replaces the default whole
-WHOLE = {("files",), ("media", "folders"), ("bundle", "css"), ("bundle", "js")}
-# tables whose order matters: a site's keys come first, in its order
-ORDERED = {("filters",)}
-
-
-def merge(base: dict[str, Any], over: dict[str, Any], at: tuple[str, ...] = ()) -> dict[str, Any]:
-    """``over`` merged into ``base``: tables key by key (but those in :data:`WHOLE`),
-    anything else replaced; in the tables of :data:`ORDERED` ``over``'s keys first."""
-    res = dict(base)
-    for key, value in over.items():
-        here = (*at, key)
-        if isinstance(value, dict) and isinstance(res.get(key), dict) and here not in WHOLE:
-            res[key] = merge(res[key], value, here)
-        else:
-            res[key] = value
-    if at in ORDERED:
-        res = {**{key: res[key] for key in over}, **{key: v for key, v in res.items() if key not in over}}
-    return res
 
 
 def read(path: Path = Path(FILE)) -> dict[str, Any]:
     with open(path, "rb") as f:
-        return merge(defaults(), tomllib.load(f))
+        return apply(defaults(), tomllib.load(f), path.parent)
 
 
 def load(path: Path = Path(FILE)) -> type[Config]:

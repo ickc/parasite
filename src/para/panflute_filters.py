@@ -56,9 +56,9 @@ def _gen_identifier(
     return identifier
 
 
-def meta_append(meta: MetaMap, key: str, value: str) -> None:
-    """Append or create key in meta with value in-place."""
-    raw_block = MetaBlocks(RawBlock(value))
+def meta_append(meta: MetaMap, key: str, value: str, format: str = "html") -> None:
+    """Append or create key in meta with value (raw ``format``) in-place."""
+    raw_block = MetaBlocks(RawBlock(value, format=format))
     if key in meta:
         temp = meta[key]
         if isinstance(temp, MetaList):

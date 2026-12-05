@@ -21,16 +21,12 @@ from .filters import Filter, FilterError
 from .helpers import nav as nav_html
 from .lang import convert_text, lookup, tag
 from .lang import name as lang_name
-from .templates import INDEX_TEMPLATE, POST_TEMPLATE, SLIDE_TEMPLATE
+from . import themes
 
 if TYPE_CHECKING:
     from typing import Dict, List, Optional
 
     from .data import Page
-
-TEMPLATES = {"post": POST_TEMPLATE, "index": INDEX_TEMPLATE, "slides": SLIDE_TEMPLATE}
-# the default theme's files (theme/README.md)
-THEME = Path(__file__).parent / "theme"
 
 
 class SettingsError(ValueError):
@@ -38,7 +34,7 @@ class SettingsError(ValueError):
 
 
 def defaults() -> dict[str, Any]:
-    """para.site's defaults (defaults.toml)."""
+    """para.site's defaults (defaults.toml), without a theme's (see :mod:`para.themes`)."""
     return tomllib.loads(resources.files(__package__).joinpath("defaults.toml").read_text(encoding="utf-8"))
 
 
@@ -187,7 +183,7 @@ class Config:
     """
 
     # the merged parasite.toml (see para.settings); a site's class sets its own
-    settings: ClassVar[dict[str, Any]] = defaults()
+    settings: ClassVar[dict[str, Any]] = themes.apply(defaults(), {})
 
     site_url: str = ""
     blog_email: str = ""
@@ -245,8 +241,22 @@ class Config:
 
     @property
     def files_folders(self) -> Dict[str, str]:
-        """Folders of site files, copied whole: source → output folder."""
-        return dict(self.settings["files"])
+        """Folders of site files, copied whole: source → output folder; the theme's
+        first."""
+        return {**self.settings["theme"]["files"], **self.settings["files"]}
+
+    @property
+    def resources(self) -> List[str]:
+        """Globs of files copied as they are (``[resources]``)."""
+        return list(self.settings["resources"]["globs"])
+
+    @property
+    def navigation(self) -> Dict[str, Any]:
+        return dict(self.settings["navigation"])
+
+    @property
+    def theme_vars(self) -> Dict[str, Any]:
+        return dict(self.settings["theme"]["vars"])
 
     @property
     def media_folders(self) -> Dict[str, str]:
@@ -255,9 +265,9 @@ class Config:
 
     @property
     def bundle_css(self) -> Dict[str, List[str]]:  # output file, input files
-        """Style sheets to bundle: a site's own file, else the default theme's."""
+        """Style sheets to bundle: a site's own file, else the theme's."""
         return {
-            f"{self.output_dir}/{k}": [path if Path(path).exists() else str(THEME / path) for path in v]
+            f"{self.output_dir}/{k}": [path if Path(path).exists() else str(self.theme_dir / path) for path in v]
             for k, v in self.settings["bundle"].get("css", {}).items()
         }
 
@@ -266,8 +276,18 @@ class Config:
         return {f"{self.output_dir}/{k}": v for k, v in self.settings["bundle"].get("js", {}).items()}
 
     @property
+    def theme_dir(self) -> Path:
+        """The folder of the site's theme (see :mod:`para.themes`)."""
+        return Path(self.settings["theme"]["dir"])
+
+    @property
+    def templates(self) -> Dict[str, Path]:
+        """The theme's templates, by name."""
+        return {k: Path(v) for k, v in self.settings["theme"]["templates"].items()}
+
+    @property
     def index_template(self) -> Optional[Path]:
-        return INDEX_TEMPLATE
+        return self.templates.get("index")
 
     # sources and profiles ####################################################
 
@@ -294,7 +314,8 @@ class Config:
     def filters(self) -> dict[str, Filter]:
         """The site's filters (``[filters.NAME]``, see :mod:`para.filters`), in order."""
         try:
-            res = {name: Filter.from_spec(name, spec) for name, spec in self.settings["filters"].items()}
+            local = bool(self.settings["site"].get("local-code", False))
+            res = {name: Filter.from_spec(name, spec, local) for name, spec in self.settings["filters"].items()}
             for f in res.values():
                 f.check()
         except (FilterError, ImportError, AttributeError) as e:
@@ -328,14 +349,14 @@ class Config:
             missing = [f for f in p["filters"] if f not in self.filters]
             if missing:
                 raise SettingsError(f"[profiles.{name}]: filters {missing} are not in [filters]")
-            if read := [f for f in p["filters"] if self.filters[f].at != "render"]:
-                raise SettingsError(f"[profiles.{name}]: filters {read} are not at = \"render\"")
+            if read := [f for f in p["filters"] if self.filters[f].at == "read"]:
+                raise SettingsError(f"[profiles.{name}]: filters {read} are not at = \"render\" or \"pre-render\"")
             navs = p["nav"] if isinstance(p["nav"], dict) else {self.default_lang: p["nav"]}
             res[name] = Profile(
                 name=name,
                 to=p["to"],
                 label=p.get("label") or name.title(),
-                template=TEMPLATES.get(p["template"]) or (Path(p["template"]) if p["template"] else None),
+                template=self.templates.get(p["template"]) or (Path(p["template"]) if p["template"] else None),
                 url=p["url"],
                 options=math_method(tuple(p["options"]) + writer_options(p)),
                 filters=tuple(p["filters"]),
@@ -343,11 +364,14 @@ class Config:
                 show_image=p["show-image"],
                 css=tuple(p["css"]),
                 js=tuple(p["js"]),
-                header_includes=p["header-includes"],
-                include_before=p["include-before"],
-                include_after=p["include-after"],
+                header_includes=with_files(p["header-includes"], p.get("include-in-header", [])),
+                include_before=with_files(p["include-before"], p.get("include-before-body", [])),
+                include_after=with_files(p["include-after"], p.get("include-after-body", [])),
                 script_include_after=p["script-include-after"],
-                nav={lang: nav_html(_nav_data(items)) if items else "" for lang, items in navs.items()},
+                nav={
+                    lang: nav_html(_nav_data(items), **self.settings["theme"]["nav"]) if items else ""
+                    for lang, items in navs.items()
+                },
                 footer=p["footer"],
                 search_form=p["search-form"],
             )
@@ -391,6 +415,22 @@ class Config:
             "files_folders": {**self.files_folders, **self.media_folders},
             "convert_pdf_media": self.convert_pdf_media,
         }
+
+
+INCLUDE_FILES = ("include-in-header", "include-before-body", "include-after-body")
+
+
+def with_files(value: Any, files: List[str]) -> Any:
+    """A part (a string, or a table of them by language) with the files ``files`` (Quarto's
+    ``include-in-header``, …) appended, each on its own line."""
+    if not files:
+        return value
+    extra = "\n".join(Path(f).read_text(encoding="utf-8").rstrip("\n") for f in files)
+
+    def add(text: str) -> str:
+        return f"{text}\n{extra}" if text else extra
+
+    return {k: add(v) for k, v in value.items()} if isinstance(value, dict) else add(value)
 
 
 def mathjax_config(table: dict[str, Any]) -> str:

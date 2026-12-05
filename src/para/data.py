@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import fnmatch
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
@@ -51,17 +53,54 @@ def format_years(years: Optional[Tuple[int, int]]) -> str:
     return str(first) if first == last else f"{first}–{last}"
 
 
+# the sources read as pandoc's Markdown (Quarto's .qmd too)
+MARKDOWN_EXTS = (".md", ".qmd")
+
+
+def _excluded(path: Path, rel: str, pattern: str) -> bool:
+    """Whether ``pattern`` excludes the source ``path`` (``rel`` from its collection's
+    folder): a glob matching from the right (``README.md``: any), or from the folder
+    (``a/*.md``); one starting with ``/`` only from the folder (``/README.md``: the
+    folder's own)."""
+    if pattern.startswith("/"):
+        return fnmatch.fnmatchcase(rel, pattern[1:])
+    return path.match(pattern) or fnmatch.fnmatchcase(rel, pattern)
+
+
 def front_matter(path: Path) -> Optional[str]:
     """The YAML front matter of a Markdown source, else None."""
-    if path.suffix != ".md" or not path.is_file():
+    if path.suffix not in MARKDOWN_EXTS or not path.is_file():
         return None
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    return front_matter_text(path.read_text(encoding="utf-8"))
+
+
+def front_matter_text(text: str) -> Optional[str]:
+    """The YAML front matter of a Markdown source's ``text``, else None."""
+    lines = text.splitlines(keepends=True)
     if not lines or lines[0].rstrip() != "---":
         return None
     for i, line in enumerate(lines[1:], 1):
         if line.rstrip() in ("---", "..."):
             return "".join(lines[1:i])
     return None
+
+
+def format_csl(text: str) -> dict[str, str]:
+    """A Markdown source's citation styles by format (its front matter's ``format: NAME:
+    csl:``, Quarto's), from the source's folder."""
+    front = front_matter_text(text)
+    if front is None or "csl" not in front:
+        return {}
+    import yaml
+
+    try:
+        data = yaml.safe_load(front)
+    except yaml.YAMLError:
+        return {}
+    formats = data.get("format") if isinstance(data, dict) else None
+    if not isinstance(formats, dict):
+        return {}
+    return {str(k): str(v["csl"]) for k, v in formats.items() if isinstance(v, dict) and isinstance(v.get("csl"), str)}
 
 
 def root_of(out_path: Path) -> str:
@@ -156,7 +195,8 @@ class Page:
         rel = self.out_base_path / (self.primary or self.path).relative_to(self.base_path)
         res = profile.out_path(rel.parent, rel.stem)
         if name := self.output_files.get(profile.name):
-            res = res.with_name(name)
+            # without an extension, the output's (Quarto's: output-file: cluster)
+            res = res.with_name(name if Path(name).suffix else name + res.suffix)
         if self.translation:
             # beside the primary's: the same folder, so relative links and media work
             res = res.with_name(f"{res.stem}.{self.translation.lower()}{res.suffix}")
@@ -207,8 +247,10 @@ class Page:
     @cached_property
     def per_profile(self) -> bool:
         """Whether the source has content per profile (``.content-visible``,
-        ``.content-hidden``): a cheap test of its text."""
-        return b"content-visible" in (data := self.path.read_bytes()) or b"content-hidden" in data
+        ``.content-hidden``, or a format's own citation style, ``format: NAME: csl:``): a
+        cheap test of its text."""
+        data = self.path.read_bytes()
+        return b"content-visible" in data or b"content-hidden" in data or bool(format_csl(data.decode("utf-8", "replace")))
 
     @property
     def url(self) -> str:
@@ -374,6 +416,9 @@ class Page:
     def check_metadata(self) -> None:
         """Warn about front matter from parasite ≤ 0.1, which is ignored now."""
         for key, replacement in RETIRED_KEYS.items():
+            # (a status of the site's own, not parasite's draft or featured, is data)
+            if key == "status" and str(self.ast.get_metadata("status", "")) not in ("draft", "featured"):
+                continue
             if key in self.ast.metadata.content:
                 logger.warning("%s: %s is retired, use %s", self.path, key, replacement)
         for elem in self.ast.content:
@@ -392,6 +437,19 @@ class Post(Page):
     """A listed page: dated, in the listings and feeds."""
 
 
+def sources(folder: Path, ext: str, skip: set[Path]) -> list[Path]:
+    """The files with extension ``ext`` under ``folder``, sorted (the filesystem's order
+    would leak into the output: posts of one date keep it in listings, and the search
+    index lists pages); not in hidden folders, nor hidden, nor under ``skip``, and
+    without following links to folders."""
+    res = []
+    for dirpath, dirnames, filenames in os.walk(folder):
+        here = Path(dirpath)
+        dirnames[:] = [n for n in dirnames if not n.startswith(".") and (here / n).resolve() not in skip]
+        res += [here / n for n in filenames if n.endswith(ext) and not n.startswith(".")]
+    return sorted(res)
+
+
 @dataclass
 class Pages:
     pages: Sequence[Page]
@@ -405,15 +463,16 @@ class Pages:
         if there is no ``x.md``."""
         listed = cls is not Pages
         languages = {lang.lower(): lang for lang in config.translations}
+        # never a source: what a build writes (a collection may be the site's folder)
+        skip = {config.output_dir.resolve(), config.store_path.parent.resolve()}
         res: list[Page] = []
         for collection in config.collections:
             if collection.listed is not listed:
                 continue
             for ext in collection.ext:
-                # sorted: the filesystem's order would leak into the output (posts of
-                # one date keep this order in listings, and the search index lists pages)
-                for path in sorted(collection.dir.glob(f"**/*{ext}")):
-                    if any(path.match(exclude) for exclude in collection.exclude):
+                for path in sources(collection.dir, ext, skip):
+                    rel = path.relative_to(collection.dir).as_posix()
+                    if any(_excluded(path, rel, e) for e in collection.exclude):
                         continue
                     page = cls.page_class(
                         path,

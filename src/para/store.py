@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
 logger = getLogger(__name__)
 
-SCHEMA = 4
+SCHEMA = 5
 
 
 def hash_key(*parts: Any) -> str:
