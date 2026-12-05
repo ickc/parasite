@@ -313,7 +313,7 @@ def _plain_markdown(text: str) -> str:
     ).stdout.strip()
 
 
-def social_meta(doc: pf.Doc, og: bool = True, twitter: bool = False, fallback: bool = True) -> str:
+def social_meta(doc: pf.Doc, og: bool = True, twitter: bool = False, fallback: bool = True, preview: bool = True, cut: bool = False, raw: bool = False) -> str:
     """Quarto's open-graph (``og``) and twitter-card (``twitter``) meta tags of a page:
     its title (its pagetitle, else its title with the site's), its description (else the
     site's, else its first paragraph's), its image (else its preview image) by the
@@ -324,6 +324,11 @@ def social_meta(doc: pf.Doc, og: bool = True, twitter: bool = False, fallback: b
     page_title = title if title == site and title else f"{title} \u2013 {site}" if title and site else title or site
     if "pagetitle" in doc.metadata.content and (own := _page_text(doc.metadata.content["pagetitle"]).strip()):
         page_title = own
+    front = _front(doc) if raw else {}
+    if raw and isinstance(front.get("title"), str) and not untitled:
+        # (a deck's title as written, Quarto's)
+        title = " ".join(front["title"].split())
+        page_title = title if title == site and title else f"{title} \u2013 {site}" if title and site else title or site
     if not page_title:
         return ""
     description = ""
@@ -341,6 +346,11 @@ def social_meta(doc: pf.Doc, og: bool = True, twitter: bool = False, fallback: b
         site_description = _meta_text(doc, "site-description")
         description = _plain_markdown(site_description) if site_description else _truncate(first)
     tags: list[tuple[str, str]] = [("title", page_title)]
+    if raw and isinstance(front.get("description"), str) and front["description"].strip():
+        description = " ".join(front["description"].split())
+    if cut and description:
+        # (cut short: a slidy deck's, Quarto's)
+        description = _truncate(description)
     # (a page's own open-graph: and twitter-card: description, each for its tags)
     def own(key: str) -> str:
         value = doc.metadata.content.get(key)
@@ -361,7 +371,7 @@ def social_meta(doc: pf.Doc, og: bool = True, twitter: bool = False, fallback: b
         image = pf.stringify(doc.metadata.content["image"])
         # (as written: Quarto's front matter text, not Markdown)
         alt = str(_front(doc).get("image-alt") or doc.get_metadata("image-alt", "") or "")
-    elif img := _preview_image(doc):
+    elif preview and (img := _preview_image(doc)):
         image = img.url
         # (its alt attribute: a figure's image has none but its fig-alt)
         in_figure = isinstance(img.parent, pf.Plain) and isinstance(img.parent.parent, pf.Figure)
@@ -748,9 +758,10 @@ TR_TAG = re.compile(r"<tr\b([^>]*)>")
 RAW_TABLE_KEEP = " data-quarto-keep-table"
 
 
-def _raw_table(m: re.Match[str]) -> str:
+def _raw_table(m: re.Match[str], plain: bool = False) -> str:
     """A table of a source's raw HTML (pandoc's carry caption-top) as Quarto writes the
-    table it reads it as: Bootstrap's classes, the rows' classes, the header cells' role."""
+    table it reads it as: Bootstrap's classes, the rows' classes, the header cells' role;
+    ``plain``, pandoc's classes alone (a slidy deck's)."""
     attrs, inner = m.group(1), m.group(2)
     if RAW_TABLE_KEEP in attrs:
         return m.group(0).replace(RAW_TABLE_KEEP, "", 1)
@@ -759,11 +770,12 @@ def _raw_table(m: re.Match[str]) -> str:
     # a listing's table is placed after Quarto reads the page's tables
     if "caption-top" in classes or "quarto-listing-table" in classes:
         return m.group(0)
-    new_classes = [*classes, "caption-top", "table"]
+    new_classes = [*classes, "caption-top"] + ([] if plain else ["table"])
     attrs = attrs[: cls.start(1)] + " ".join(new_classes) + attrs[cls.end(1) :] if cls else f' class="{" ".join(new_classes)}"{attrs}'
     head, sep, body = inner.partition("<tbody")
     head = TR_TAG.sub(lambda t: t.group(0) if "class=" in t.group(1) else f'<tr class="header"{t.group(1)}>', head)
-    head = re.sub(r"<th\b(?![^>]*data-quarto-table-cell-role)", '<th data-quarto-table-cell-role="th"', head)
+    if not plain:
+        head = re.sub(r"<th\b(?![^>]*data-quarto-table-cell-role)", '<th data-quarto-table-cell-role="th"', head)
     count = [0]
 
     def row(t: re.Match[str]) -> str:
@@ -866,12 +878,16 @@ def postprocess(html: str) -> str:
     on a table (one of Bootstrap's ``table``); the
     footnotes in the appendix, under a heading; the grid around column layouts; the
     numbered code lines' labels."""
-    html = appendix(column_grid(TABLE_WIDTH.sub(r"\1", html)))
+    slidy = "Slidy2/scripts/slidy.js" in html
+    html = column_grid(TABLE_WIDTH.sub(r"\1", html))
+    # (a slidy deck has its references where citeproc put them, Quarto's)
+    html = html if slidy else appendix(html)
     # a deck's slide has its heading's classes and background, the heading not (pandoc's
     # reveal.js writer puts them on both)
     html = SLIDE_HEADING.sub(lambda m: m.group(1) + CLASS_ATTR.sub("", BACKGROUND_ATTR.sub("", m.group(2))) + ">", html)
-    # a raw HTML table is a table to Quarto too (its html-table-processing)
-    html = RAW_TABLE.sub(_raw_table, html)
+    # a raw HTML table is a table to Quarto too (its html-table-processing), but in a
+    # slidy deck, which Quarto writes as pandoc does
+    html = RAW_TABLE.sub(functools.partial(_raw_table, plain=slidy), html)
     # every heading in the content is anchored (Quarto's anchors), raw HTML's too
     start, end = html.find("<main"), html.rfind("</main>")
     if 0 <= start < end:
@@ -882,6 +898,10 @@ def postprocess(html: str) -> str:
     html = LOCAL_URL.sub(lambda m: m.group(1) + m.group(2).replace("%20", " ") + '"', html)
     # a numbered code block's line links are labelled with their numbers
     html = NUMBERED_LINE.sub(r'<span id="\1"><a href="#\1" aria-label="\2">', html)
+    if '<div class="reveal">' in html:
+        # (a deck's lines are numbers, not links, and its blocks not numberLines: Quarto's)
+        html = DECK_LINE.sub(r'<a aria-label="\1">', html)
+        html = DECK_PRE.sub(lambda m: m.group(0).replace(" numberLines", "").replace("numberLines ", ""), html)
     # a URL from the site's root (raw HTML's, an include's) from the page's (Quarto's
     # offset), so the site works under a path too; the 404 page's offset is the root
     if (offset := OFFSET_META.search(html)) and offset.group(1) != "/":
@@ -890,6 +910,8 @@ def postprocess(html: str) -> str:
     return html
 
 
+DECK_LINE = re.compile(r'<a href="#cb\d+-\d+" aria-label="(\d+)">')
+DECK_PRE = re.compile(r'<pre class="[^"]*\bnumberLines\b[^"]*"')
 OFFSET_META = re.compile(r'<meta name="quarto:offset" content="([^"]*)"')
 ROOT_URL = re.compile(r'(\s(?:href|src)=")/(?!/)([^"]*)"')
 
@@ -1739,14 +1761,40 @@ def revealjs_filter(doc: pf.Doc) -> pf.Doc:
         doc.metadata["revealjs-slide-number"] = pf.MetaString("'c/t'" if value in (True, "true") else "false" if value in (False, "false") else f"'{value}'")
     if "transition" in options:
         doc.metadata["revealjs-transition"] = pf.MetaString(str(options["transition"]))
+    _format_document(doc, "revealjs")
     format_includes(doc, "revealjs")
     if "date" in doc.metadata.content:
         date = str(doc.get_metadata("date"))
         if (shown := format_date(date, str(doc.get_metadata("date-format", "long")))) is not None:
             doc.metadata["date"] = pf.MetaString(shown)
     level = int(options.get("slide-level", 2))
+    og = _meta_text(doc, "open-graph") not in ("", "false")
+    twitter = _meta_text(doc, "twitter-card") not in ("", "false")
+    # (a deck has no preview image of its slides', Quarto's)
+    if (og or twitter) and (tags := social_meta(doc, og, twitter, preview=False, raw=True)):
+        doc.metadata["quarto-open-graph"] = pf.MetaBlocks(pf.RawBlock(tags, format="html"))
+    suppress = options.get("suppress-bibliography") in (True, "true")
+    # code in Quarto's highlighting style (its arrow-light); slides at the page's level,
+    # Quarto's 2 by default (pandoc would guess it)
+    doc.metadata["output-options"] = pf.MetaList(pf.MetaString(f"--highlight-style={ARROW_LIGHT}"), pf.MetaString(f"--slide-level={level}"))
 
     def action(elem: pf.Element, doc: pf.Doc):
+        # a deck's citations are not linked (Quarto's), and its bibliography is not there
+        # with suppress-bibliography
+        if isinstance(elem, pf.Link) and elem.url.startswith("#ref-"):
+            return list(elem.content)
+        if suppress and isinstance(elem, pf.Div) and elem.identifier == "refs":
+            return []
+        if isinstance(elem, pf.Figure) and (made := _deck_figure(elem)) is not None:
+            return made
+        if isinstance(elem, pf.CodeBlock) and elem.classes and _highlights(elem.classes[0]) and doc.get_metadata("code-line-numbers", True) not in (False, "false"):
+            # Quarto's deck numbers its code lines, with a copy button
+            elem.classes += [c for c in ("numberLines", "number-lines", "code-with-copy") if c not in elem.classes]
+            return [pf.RawBlock('<div class="code-copy-outer-scaffold">', format="html"), elem, pf.RawBlock(COPY_BUTTON, format="html")]
+        in_figure = isinstance(elem, pf.Image) and isinstance(elem.parent, pf.Plain) and isinstance(elem.parent.parent, pf.Figure)
+        if isinstance(elem, pf.Image) and not in_figure and (alt := elem.attributes.pop("fig-alt", None)) is not None:
+            # an image's fig-alt is its alt (a figure's, _deck_figure)
+            elem.content = [pf.Str(alt)]
         if isinstance(elem, pf.Header) and elem.level < level and "center" not in elem.classes:
             elem.classes.append("center")
         elif isinstance(elem, pf.Table):
@@ -1765,10 +1813,39 @@ def revealjs_filter(doc: pf.Doc) -> pf.Doc:
     return doc
 
 
+# Quarto's default highlighting style (arrow-light, its pandoc/highlight-styles)
+ARROW_LIGHT = Path(__file__).parent / "arrow-light.theme"
+
+
+# a format's own document metadata (format: NAME: author: …), over the page's
+FORMAT_DOCUMENT_KEYS = ("title", "subtitle", "author", "date", "institute", "description")
+
+
+def _format_document(doc: pf.Doc, name: str) -> None:
+    """The page's ``format: NAME:`` values of its document's metadata (author, subtitle,
+    …: Quarto's merge of a format's metadata over the page's), as Markdown."""
+    formats = doc.metadata.content.get("format")
+    own = formats.content.get(name) if isinstance(formats, pf.MetaMap) else None
+    if not isinstance(own, pf.MetaMap):
+        return
+    for key in FORMAT_DOCUMENT_KEYS:
+        if key in own.content:
+            value = own.content[key]
+            # (a line block, its lines with breaks between them: Quarto's)
+            if isinstance(value, pf.MetaBlocks) and len(value.content) == 1 and isinstance(value.content[0], pf.LineBlock):
+                lines = [list(line.content) for line in value.content[0].content]
+                inlines: list[pf.Inline] = []
+                for n, line in enumerate(lines):
+                    inlines += ([pf.LineBreak()] if n else []) + line
+                value = pf.MetaInlines(*inlines)
+            doc.metadata[key] = value
+
+
 def slidy_filter(doc: pf.Doc) -> pf.Doc:
     """A slidy deck as Quarto writes it (the slidy profile): pandoc's, with the page's
     own includes (``format: slidy:``), its date as ``date-format``, and Quarto's
     open-graph and twitter-card tags."""
+    _format_document(doc, "slidy")
     format_includes(doc, "slidy")
     if "date" in doc.metadata.content:
         date = str(doc.get_metadata("date"))
@@ -1776,9 +1853,33 @@ def slidy_filter(doc: pf.Doc) -> pf.Doc:
             doc.metadata["date"] = pf.MetaString(shown)
     og = _meta_text(doc, "open-graph") not in ("", "false")
     twitter = _meta_text(doc, "twitter-card") not in ("", "false")
-    # (a deck's description is its own only: Quarto reads no paragraph of a slidy deck)
-    if (og or twitter) and (tags := social_meta(doc, og, twitter, fallback=False)):
+    doc.metadata["output-options"] = pf.MetaList(pf.MetaString(f"--highlight-style={ARROW_LIGHT}"))
+    # (a deck's description is its own only: Quarto reads no paragraph, nor an image, of a
+    # slidy deck)
+    if (og or twitter) and (tags := social_meta(doc, og, twitter, fallback=False, preview=False, cut=True, raw=True)):
         doc.metadata["quarto-open-graph"] = pf.MetaBlocks(pf.RawBlock(tags, format="html"))
+
+    def action(elem: pf.Element, doc: pf.Doc):
+        if isinstance(elem, pf.Figure):
+            return _deck_figure(elem)
+        if isinstance(elem, pf.Table):
+            # (a table with links has no column widths, Quarto's)
+            links = []
+            elem.walk(lambda e, d: links.append(e) if isinstance(e, pf.Link) and not isinstance(e.parent, pf.Cite) else None)
+            if links:
+                elem.colspec = [(align, "ColWidthDefault") for align, _ in elem.colspec]
+            return None
+        # a deck's citations are not linked (Quarto's)
+        if isinstance(elem, pf.Link) and elem.url.startswith("#ref-"):
+            return list(elem.content)
+        return None
+
+    doc.walk(action)
+    # the heading citeproc put the references under is not unnumbered in Quarto's deck
+    blocks = list(doc.content)
+    for before, block in zip(blocks, blocks[1:]):
+        if isinstance(block, pf.Div) and block.identifier == "refs" and isinstance(before, pf.Header) and "unnumbered" in before.classes:
+            before.classes = [c for c in before.classes if c != "unnumbered"]
     return doc
 
 
@@ -2160,3 +2261,25 @@ def citation_appendix(doc: pf.Doc) -> str | None:
         '<div class="quarto-appendix-secondary-label">For attribution, please cite this work as:</div>'
         f'<div id="ref-{html.escape(item["id"])}" class="csl-entry quarto-appendix-citeas" role="listitem">\n{cite}</div></div></section>'
     )
+
+
+def _deck_figure(elem: pf.Figure) -> list[pf.Block] | None:
+    """A figure of one image in a deck, as Quarto writes it: centred, its image's alt its
+    fig-alt (else none), its caption."""
+    if len(elem.content) != 1 or not isinstance(elem.content[0], pf.Plain) or len(elem.content[0].content) != 1:
+        return None
+    inner = elem.content[0].content[0]
+    image = inner.content[0] if isinstance(inner, pf.Link) and len(inner.content) == 1 else inner
+    if not isinstance(image, pf.Image) or elem.identifier:
+        return None
+    align = image.attributes.pop("fig-align", "center")
+    alt = image.attributes.pop("fig-alt", None)
+    image.content = [pf.Str(alt)] if alt else []
+    caption = [i for b in elem.caption.content for i in (b.content if isinstance(b, (pf.Plain, pf.Para)) else [])]
+    raw = functools.partial(pf.RawBlock, format="html")
+    return [
+        raw(f'<div class="quarto-figure quarto-figure-{html.escape(align)}">\n<figure>'),
+        pf.Para(inner),
+        pf.Plain(pf.RawInline("<figcaption>", format="html"), *caption, pf.RawInline("</figcaption>", format="html")),
+        raw("</figure>\n</div>"),
+    ]

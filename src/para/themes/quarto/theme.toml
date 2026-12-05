@@ -11,7 +11,7 @@ postprocess = "para.themes.quarto:postprocess"
 # a page links to its other outputs (Quarto's format-links), unless it says otherwise
 format-links = true
 # the options of a page's format: NAME: the theme reads itself (its filters)
-format-options = { pdf = ["pdf-engine", "documentclass", "classoption", "papersize", "top-level-division", "toc", "toc-depth", "toc-title", "number-sections"], html = ["include-in-header", "toc", "toc-depth", "toc-title", "toc-expand", "search"], revealjs = ["include-in-header", "width", "height", "margin", "center", "hash", "slide-number", "transition", "slide-level", "theme", "toc"], slidy = ["include-in-header", "css", "html-math-method", "email-obfuscation"], typst = ["include-in-header", "toc", "toc-depth", "toc-title", "papersize", "fontsize", "margin", "mainfont", "mathfont", "codefont", "linkcolor", "section-numbering", "page-numbering", "columns", "pdf-standard", "citeproc", "keep-typ"] }
+format-options = { pdf = ["pdf-engine", "documentclass", "classoption", "papersize", "top-level-division", "toc", "toc-depth", "toc-title", "number-sections"], html = ["include-in-header", "toc", "toc-depth", "toc-title", "toc-expand", "search"], revealjs = ["include-in-header", "width", "height", "margin", "center", "hash", "slide-number", "transition", "slide-level", "theme", "toc", "suppress-bibliography", "title", "subtitle", "author", "date", "institute", "description"], slidy = ["include-in-header", "css", "html-math-method", "email-obfuscation", "slide-level", "title", "subtitle", "author", "date", "institute", "description"], typst = ["include-in-header", "toc", "toc-depth", "toc-title", "papersize", "fontsize", "margin", "mainfont", "mathfont", "codefont", "linkcolor", "section-numbering", "page-numbering", "columns", "pdf-standard", "citeproc", "keep-typ"] }
 # Quarto's Lua API (its `quarto` table), for a site's own Lua filters
 lua-api = "lua/quarto.lua"
 # Quarto's includes ({{< include file >}}), before pandoc reads a source
@@ -31,6 +31,11 @@ revealjs-center = "true"
 revealjs-hash = "true"
 revealjs-slide-number = "false"
 revealjs-transition = "none"
+# reveal.js's bounds of its scale (both, or none), and the URL of its MathJax (MathJax 2's
+# from jsDelivr when empty)
+revealjs-min-scale = ""
+revealjs-max-scale = ""
+revealjs-mathjax = ""
 # the site's Bootstrap themes, compiled by Quarto from its SCSS: paths from the root
 bootstrap-css = ""
 bootstrap-dark-css = ""

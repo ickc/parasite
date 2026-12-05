@@ -523,6 +523,11 @@ def post_to_html(
     # the render filters: Python here, Lua in the call writing the output (its FORMAT)
     chain = chosen(config.filters, "render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
     ast = run([f for f in chain if not f.lua], ast)
+    # options a render filter adds for this output (a theme's: its highlighting style)
+    extra = ast.metadata.content.get("output-options")
+    if extra is not None:
+        del ast.metadata["output-options"]
+        extra_args += [pf.stringify(o) for o in extra.content] if isinstance(extra, pf.MetaList) else []
     extra_args += [f"--lua-filter={f.path}" for f in chain if f.lua]
     html = convert_text(
         ast,

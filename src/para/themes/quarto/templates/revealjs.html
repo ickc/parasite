@@ -39,8 +39,15 @@ $endif$
       margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
       vertical-align: middle;
     }
+$if(highlighting-css)$
+    /* CSS for syntax highlighting */
+    $highlighting-css$
+$endif$
   </style>
   <link rel="stylesheet" href="${root-prefix}site_libs/revealjs/dist/theme/${revealjs-theme-css}">
+$for(css)$
+  <link rel="stylesheet" href="$css$">
+$endfor$
   <link href="${root-prefix}site_libs/revealjs/plugin/quarto-line-highlight/line-highlight.css" rel="stylesheet">
   <link href="${root-prefix}site_libs/revealjs/plugin/reveal-menu/menu.css" rel="stylesheet">
   <link href="${root-prefix}site_libs/revealjs/plugin/reveal-menu/quarto-menu.css" rel="stylesheet">
@@ -135,6 +142,9 @@ $endif$
 $for(header-includes)$
   $header-includes$
 $endfor$
+$if(quarto-open-graph)$
+$quarto-open-graph$
+$endif$
 </head>
 <body class="quarto-light">
 $for(include-before)$
@@ -334,9 +344,16 @@ $body$
 
         // Factor of the display size that should remain empty around the content
         margin: $revealjs-margin$,
+$if(revealjs-min-scale)$
+
+        // Bounds for smallest/largest possible scale to apply to content
+        minScale: $revealjs-min-scale$,
+
+        maxScale: $revealjs-max-scale$,
+$endif$
 
         math: {
-          mathjax: 'https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js',
+          mathjax: '$if(revealjs-mathjax)$$revealjs-mathjax$$else$https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js$endif$',
           config: 'TeX-AMS_HTML-full',
           tex2jax: {
             inlineMath: [['\\(','\\)']],
@@ -432,7 +449,11 @@ $body$
         }
           var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
           var mailtoRegex = new RegExp(/^mailto:/);
+$if(quarto-site-url-regex)$
+            var filterRegex = new RegExp("$quarto-site-url-regex$");
+$else$
             var filterRegex = new RegExp('/' + window.location.host + '/');
+$endif$
           var isInternal = (href) => {
               return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
           }
