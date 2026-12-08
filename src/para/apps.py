@@ -154,6 +154,8 @@ FILTER_FLAGS = ("--citeproc", "-C")
 METADATA_OPTIONS = ("--metadata", "-M", "--metadata-file")
 # metadata naming files that citeproc reads (or fetches) itself, whatever pandoc's sandbox
 CITATION_KEYS = ("bibliography", "csl", "citation-abbreviations")
+# pandoc's own sandbox, on every call that converts a page's text: set last
+SANDBOX = ["--sandbox"]
 # metadata that only a render filter sets, for the call that writes its output (pandoc's
 # options): never a document's own
 RENDER_KEYS = ("output-options",)
@@ -253,7 +255,7 @@ def read_md_to_ast(
     front = front_matter_text(text) if input_format.startswith("markdown") else None
     if front is not None and re.search(r"^from\s*:", front, re.M):
         # the source's own reader, with its extensions (front matter `from`, as Quarto reads it)
-        meta = convert_text(text, input_format=input_format, standalone=True, extra_args=["--sandbox"]).get_metadata("from", None)
+        meta = convert_text(text, input_format=input_format, standalone=True, extra_args=SANDBOX).get_metadata("from", None)
         if isinstance(meta, str) and meta.strip():
             try:
                 # one of pandoc's formats: a path would be a custom reader, a program
@@ -263,7 +265,8 @@ def read_md_to_ast(
     # comments in a source are notes, not content: and commented-out drafts
     # (`<!-- … -- … -->`) would make the page ill-formed. pandoc's sandbox: the reader
     # reads the source alone (no include of rst's, org's or LaTeX's), and fetches nothing
-    options = ["--sandbox", "--strip-comments"] + pandoc_options(ext) + list(extra_options)
+    # (set last on the call, below: an option before it cannot turn it off)
+    options = ["--strip-comments"] + pandoc_options(ext) + list(extra_options)
     if citeproc_auto and front is not None and re.search(r"^bibliography\s*:", front, re.M):
         # citations resolved where the source has a bibliography (Quarto's), which is
         # named from the source's folder (pandoc reads the text from stdin), and linked
@@ -290,7 +293,7 @@ def read_md_to_ast(
     # on what it read: between them, what the document's metadata may not say is taken out
     notebook = select is not None and input_format == "ipynb"
     reader, after = split_filter_options(extra_args, metadata=notebook)
-    doc = convert_text(text, input_format=input_format, standalone=True, extra_args=reader)
+    doc = convert_text(text, input_format=input_format, standalone=True, extra_args=[*reader, *SANDBOX])
     if notebook:
         # a notebook's cells are JSON: selected on its AST, before pandoc's filters
         doc = select_content(doc, select)
@@ -587,9 +590,6 @@ def post_to_pdf(
     args = list(profile.options) + page_engine(render_options(ast), profile.engine, out_path) + variables(ast, profile.name)
     if profile.template is not None:
         args.append(f"--template={profile.template}")
-    if config.sandbox:
-        # (it does not limit what an engine reads: the lines below do)
-        args.append("--sandbox")
     # the engine that runs: the profile's, or the one its filter chose for the page
     engine = ([a.partition("=")[2] for a in args if a.startswith("--pdf-engine=")] or [profile.engine])[-1]
     env = engine_environment(engine, config.sandbox, out_path)
@@ -599,6 +599,10 @@ def post_to_pdf(
     with tempfile.TemporaryDirectory() as tmp:
         # (a site's own Lua filters with the theme's Lua API)
         args += lua_filter_args([f for f in chain if f.lua], context, Path(tmp))
+        if config.sandbox:
+            # pandoc's own, last (it does not limit what an engine reads: the lines
+            # above do)
+            args += SANDBOX
         pdf = Path(tmp) / "out.pdf"
         if os.environ.get("PARA_DEBUG_PDF"):
             subprocess.run(["pandoc", "--from=json", f"--output={out_path.with_suffix('.debug.txt')}", *[a for a in args if not a.startswith("--pdf-engine")], "--to=" + ("typst-citations" if profile.engine == "typst" else "latex")], input=json.dumps(ast.to_json()), text=True)  # nosec

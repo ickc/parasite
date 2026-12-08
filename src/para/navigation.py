@@ -354,7 +354,7 @@ def smart(text: str) -> str:
     if not re.search(r"['\"`*_\[\]<&\\$~^]|--|\.\.\.", text):
         return text
     out = subprocess.run(  # nosec
-        ["pandoc", "--from=markdown", "--to=html", "--wrap=none"], input=text, capture_output=True, text=True, check=True
+        ["pandoc", "--from=markdown", "--to=html", "--wrap=none", "--sandbox"], input=text, capture_output=True, text=True, check=True
     ).stdout.strip()
     if out.startswith("<p>") and out.endswith("</p>"):
         return Html(out[3:-4])

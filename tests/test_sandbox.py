@@ -152,6 +152,9 @@ def test_sandbox_is_pandocs_own_on_each_of_its_calls(site, tmp_path, monkeypatch
     # every conversion: the read, the filters' call, the page's writing
     sandboxed = calls(sandbox=True)
     assert len(sandboxed) >= 3 and all("--sandbox" in call for call in sandboxed), sandboxed
+    # and last, where no option before it turns it off
+    # (panflute puts its own --standalone after the options it is given)
+    assert all(call.rpartition("--sandbox")[2].strip() in ("", "--standalone") for call in sandboxed), sandboxed
     # without the flag, a read still is (a reader's own includes read nothing)
     plain = calls()
     reads = [call for call in plain if "--strip-comments" in call]

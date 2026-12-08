@@ -225,13 +225,16 @@ VALUE_OPTIONS: dict[str, Callable[[str, bool], str]] = {
         )
     },
 }  # fmt: skip
-# (a flag may have a value joined by "=": --mathjax=URL, --toc=false)
+# (a flag has no value: --toc=false, --sandbox=false would turn off what para.site set.
+# --sandbox itself is not here: para.site sets it, last, on its calls)
 FLAG_OPTIONS = frozenset((
     "--citeproc", "--file-scope", "--preserve-tabs", "--strip-comments", "--toc", "--table-of-contents", "--lof", "--lot",
     "--number-sections", "--section-divs", "--html-q-tags", "--no-highlight", "--mathjax", "--mathml", "--katex", "--webtex",
     "--gladtex", "--incremental", "--reference-links", "--list-tables", "--listings", "--ascii", "--standalone", "--natbib",
-    "--biblatex", "--quiet", "--fail-if-warnings", "--sandbox", "--link-images",
+    "--biblatex", "--quiet", "--fail-if-warnings", "--link-images",
 ))  # fmt: skip
+# the flags that may have a value joined by "=": a URL of the script
+VALUED_FLAGS = frozenset(("--mathjax", "--katex", "--webtex"))
 # flags that do nothing in a read (which writes no document), where sites have them
 READ_FLAG_OPTIONS = frozenset(("--embed-resources", "--self-contained"))
 SHORT_OPTIONS = {
@@ -268,6 +271,8 @@ def options(given: Sequence[str], key: str, strict: bool = False, reading: bool 
         if name in FLAG_OPTIONS or (reading and name in READ_FLAG_OPTIONS):
             if not option.startswith("--") and joined:
                 raise refuse("options are given one at a time")
+            if joined and name not in VALUED_FLAGS:
+                raise refuse("this option takes no value")
             res.append(option)
             continue
         if name not in VALUE_OPTIONS:

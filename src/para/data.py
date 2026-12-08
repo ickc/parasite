@@ -360,7 +360,7 @@ class Page:
             input_format="panflute",
             output_format="html",
             standalone=False,
-            extra_args=["--wrap=none"],
+            extra_args=["--wrap=none", "--sandbox"],
         )
 
     @property

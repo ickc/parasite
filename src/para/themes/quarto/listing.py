@@ -667,7 +667,7 @@ def default_markdown(listing: Listing, root: str, date_format: Optional[str]) ->
 @functools.lru_cache(maxsize=None)
 def _to_html(markdown: str) -> str:
     return subprocess.run(  # nosec
-        ["pandoc", "--from=markdown", "--to=html", "--wrap=none"], input=markdown, capture_output=True, text=True, check=True
+        ["pandoc", "--from=markdown", "--to=html", "--wrap=none", "--sandbox"], input=markdown, capture_output=True, text=True, check=True
     ).stdout
 
 

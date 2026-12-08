@@ -434,6 +434,28 @@ def test_the_options_sites_use_pass(site):
     assert "--template=t.html" in config.profiles["html"].options
 
 
+def test_a_flag_takes_no_value_and_pandocs_sandbox_is_not_the_configurations(site, tmp_path):
+    # --sandbox=false after para.site's own would turn it off: it is not an option of
+    # the configuration's at all, and a flag has no value but a script's URL
+    for options in (["--sandbox=false"], ["--sandbox"], ["--toc=false"], ["--citeproc=false"], ["--strip-comments=false"], ["--file-scope=true"]):
+        listed = json.dumps(options)
+        refused(site, CONFIG + f"[read]\noptions = {listed}\n", "[read] options", options[0])
+        refused(site, CONFIG + f"[profiles.html]\noptions = {listed}\n", "[profiles.html] options", options[0])
+    assert trust.options(["--mathjax=https://example.org/m.js", "--katex=https://example.org/k/", "--toc"], "k") == ["--mathjax=https://example.org/m.js", "--katex=https://example.org/k/", "--toc"]
+
+
+def test_pandocs_sandbox_is_last_on_a_read(site, tmp_path):
+    if subprocess.run(["pandoc", "--sandbox=false", "--to=plain"], input="x", capture_output=True, text=True).returncode:
+        pytest.skip("this pandoc's flags take no value")
+    # a site with local-code writes its options as it likes: para.site's own --sandbox
+    # comes after them on the read, so a reader's include reads nothing still
+    write(site / "parasite.toml", CONFIG.replace("[site]\n", "[site]\nlocal-code = true\n") + '[[sources]]\ndir = "pages"\next = [".rst"]\nformat = ["html"]\n[read]\noptions = ["--sandbox=false"]\n')
+    # (pandoc reads the text from its standard input: an include is from the site's folder)
+    write(site / "pages/a.rst", f"Title\n=====\n\nText of the page.\n\n.. include:: ../outside/secret.txt\n\n.. include:: {tmp_path}/outside/secret.txt\n")
+    build(site)
+    assert not leaked(output_text(site)) and "Text of the page." in (site / "output/a/index.html").read_text()
+
+
 def test_a_watch_rebuild_reads_a_page_as_the_build_does(site, tmp_path, monkeypatch):
     from para import apps
 

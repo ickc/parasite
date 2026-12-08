@@ -308,14 +308,14 @@ def _page_text(elem: pf.Element, soft: str = " ") -> str:
 def _block_markdown(text: str) -> str:
     """Markdown as HTML blocks."""
     return subprocess.run(  # nosec
-        ["pandoc", "--from=markdown", "--to=html", "--wrap=none"], input=text, capture_output=True, text=True, check=True
+        ["pandoc", "--from=markdown", "--to=html", "--wrap=none", "--sandbox"], input=text, capture_output=True, text=True, check=True
     ).stdout.strip()
 
 
 def _plain_markdown(text: str) -> str:
     """Markdown as plain text (smart quotes and all)."""
     return subprocess.run(  # nosec
-        ["pandoc", "--from=markdown", "--to=plain", "--wrap=none"], input=text, capture_output=True, text=True, check=True
+        ["pandoc", "--from=markdown", "--to=plain", "--wrap=none", "--sandbox"], input=text, capture_output=True, text=True, check=True
     ).stdout.strip()
 
 
@@ -560,7 +560,7 @@ def table(elem: pf.Table) -> None:
 def _highlights(lang: str) -> bool:
     """Whether pandoc highlights a code block of class ``lang`` (its aliases too: sh)."""
     out = subprocess.run(  # nosec
-        ["pandoc", "--from=markdown", "--to=html"], input=f"```{lang}\nx\n```\n", capture_output=True, text=True, check=True
+        ["pandoc", "--from=markdown", "--to=html", "--sandbox"], input=f"```{lang}\nx\n```\n", capture_output=True, text=True, check=True
     ).stdout
     return "sourceCode" in out
 
@@ -573,7 +573,7 @@ _MARKDOWN = re.compile(r"[`*_\\[\]<&$~^@]")
 def _inline_markdown(text: str) -> str:
     """``text``, Markdown, as inline HTML (as Quarto writes a breadcrumb's)."""
     out = subprocess.run(  # nosec
-        ["pandoc", "--from=markdown", "--to=html", "--wrap=none"], input=text, capture_output=True, text=True, check=True
+        ["pandoc", "--from=markdown", "--to=html", "--wrap=none", "--sandbox"], input=text, capture_output=True, text=True, check=True
     ).stdout.strip()
     return out[3:-4] if out.startswith("<p>") and out.endswith("</p>") else html.escape(text, quote=False)
 
@@ -2096,7 +2096,7 @@ def _typst_callout(elem: pf.Div) -> list[pf.Block] | None:
     title: list[pf.Inline] = []
     body = list(elem.content)
     if "title" in elem.attributes:
-        title = list(pf.convert_text(elem.attributes["title"], input_format="markdown")[0].content) if elem.attributes["title"] else []
+        title = list(pf.convert_text(elem.attributes["title"], input_format="markdown", extra_args=["--sandbox"])[0].content) if elem.attributes["title"] else []
     elif body and isinstance(body[0], pf.Header):
         title = list(body.pop(0).content)
     if not title:
@@ -2502,7 +2502,7 @@ def citation_appendix(doc: pf.Doc) -> str | None:
         data = Path(tmp) / "item.json"
         data.write_text(json.dumps([item], ensure_ascii=False), encoding="utf-8")
         bibtex = subprocess.run(  # nosec
-            ["pandoc", "-f", "csljson", "-t", "biblatex", str(data)], capture_output=True, text=True, check=True
+            ["pandoc", "-f", "csljson", "-t", "biblatex", str(data), "--sandbox"], capture_output=True, text=True, check=True
         ).stdout
         csl = str(doc.get_metadata("csl", "") or "")
         # (the page's style: a file inside the site's read roots, never fetched)

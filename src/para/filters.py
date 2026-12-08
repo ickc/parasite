@@ -261,11 +261,14 @@ def run(
         def flush(doc: Doc) -> Doc:
             if not lua:
                 return doc
-            args = lua_filter_args(lua, context, Path(tmp)) + (["--sandbox"] if sandbox else [])
+            args = lua_filter_args(lua, context, Path(tmp))
             if media_dir is not None:
                 from .media import media_bag_filter
 
                 args.append(f"--lua-filter={media_bag_filter(media_dir, Path(tmp))}")
+            if sandbox:
+                # pandoc's own, last
+                args.append("--sandbox")
             local = context is not None and any(f.local for f in lua)
             lua.clear()
             if not local:
