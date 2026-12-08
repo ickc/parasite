@@ -43,9 +43,23 @@
     a watch rebuild reads a page as the build does.
   - *`parasite --sandbox`* trusts neither: `local-code` counts as false, `roots` is
     ignored, every file the configuration names outside the site's folder is an
-    error (the site's `[theme]` table included), LuaLaTeX is refused, Typst
-    downloads no package, a folder is pruned only if it was found empty, and pandoc
-    runs with `--sandbox` on every call.
+    error (the site's `[theme]` table included), a template of the site's own is not
+    read (a template names files for pandoc to read as its partials), LuaLaTeX is
+    refused, Typst downloads no package, a folder is pruned only if it was found
+    empty, and pandoc runs with `--sandbox` on every call. It is a list of refusals,
+    not a confinement: build a site you do not trust in a container or another
+    account as well.
+  - *The programs a build starts* read no configuration of the site's: the link
+    checker and the search indexer run in an empty folder (a `lychee.toml` or a
+    `pagefind.toml` of the site's folder was obeyed: it can name a file to write
+    over), lychee with `--no-ignore`; an OpenCC conversion is one of OpenCC's by
+    name. A report of lychee's that is not its JSON is a message, not a traceback.
+  - *Citations:* `citation-style` is checked as `csl` is; a style is checked by the
+    name pandoc reads (`chicago` is `chicago.csl`); a dependent style is left out
+    (citeproc would fetch its parent); in a profile's options the files for citeproc
+    are checked when the configuration is loaded, and `--metadata-file` does not go
+    with `--citeproc` or `--filter` there. A template is named with its extension.
+    The call that writes a page runs under pandoc's `--sandbox` without `local-code`.
   - *The output folder* is inside the site's folder (its links resolved) unless it is
     given on the command line (`-o`); it is never the site's folder or one holding
     the sources; nothing is written through a link leading out of it. `--prune`
@@ -53,9 +67,11 @@
   - **Breaking:** a site that includes files from above its folder needs
     `[site] roots = [".."]`; one whose `output` is a link to a folder elsewhere is
     built with `-o output`; `--prune` in a folder made before this version is refused
-    until the folder has been built once from empty; `python -m para` no longer
-    imports from the working directory without `local-code`; an option of pandoc's
-    that is abridged or not on the list is an error without `local-code`.
+    until the folder has been built once from empty; an option of pandoc's that is
+    abridged or not on the list is an error without `local-code`. (`python -m para`
+    takes the working directory off the module path for what it imports later, but
+    a `para.py` in that folder is imported before it can: run para.site by its
+    command, `parasite`.)
   - What stays open: a PDF by LaTeX of content you do not trust (pdfLaTeX and XeLaTeX
     run with `openin_any=p`; LuaLaTeX cannot).
 - **A failing page** is reported with its source and the reason, the rest of the site

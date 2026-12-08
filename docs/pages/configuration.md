@@ -80,12 +80,20 @@ title = { en = "KcIc", zh_tw = "祺" }
 Building a site runs no code of the site's unless its `parasite.toml` says so, and the
 person building can refuse even that.
 
+**`--sandbox` is a list of refusals, not a confinement.** para.site and the programs it
+starts (pandoc, a PDF engine, the link checker, the search indexer) run as you, with
+your files and your network; the rules below are what para.site checks before it reads,
+writes or starts something. Three rounds of review each found a kind of route the rules
+before had not covered, so the list is not claimed complete. Build a site you do not
+trust in a container, or as another account that has nothing of yours, as well as with
+`--sandbox`.
+
 | | |
 |---|---|
 | **Content can never** (sources, front matter, the files they include, media) | run a program or a filter of its choosing; give pandoc options (`from` is a format's name with its extensions; a PDF engine one of `pdflatex`, `xelatex`, `typst`, and `lualatex` only where the profile's engine is LuaLaTeX already; `output-options` is not read, whatever put it in a page's metadata); have a file outside the site's **read roots** read into a page (an include, an image, a bibliography, a style, a listing's file, a gallery's folder, a link that leads there); have anything fetched from the network; write outside the output folder |
 | **A configuration can** (`parasite.toml`, a theme's `theme.toml`) | name more read roots (`[site] roots`); name the files and folders the site is built from, wherever it writes them (`[files]`, `[media.folders]`, `[bundle.*]`, `[mathjax] macros-file`, a profile's includes, a template, a bibliography); give pandoc the options that only read and format (see below); use installed filters by name; put the output in a folder inside the site |
 | **`[site] local-code = true` adds** | the site's own code: `[hooks]`, Lua and Python filters by a path in the site, a custom reader or writer, any option of pandoc's, a PDF engine by path, the hooks of a theme of the site's own, a listing's own template, and Python modules imported from the site's folder |
-| **`parasite --sandbox` takes away** | all the row above, whatever `local-code` says; `[site] roots`; every file or folder the configuration names outside the site's folder, the `[theme]` table's included (an error that names the key); LuaLaTeX; a package that Typst would download; pruning a folder on the word of the store in the site's folder. And pandoc runs with its own `--sandbox`, last, on every call that converts |
+| **`parasite --sandbox` takes away** | all the row above, whatever `local-code` says; `[site] roots`; every file or folder the configuration names outside the site's folder, the `[theme]` table's included (an error that names the key); a template of the site's own; LuaLaTeX; a package that Typst would download; pruning a folder on the word of the store in the site's folder. And pandoc runs with its own `--sandbox`, last, on every call that converts |
 
 The **read roots** are the site's folder and the folders `[site] roots` lists (from the
 configuration's folder: `roots = [".."]` for a site in a folder of its repository). A
@@ -108,22 +116,40 @@ Without `local-code`, the options a configuration gives pandoc (`[read] options`
 `[read.EXT] options`, a profile's `options`) are those that read and format: reader and
 writer formats, metadata and variables, `--metadata-file`, `--bibliography`, `--csl`,
 `--citeproc`, the table of contents, numbering, math, wrapping, highlighting, the
-include files, a `--template` inside the read roots, and `--filter` for
-`pandoc-crossref` as installed. The ones that run code or write files are an error at
+include files, a `--template` inside the read roots (named with its extension), and
+`--filter` for `pandoc-crossref` as installed. The ones that run code or write files are an error at
 the start that names the key and the option: `--lua-filter`, any other `--filter`,
 `--defaults`, `--pdf-engine` and `--pdf-engine-opt`, `--extract-media`, `--output`,
 `--log`, `--data-dir`, `--resource-path`, a custom reader or writer; and so is any
 option not on the list, or written abridged. `--sandbox` is para.site's own to set, and
 a flag takes no value (`--toc=false`), but for a script's address (`--mathjax=URL`).
 Metadata that is para.site's own is not the configuration's to set either, by
-`--metadata` or in `[theme.vars]`: `output-options`.
+`--metadata` or in `[theme.vars]`: `output-options`. In a profile's options, the files
+named for citeproc are the site's folder's and are checked when the configuration is
+loaded, and `--metadata-file` does not go with `--citeproc` or `--filter` (the file
+could name what they read, unseen): those belong in `[read] options`. The call that
+writes a page runs under pandoc's own `--sandbox` as the read does, so a writer that
+embeds the files a page names (`--to=rtf`, `fb2`, `ipynb`) embeds none.
 
 A page's metadata is checked as it finally is, whatever put a key there (front matter,
 a metadata block, a folder's metadata file, `format: NAME: metadata:`, the theme's
 variables, an option): before an output's filters run, `output-options` is taken out,
-and the files it names for citeproc (`bibliography`, `csl`, `citation-abbreviations`,
-pandoc-crossref's `crossrefYaml`) are those a page may read, or those the configuration
-itself names by a full path.
+and the files it names for citeproc (`bibliography`, `csl` or `citation-style`,
+`citation-abbreviations`, pandoc-crossref's `crossrefYaml`) are those a page may read,
+or those the configuration itself names by a full path. A citation style is checked by
+the name pandoc reads (`csl: chicago` is the file `chicago.csl`); a page's style that is
+no file of the site's is left out, and so is a dependent style, one that only names
+another by a URL, which citeproc would look for and fetch: name the parent style's
+file.
+
+The programs para.site starts besides pandoc read no configuration of the site's:
+the link checker (lychee) and the search indexer (Pagefind) each obey a file of the
+folder they run in (`lychee.toml` or a table in `pyproject.toml`, `pagefind.toml`,
+`.yml`, `.json`), so they run in an empty folder; lychee is given an empty
+configuration and `--no-ignore`, so no `.ignore` of the site's says which pages are
+checked. `[translations] convert` is one of OpenCC's conversions by its name, and a file
+of that name in the site's folder is an error. para.site is run by its command
+(`parasite`): `python -m para` in a folder imports a `para.py` that is there.
 
 The output folder is `[site] output`, which is inside the site's folder (its links
 resolved); a folder elsewhere is given on the command line (`parasite -o DIR`). It is
@@ -133,8 +159,10 @@ is a symbolic link out of the site's folder is used, and the build says where it
 records it) or found empty; under `--sandbox`, only from one found empty.
 
 What stays open: files the configuration names are read wherever it writes them (use
-`--sandbox`); the options of a site with `local-code` are pandoc's as they are, the
-files they name unchecked; an installed filter (`[filters.NAME] python`, `lua`) is
+`--sandbox`), and a template among them names files for pandoc to read as its partials,
+by any path, which pandoc's own sandbox does not stop (`--sandbox` reads only
+para.site's own themes' templates); the options of a site with `local-code` are
+pandoc's as they are, the files they name unchecked; an installed filter (`[filters.NAME] python`, `lua`) is
 trusted with whatever it does, and a Python one is imported, so its module's own code
 runs, when the configuration is checked; and **a PDF of content you do not trust is
 safe only as far as its engine is confined**. pdfLaTeX and XeLaTeX are confined:

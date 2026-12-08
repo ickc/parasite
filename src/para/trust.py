@@ -22,8 +22,15 @@ hooks para.site's own (:func:`theme_hook`). ``local-code`` is read from the site
 
 **The person building** can refuse all of that: ``--sandbox`` trusts neither. No code of
 the site's whatever its ``local-code`` says, the site's folder the only read root, every
-file the configuration names inside it, pandoc's own ``--sandbox`` on each of its calls
-(last: no option before it turns it off).
+file the configuration names inside it, no template of the site's own, pandoc's own
+``--sandbox`` on each of its calls (last: no option before it turns it off).
+
+These are refusals, made before para.site reads, writes or starts something; they do
+not confine the programs it starts, which run as the person building. So the programs
+are given nothing of the site's to obey: the files pandoc reads by a name of its own
+making are checked by that name (:func:`citation_name`), no style that names another to
+fetch (:func:`dependent_style`), and the link checker and the search indexer run in an
+empty folder (:mod:`para.check`, :mod:`para.search`).
 """
 
 from __future__ import annotations
