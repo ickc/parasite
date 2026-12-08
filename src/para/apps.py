@@ -477,6 +477,23 @@ def pdf_images(ast: pf.Doc, out_path: Path, output_dir: Path) -> None:
     ast.walk(action)
 
 
+# a proxy that is not there (the discard port of this machine): what Typst would fetch
+# fails at once
+NO_NETWORK = {name: "http://127.0.0.1:9" for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy")}
+
+
+def page_engine(options: List[str], engine: str, where: Path) -> List[str]:
+    """``options`` (a render filter's for a page: Quarto's ``format: pdf: pdf-engine:``)
+    without a choice of LuaLaTeX, unless the profile's ``engine`` is LuaLaTeX already:
+    the other engines are kept from reading outside the site's folder
+    (:func:`engine_environment`) and LuaLaTeX cannot be, so that the configuration's
+    choice of a confined engine is not a page's to undo."""
+    if engine == "lualatex" or "--pdf-engine=lualatex" not in options:
+        return options
+    logger.warning("%s: pdf-engine: a page chooses lualatex only where the profile's engine is lualatex already: %s is used", where, engine)
+    return [o for o in options if o != "--pdf-engine=lualatex"]
+
+
 def engine_environment(engine: str, sandbox: bool, where: Path) -> dict[str, str]:
     """The environment a PDF engine runs in. LaTeX writes only below its output folder
     (``openout_any``, TeX Live's default made sure of) and runs no program; pdfLaTeX and
@@ -484,9 +501,11 @@ def engine_environment(engine: str, sandbox: bool, where: Path) -> dict[str, str
     (``openin_any``: no absolute path, no ``..``). LuaLaTeX cannot run so (its font
     loader reads its own files by their full paths, under the same rule): it reads what
     the document's LaTeX names, so under ``sandbox`` it is refused. Typst reads inside
-    the working directory, its root (pandoc compiles a file it writes there)."""
+    the working directory, its root (pandoc compiles a file it writes there); it
+    downloads a package a document imports (``@preview/…``) that is not on its package
+    path or in its cache, which under ``sandbox`` it is kept from (:data:`NO_NETWORK`)."""
     if engine not in trust.LATEX_ENGINES:
-        return {}
+        return dict(NO_NETWORK) if sandbox else {}
     if engine == "lualatex":
         if sandbox:
             raise RuntimeError(f"{where}: --sandbox: LuaLaTeX cannot be kept from reading files outside the site's folder (use pdflatex, xelatex or typst)")
@@ -565,7 +584,7 @@ def post_to_pdf(
     chain = chosen(config.filters, "render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
     ast = run([f for f in chain if not f.lua], ast)
     # options a render filter adds for this output (Quarto's format: pdf: options)
-    args = list(profile.options) + render_options(ast) + variables(ast, profile.name)
+    args = list(profile.options) + page_engine(render_options(ast), profile.engine, out_path) + variables(ast, profile.name)
     if profile.template is not None:
         args.append(f"--template={profile.template}")
     if config.sandbox:

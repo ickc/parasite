@@ -351,7 +351,23 @@ def test_a_pdf_reads_only_images_of_the_output_or_the_roots(site, tmp_path, capl
     assert engine_environment("lualatex", False, Path("x.pdf")) == {"openout_any": "p"}
     with pytest.raises(RuntimeError, match="LuaLaTeX"):
         engine_environment("lualatex", True, Path("x.pdf"))
-    assert engine_environment("typst", True, Path("x.pdf")) == {}
+    # Typst: no package downloaded under --sandbox (a proxy that is not there)
+    assert engine_environment("typst", False, Path("x.pdf")) == {}
+    assert engine_environment("typst", True, Path("x.pdf"))["HTTPS_PROXY"] == engine_environment("typst", True, Path("x.pdf"))["https_proxy"] == "http://127.0.0.1:9"
+
+
+def test_a_page_chooses_lualatex_only_where_the_profile_does(caplog):
+    from para.apps import page_engine
+
+    # pdfLaTeX and XeLaTeX are kept from reading outside the site's folder, LuaLaTeX is
+    # not: the configuration's choice of a confined engine is not a page's to undo
+    for engine in ("xelatex", "pdflatex", "typst"):
+        assert page_engine(["--pdf-engine=lualatex", "--number-sections"], engine, Path("output/a/index.pdf")) == ["--number-sections"]
+        assert warned(caplog, "output/a/index.pdf", "lualatex", engine)
+        caplog.clear()
+    assert page_engine(["--pdf-engine=lualatex"], "lualatex", Path("x.pdf")) == ["--pdf-engine=lualatex"]
+    assert page_engine(["--pdf-engine=xelatex", "--number-sections"], "pdflatex", Path("x.pdf")) == ["--pdf-engine=xelatex", "--number-sections"]
+    assert not caplog.records
 
 
 # the configuration without local-code: no code ##############################
@@ -416,6 +432,31 @@ def test_the_options_sites_use_pass(site):
     assert config.pandoc_input_options(".md") == ["--citeproc", "--bibliography=c.yaml", "--csl=s.csl", "--default-image-extension=svg", "--metadata=a=b", "--metadata=c=d", "--metadata-file=m.yml"]
     assert config.pandoc_input_options(".ipynb")[-3:] == ["--ipynb-output=all", "--embed-resources", "--from=ipynb+raw_html-smart"]
     assert "--template=t.html" in config.profiles["html"].options
+
+
+def test_a_watch_rebuild_reads_a_page_as_the_build_does(site, tmp_path, monkeypatch):
+    from para import apps
+
+    # one read for both: the checks, the theme's preprocess, the folders' metadata,
+    # --sandbox
+    write(site / "parasite.toml", CONFIG + '[read]\ndirectory-metadata = "_metadata.yml"\n')
+    write(site / "pages/_metadata.yml", "subtitle: FROM-THE-FOLDER\n")
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    made = build(site, sandbox=True)
+    seen = []
+    real = apps.read_md_to_ast
+
+    def read(*args, **options):
+        seen.append(options)
+        return real(*args, **options)
+
+    monkeypatch.setattr("para.site.read_md_to_ast", read)
+    from para.data import Pages
+
+    page = next(p for p in Pages.from_config(made).pages if p.path.name == "a.md")
+    made.make_page(page)
+    assert seen and seen[0]["sandbox"] is True and any("_metadata.yml" in o for o in seen[0]["extra_options"])
+    assert page.ast.get_metadata("subtitle") == "FROM-THE-FOLDER"
 
 
 def test_a_filter_program_is_an_installed_one_by_name(site, tmp_path, monkeypatch):
@@ -563,6 +604,18 @@ def test_nothing_is_written_through_a_link_out_of_the_output(site, tmp_path, cap
         build(site)
     assert list((tmp_path / "home").iterdir()) == []
     assert warned(caplog, "pages/a.md", "symbolic link") and (site / "output/b/index.html").exists()
+
+
+def test_a_category_or_tag_of_dots_is_its_pages_fault_alone(site, tmp_path, caplog):
+    write(site / "posts/a.md", "---\ntitle: A\ndate: 2020-01-01\ncategory: ..\n---\n\nText.\n")
+    write(site / "posts/b.md", "---\ntitle: B\ndate: 2020-01-02\ntags: [.., x/../../y]\n---\n\nText.\n")
+    write(site / "posts/c.md", "---\ntitle: C\ndate: 2020-01-03\ncategory: notes/2020\ntags: [.net, c++]\n---\n\nText of c.\n")
+    with pytest.raises(SystemExit, match="posts/a.md"):
+        build(site)
+    # the front page, the listings and the other pages are built
+    assert 'href="c/"' in (site / "output/index.html").read_text().replace("./c/", "c/") and (site / "output/categories/notes/2020/index.html").exists()
+    assert (site / "output/tags/.net/index.html").exists() and not (site / "output/a/index.html").exists()
+    assert warned(caplog, "posts/a.md", "category", "'..'") and warned(caplog, "posts/b.md", "tags")
 
 
 def test_a_category_cannot_make_a_folder_outside_the_output(site, tmp_path, caplog):

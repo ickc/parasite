@@ -156,21 +156,11 @@ class Config(StaticConfig):
 
     def make_page(self, page: Page) -> None:
         """Read ``page`` and render its outputs (a live rebuild: its own years only)."""
-        from .site import page_options
-
         time_elapse = TimeElapse(logger)
 
         def read(select: Profile | None) -> pf.Doc:
-            with page_options(page) as extra:
-                return read_md_to_ast(
-                    self.pandoc_input_options,
-                    self.filters,
-                    inputs=[page.path],
-                    **self.media_options(page),
-                    select=select,
-                    extra_options=extra,
-                    conversion=page.convert,
-                )
+            # (the build's own read: its checks, the theme's preprocess, the folders' metadata)
+            return self.read_ast(page, select)  # type: ignore[attr-defined]
 
         page.ast = read(page.profiles[0] if page.per_profile else None)
         page.set_profiles()

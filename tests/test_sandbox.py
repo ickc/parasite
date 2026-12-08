@@ -113,6 +113,19 @@ def test_sandbox_keeps_the_output_folder_rule(site, tmp_path):
     assert list((tmp_path / "home").iterdir()) == []
 
 
+def test_sandbox_does_not_prune_on_the_word_of_a_store_in_the_sites_folder(site, tmp_path):
+    # a store that says the site's builds made a folder (here they did; one that came
+    # with the checkout could say so of any folder)
+    write(site / "parasite.toml", '[site]\ntitle = "T"\n[files]\n' + BASE)
+    build(site, output_dir=tmp_path / "home")
+    write(tmp_path / "home/theirs.txt", "THEIRS")
+    with pytest.raises(SystemExit, match="--prune"):
+        build(site, output_dir=tmp_path / "home", prune=True, sandbox=True)
+    assert (tmp_path / "home/theirs.txt").read_text() == "THEIRS"
+    # (a folder that is new or empty is pruned as ever)
+    build(site, output_dir=tmp_path / "new", prune=True, sandbox=True)
+
+
 def test_sandbox_is_pandocs_own_on_each_of_its_calls(site, tmp_path, monkeypatch):
     import panflute.tools
 

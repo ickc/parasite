@@ -758,6 +758,11 @@ def notebook_markdown(text: str, media: dict[str, bytes] | None = None) -> str:
 # what a page's includes may come to, all told (characters): the largest Markdown file
 # among the sites this theme was written for is under 1 MB, the largest page a third of it
 INCLUDE_LIMIT = 64 * 1024 * 1024
+# and how many they may be, files included by included files counted each time: small
+# files that include each other a few times over are millions long before they are
+# 64 MB. Measured: 100 000 includes take 3.6 s (one file of 64 MB, 1 s), and a page is
+# preprocessed a few times in a build; the pages this theme was written for have three
+INCLUDE_COUNT = 100_000
 
 
 def preprocess(
@@ -770,7 +775,8 @@ def preprocess(
     with its format and its outputs' images. An included file is inside the site's read
     roots (else it is left out, with a warning); one that includes itself (``chain``, the
     files being included) or a page whose includes come to more than
-    :data:`INCLUDE_LIMIT` (``spent``) is an error."""
+    :data:`INCLUDE_LIMIT`, or are more than :data:`INCLUDE_COUNT` (``spent``, counted as
+    each is read), is an error."""
     if path.suffix == ".ipynb":
         # (and its outputs' images, for the page's folder)
         media: dict[str, bytes] = {}
@@ -779,7 +785,7 @@ def preprocess(
 
     page = main or path
     chain = (*chain, path.resolve())
-    spent = [0] if spent is None else spent
+    spent = [0, 0] if spent is None else spent
 
     def expand(match: re.Match[str]) -> str:
         # not in inline code (an odd number of backticks before it on its line)
@@ -798,6 +804,9 @@ def preprocess(
             return ""
         if target in chain:
             raise ValueError(f"{page}: include {name}: the file includes itself (through {path})")
+        spent[1] += 1
+        if spent[1] > INCLUDE_COUNT:
+            raise ValueError(f"{page}: it includes more than {INCLUDE_COUNT} files (those that included files include counted each time)")
         deps.touch(target)
         try:
             included = target.read_text(encoding="utf-8")

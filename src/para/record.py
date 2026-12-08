@@ -93,6 +93,11 @@ class Record:
         if post and page.published is None:
             raise ValueError(f"The following post has no date: {page.path}")
         tags = page.tags
+        # a category is a path below categories/, a tag a folder of tags/
+        for key, names in (("category", [page.category]), ("tags", tags if isinstance(tags, list) else [tags])):
+            for name in names:
+                if str(name).startswith("/") or any(part in (".", "..") for part in str(name).split("/")):
+                    raise ValueError(f"{key}: {str(name)!r}: its listing would be a folder outside the output directory's {'categories' if key == 'category' else 'tags'}/ (no part of the name is . or ..)")
         return cls(
             source=page.key,
             out_path=page.out_path.as_posix(),

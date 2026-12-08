@@ -288,6 +288,24 @@ def test_an_include_of_itself_or_too_large_is_an_error(tmp_path, monkeypatch):
         quarto.preprocess("{{< include missing.md >}}", tmp_path / "page.qmd")
 
 
+def test_a_chain_of_small_includes_stops_by_their_number(tmp_path, monkeypatch):
+    import time
+
+    import pytest
+
+    from para.themes import quarto
+
+    # no cycle, and far below the size limit: eleven small files, each including the
+    # next six times, are sixty million includes
+    monkeypatch.chdir(tmp_path)
+    for i in range(11):
+        (tmp_path / f"f{i}.md").write_text("x\n" + (f"{{{{< include f{i + 1}.md >}}}}\n" * 6 if i < 10 else ""))
+    start = time.perf_counter()
+    with pytest.raises(ValueError, match=f"f0.md: it includes more than {quarto.INCLUDE_COUNT} files"):
+        quarto.preprocess((tmp_path / "f0.md").read_text(), tmp_path / "f0.md")
+    assert time.perf_counter() - start < 30
+
+
 def test_a_formats_includes_leave_the_front_matter_as_written():
     from para.themes.quarto import _raw_includes_out
 

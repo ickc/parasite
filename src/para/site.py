@@ -37,7 +37,7 @@ from .to_ast import (
 from .util import TimeElapse, inherit_args, setup_logging
 
 if TYPE_CHECKING:
-    from typing import Iterable, Iterator, List, TypeVar
+    from typing import Callable, Iterable, Iterator, List, TypeVar
 
     from .config import Profile
     from .data import Page
@@ -367,6 +367,48 @@ class Config(LiveConfig):
             logger.info("%s: %s", stage, " ".join(argv))
             subprocess.run(argv, check=True, env=env)  # nosec
 
+    def read_ast(self, page: Page, select: Profile | None, claim: Callable[[Path], None] | None = None, pandoc_filters: bool = True) -> pf.Doc:
+        """The page's AST, as ``select``'s output sees it (for a source with content per
+        profile); ``claim`` is told each media file written. The one read of a page: a
+        build's, and a watch rebuild's."""
+        directory_metadata = str(self.settings["read"].get("directory-metadata", ""))
+        # the theme's preprocess of a Markdown source's text (Quarto's includes)
+        preprocess = trust.theme_hook(self.settings, "preprocess")
+        with page_options(page) as extra:
+            if directory_metadata:
+                # the folders' metadata, the outer first; the page's own wins (pandoc)
+                files = []
+                top = page.collection.dir.resolve()
+                folder = page.path.parent.resolve()
+                for parent in [folder, *folder.parents]:
+                    candidate = parent / directory_metadata
+                    # (there or not: one added later is read then)
+                    deps.touch(os.path.relpath(candidate))
+                    if candidate.is_file():
+                        if trust.is_readable(candidate, also=[top]):
+                            files.append(candidate)
+                        else:
+                            logger.warning("%s: %s: a symbolic link leads outside the site's read roots, left out", page.path, candidate)
+                    if parent == top:
+                        break
+                extra = [*(f"--metadata-file={f}" for f in reversed(files)), *extra]
+            return read_md_to_ast(
+                self.pandoc_input_options,
+                self.filters,
+                inputs=[page.path],
+                **self.media_options(page),
+                claim=claim,
+                select=select,
+                pandoc_filters=pandoc_filters,
+                extra_options=extra,
+                conversion=page.convert,
+                preprocess=preprocess,
+                lua_api=str(self.settings["theme"].get("lua-api", "")),
+                citeproc_auto=self.settings["read"].get("citeproc") == "auto",
+                markdown_from=str(self.settings["read"].get("from", "")),
+                sandbox=self.sandbox,
+            )
+
     def exec(self) -> None:
         """Build the site."""
         # the pages' outputs this build writes, for the post-render hooks
@@ -387,7 +429,8 @@ class Config(LiveConfig):
         time_elapse = TimeElapse(logger)
         # a folder is pruned only if this site's builds made it: it was empty or absent
         # when one began, as the store records (never a folder of someone else's files)
-        made = Store.made(self.store_path)
+        # (--sandbox: not on the word of a store that came with the site's folder)
+        made = set() if self.sandbox else Store.made(self.store_path)
         out_real = os.path.realpath(self.output_dir)
         ours = out_real in made or not os.path.isdir(out_real) or not os.listdir(out_real)
         if self.prune and not ours:
@@ -449,52 +492,12 @@ class Config(LiveConfig):
             store.made_folders = made | {out_real}
         time_elapse.report("site key.")
 
-        directory_metadata = str(self.settings["read"].get("directory-metadata", ""))
-        # the theme's preprocess of a Markdown source's text (Quarto's includes)
-        preprocess = trust.theme_hook(self.settings, "preprocess")
-
         def read_ast(page: Page, select: Profile | None, claimed: list[str], pandoc_filters: bool = True) -> pf.Doc:
-            """The page's AST, as ``select``'s output sees it (for a source with content
-            per profile)."""
-
             def claim(path: Path) -> None:
                 output.claim(path, MEDIA)
                 claimed.append(Path(os.path.relpath(path, self.output_dir)).as_posix())
 
-            with page_options(page) as extra:
-                if directory_metadata:
-                    # the folders' metadata, the outer first; the page's own wins (pandoc)
-                    files = []
-                    top = page.collection.dir.resolve()
-                    folder = page.path.parent.resolve()
-                    for parent in [folder, *folder.parents]:
-                        candidate = parent / directory_metadata
-                        # (there or not: one added later is read then)
-                        deps.touch(os.path.relpath(candidate))
-                        if candidate.is_file():
-                            if trust.is_readable(candidate, also=[top]):
-                                files.append(candidate)
-                            else:
-                                logger.warning("%s: %s: a symbolic link leads outside the site's read roots, left out", page.path, candidate)
-                        if parent == top:
-                            break
-                    extra = [*(f"--metadata-file={f}" for f in reversed(files)), *extra]
-                return read_md_to_ast(
-                    self.pandoc_input_options,
-                    self.filters,
-                    inputs=[page.path],
-                    **self.media_options(page),
-                    claim=claim,
-                    select=select,
-                    pandoc_filters=pandoc_filters,
-                    extra_options=extra,
-                    conversion=page.convert,
-                    preprocess=preprocess,
-                    lua_api=str(self.settings["theme"].get("lua-api", "")),
-                    citeproc_auto=self.settings["read"].get("citeproc") == "auto",
-                    markdown_from=str(self.settings["read"].get("from", "")),
-                    sandbox=self.sandbox,
-                )
+            return self.read_ast(page, select, claim, pandoc_filters)
 
         def read(page: Page, post: bool) -> Record:
             """Step 2 and 3: the page's AST, then its record, and the files its read
@@ -963,9 +966,11 @@ class Config(LiveConfig):
         logger.info("rendered %s of %s outputs (the rest unchanged)", rendered, sum(len(page.outputs) for page in all_pages))
         time_elapse.report("pages/posts rendered.")
         # feeds of no posts: none (a site of pages only)
-        if (self.write_atom or self.write_rss) and post_records:
+        # (a post that failed above has no fragment: the build fails at its end)
+        fed = [record for record in post_records if record.out_path in fragments]
+        if (self.write_atom or self.write_rss) and fed:
             to_feed(
-                post_records[: self.feed_length],
+                fed[: self.feed_length],
                 fragments,
                 (lookup(self.blog_title, self.default_lang) or ""),
                 (lookup(self.blog_description, self.default_lang) or ""),
