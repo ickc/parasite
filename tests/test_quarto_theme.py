@@ -337,3 +337,16 @@ def test_patterns_a_page_can_feed_are_not_slow():
     pattern = _glob_regex("**/" * 40 + "x.md")
     assert pattern.pattern == _glob_regex("**/x.md").pattern and not pattern.match("a/" * 80 + "y.md") and pattern.match("a/b/x.md")
     assert time.perf_counter() - start < 2
+
+
+def test_reveal_js_is_in_the_package():
+    """A deck's page loads these from the theme: they must be in a checkout
+    (an ignore rule for `dist/` once kept them out of the repository)."""
+    from pathlib import Path
+
+    import para.themes.quarto as theme
+
+    dist = Path(theme.__file__).parent / "revealjs_libs" / "revealjs" / "dist"
+    for name in ("reveal.js", "reveal.css", "reset.css", "theme/fonts"):
+        assert (dist / name).exists(), name
+
