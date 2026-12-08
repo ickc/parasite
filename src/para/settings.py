@@ -5,7 +5,9 @@ merged over para.site's defaults (``defaults.toml``, which documents every key).
 :func:`load` returns the site's :class:`para.site.Config`: its fields'
 defaults come from the file, so a command line can still override them, and the rest
 is read from its ``settings``. Code runs only from what is installed: filters are named
-as importable ``module:function``, never as paths in the site.
+as importable ``module:function``, never as paths in the site; what a site may ask for
+beyond that (``[site] local-code``, its read ``roots``) is read from its own file alone
+(see :mod:`para.trust`).
 """
 
 from __future__ import annotations
@@ -25,7 +27,21 @@ FILE = "parasite.toml"
 
 def read(path: Path = Path(FILE)) -> dict[str, Any]:
     with open(path, "rb") as f:
-        return apply(defaults(), tomllib.load(f), path.parent)
+        own = tomllib.load(f)
+    settings = apply(defaults(), own, path.parent)
+    site = dict(settings["site"])
+    # what widens a site's trust is said in its own parasite.toml, where a reader of it
+    # looks: never by a theme's theme.toml merged under it
+    site["local-code"] = own.get("site", {}).get("local-code", False) is True
+    # its read roots besides its folder (para.trust), from the configuration's folder
+    roots = own.get("site", {}).get("roots", [])
+    if not isinstance(roots, list) or not all(isinstance(root, str) for root in roots):
+        raise SettingsError("[site] roots: a list of folders")
+    for root in roots:
+        if not (path.parent / root).is_dir():
+            raise SettingsError(f"[site] roots: {root!r} is not a folder")
+    site["roots"] = [str((path.parent / root).resolve()) for root in roots]
+    return {**settings, "site": site}
 
 
 def load(path: Path = Path(FILE)) -> type[Config]:
@@ -65,7 +81,8 @@ def load(path: Path = Path(FILE)) -> type[Config]:
     uncoloured = list(s["graph"]["uncoloured"])
     fields = [(name, type(value), field(default=value)) for name, value in values.items()]
     fields.append(("graph_uncoloured", list[str], field(default_factory=lambda: list(uncoloured))))
-    return make_dataclass("SiteConfig", fields, bases=(Config,), namespace={"settings": s})
+    # (the configuration's output folder, told from one a command line gives: para.config)
+    return make_dataclass("SiteConfig", fields, bases=(Config,), namespace={"settings": s, "configured_output": values["output_dir"]})
 
 
 __all__ = ["FILE", "SettingsError", "load", "merge", "read"]

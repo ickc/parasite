@@ -27,6 +27,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from panflute.elements import Image, Link, RawBlock, RawInline
 
+from . import trust
 from .deps import touch
 from .output import place
 
@@ -226,19 +227,30 @@ def rebase_relative_urls(
         claim: told each file copied into the output.
     """
     folders = {Path(in_dir): output_dir / out_sub_dir for in_dir, out_sub_dir in files_folders.items()}
+    refused: list[str] = []
 
     def resolve(url_path: str, is_image: bool) -> Optional[tuple[Path, Path]]:
         """Return (path as written, existing file) for the first base the URL resolves in."""
+        outside = False
         for base in (source.parent.as_posix(), "."):
             path = Path(posixpath.normpath(posixpath.join(base, url_path)))
             candidates = [path]
             if is_image and not path.suffix and image_extension:
                 candidates.append(path.with_name(path.name + image_extension))
             for candidate in candidates:
+                # inside the site's read roots, or a folder the configuration names
+                # (as written, and by its symbolic links): else not read, nor copied
+                if not trust.is_readable(candidate, also=folders):
+                    outside = outside or candidate.is_file()
+                    continue
                 # the read depends on it, there or not (para.deps)
                 touch(candidate)
                 if candidate.is_file():
                     return path, candidate
+        # (said of an image that is a file there, which would have been copied beside
+        # its page)
+        if outside and is_image:
+            refused.append(url_path)
         return None
 
     def rebase(url: str, is_image: bool) -> Optional[str]:
@@ -271,7 +283,10 @@ def rebase_relative_urls(
                 logger.debug("Rebased %s to %s in %s", elem.url, new, source)
                 elem.url = new
 
-    return doc.walk(action)
+    doc = doc.walk(action)
+    for url in dict.fromkeys(refused):
+        logger.warning("%s: %s is outside the site's read roots (as written, or by a symbolic link): not copied", source, url)
+    return doc
 
 
 def relative_root_urls(doc: Doc, out_dir: Path, output_dir: Path) -> Doc:
@@ -317,6 +332,10 @@ def media_source(dest: str, folders: Dict[str, str]) -> Optional[Path]:
         prefix = f"{out}/" if out and out != "." else ""
         if dest.startswith(prefix):
             candidate = Path(src) / dest[len(prefix):]
+            # (inside the folder the configuration names, or the read roots)
+            if not trust.is_readable(candidate, also=[src]):
+                logger.warning("%s: a symbolic link leads outside the site's read roots: not copied", candidate)
+                continue
             touch(candidate)
             if candidate.is_file():
                 return candidate

@@ -22,15 +22,24 @@ lang = "en"
 timezone = "America/Los_Angeles"
 logo = ""
 copyright = "Contents © {years} {author}"
+# the output folder, inside the site's folder (its links resolved); one elsewhere is
+# given on the command line (-o), not here
 output = "output"
 date-format = "%Y-%m-%d"
 drafts = false
 # how pages look: one of para.site's themes (bootblog4, quarto), or a path to a folder with a
 # theme.toml (see para.themes), whose settings are merged between these and the site's
 theme = "bootblog4"
-# the site runs code of its own: [hooks], and Lua filters by a path in the site
-# (lua = "filters/x.lua"); off, a site runs only what is installed
+# the site runs code of its own: [hooks], Lua and Python filters by a path in the site
+# (lua = "filters/x.lua"), a custom reader or writer, any option of pandoc's, a PDF
+# engine by path, its own theme's hooks; off, a site runs only what is installed. Read
+# from the site's own parasite.toml only (not a theme's), and counted as off by
+# `parasite --sandbox`
 local-code = false
+# the folders, besides the site's, that a page may have files read from (an include, an
+# image, a bibliography), from this file's folder: [".."] for a site in a folder of its
+# repository. A read outside them is a warning, and the content is left out
+roots = []
 
 # the site's other languages, a table each: [translations.zh-Hans]. A source
 # x.zh-Hans.md is the translation of x.md, written beside it (x/index.zh-hans.html, its

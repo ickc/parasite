@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- **What a site can make a build do** (see the documentation's parasite.toml page):
+  - *Content never chooses what runs or what is read outside the site.* Front matter
+    `from` is one of pandoc's formats (a path was a custom reader, a program); a page's
+    `pdf-engine` is one of pdflatex, xelatex, lualatex, typst; a document's
+    `output-options` is not read (it gave pandoc options: only a render filter sets
+    it). Every file a page names (includes, images, bibliography, citation style,
+    resources, a listing's file, a notebook, a link) is read only inside the site's
+    **read roots**, judged as written and with its symbolic links resolved: the site's
+    folder and the folders `[site] roots` lists. A read outside is a warning naming the
+    page, and the content is left out. pandoc reads each source under its `--sandbox`.
+    Nothing is fetched: a notebook's remote image stays a URL, a `bibliography` or
+    `csl` that is a URL is left out.
+  - *A configuration without `[site] local-code = true` runs no code of the site's.*
+    pandoc's options from `[read]` and the profiles pass a list of those that read and
+    format (`--lua-filter`, `--filter` other than pandoc-crossref, `--defaults`,
+    `--pdf-engine`, `--extract-media`, `--output` and the like are an error naming the
+    key); `[read] from` and a profile's `to` are pandoc's formats, an engine one of
+    the four; a theme's hooks are those of para.site's own themes; nothing is imported
+    from the site's folder. `local-code` is read from the site's own `parasite.toml`,
+    not a theme's.
+  - *`parasite --sandbox`* trusts neither: `local-code` counts as false, `roots` is
+    ignored, every file the configuration names outside the site's folder is an
+    error, LuaLaTeX is refused, and pandoc runs with `--sandbox` on every call.
+  - *The output folder* is inside the site's folder (its links resolved) unless it is
+    given on the command line (`-o`); it is never the site's folder or one holding
+    the sources; nothing is written through a link leading out of it. `--prune`
+    removes only in a folder a build of this site made or found empty.
+  - **Breaking:** a site that includes files from above its folder needs
+    `[site] roots = [".."]`; one whose `output` is a link to a folder elsewhere is
+    built with `-o output`; `--prune` in a folder made before this version is refused
+    until the folder has been built once from empty; `python -m para` no longer
+    imports from the working directory without `local-code`; an option of pandoc's
+    that is abridged or not on the list is an error without `local-code`.
+  - What stays open: a PDF by LaTeX of content you do not trust (pdfLaTeX and XeLaTeX
+    run with `openin_any=p`; LuaLaTeX cannot).
+- **A failing page** is reported with its source and the reason, the rest of the site
+  is built, and the build fails at its end.
+- **Fixed:** a site's Lua filter and a new `_metadata.yml` are read again when they
+  change; a listing below the root that names a folder; a page's front matter kept as
+  written when its format's includes are taken out; several patterns that a page
+  could make slow; an include that includes itself is an error, and a page's includes
+  have a size limit (64 MB).
 - **Themes:** how pages look is a theme, a folder with a `theme.toml` (its settings,
   merged between para.site's defaults and the site's `parasite.toml`), its templates and
   its files, named by `[site] theme`: one of para.site's, or a path to the site's own.

@@ -34,8 +34,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import quote
 
+import logging
+
+from ... import trust
 from ...navigation import _glob_regex, extract_heading, split_front_matter
 from . import format_date
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from typing import Mapping, Sequence
@@ -311,7 +316,12 @@ def yaml_items(page: Any, spec: dict[str, Any]) -> list[Item]:
     for glob in globs:
         if not isinstance(glob, str) or glob.startswith("!") or not glob.endswith((".yml", ".yaml")):
             continue
-        path = page.path.parent / glob
+        try:
+            # inside the site's read roots, as every file a page names (para.trust)
+            path = trust.readable(glob, page.path.parent)
+        except trust.Outside as e:
+            logger.warning("%s: listing: contents: %s: %s, left out", page.path, glob, e)
+            continue
         if not path.is_file():
             continue
         import yaml
@@ -880,7 +890,11 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
         about = _yaml(front).get("about")
         image = about.get("image") if isinstance(about, dict) else None
         if isinstance(image, str) and not re.match(r"^[a-z][a-z0-9+.-]*:|/", image):
-            source = page.path.parent / image
+            try:
+                source = trust.readable(image, page.path.parent)
+            except trust.Outside as e:
+                logger.warning("%s: about: image: %s: %s, left out", page.path, image, e)
+                continue
             if source.is_file():
                 rel = posixpath.normpath(posixpath.join(posixpath.dirname(page.url), image))
                 out["files"][rel] = source.read_bytes()
@@ -891,14 +905,15 @@ def site_hook(pages: Sequence[Any], config: Any) -> dict[str, Any]:
             variables = out["pages"].setdefault(page.source, {})
             variables["quarto-drafts"] = drafts
             variables["quarto-page-url"] = page.url
-    # each page's source and the site's URL, for its repo actions and open-graph tags
+    # each page's source (which its filters' warnings name), and the site's URL for its
+    # repo actions and open-graph tags
     theme_vars = config.theme_vars
-    if theme_vars.get("repo-url") or theme_vars.get("open-graph"):
-        for page in pages:
-            variables = out["pages"].setdefault(page.source, {})
-            variables["quarto-source"] = page.source
-            if config.site_url:
-                variables["quarto-site-url"] = str(config.site_url)
+    social = theme_vars.get("repo-url") or theme_vars.get("open-graph")
+    for page in pages:
+        variables = out["pages"].setdefault(page.source, {})
+        variables["quarto-source"] = page.source
+        if social and config.site_url:
+            variables["quarto-site-url"] = str(config.site_url)
     # Quarto's sitemap and robots.txt, for a site with a URL ([site] url, its site-url),
     # and its links to the site's URL internal
     if config.site_url:

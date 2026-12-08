@@ -58,7 +58,8 @@ para.site's own: `lightgallery-from-dir` (read: a gallery from a folder of photo
 `\mathbf{\ell}` is written `\pmb{\ell}` in HTML).
 
 pandoc's JSON filters (pandoc-crossref) and citeproc are pandoc options: put them in
-`[read] options`. WebAssembly filters are planned.
+`[read] options`. Without `[site] local-code = true`, `--filter` takes `pandoc-crossref`
+alone, by its name, as installed outside the site. WebAssembly filters are planned.
 
 # From other tools
 

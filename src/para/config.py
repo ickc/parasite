@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 
+from . import trust
 from .filters import Filter, FilterError
 from .helpers import nav as nav_html
 from .lang import convert_text, lookup, tag
@@ -180,10 +181,14 @@ class Config:
         write_graph: write the post graph (graph.json and its viewer, needs paragraphic).
         graph_uncoloured: tags never coloured in the graph (they say what form a post takes).
         graph_colours: how many tags the graph colours at first.
+        sandbox: trust neither the site's content nor its configuration: no code of the site's whatever its local-code says, nothing read outside the site's folder, pandoc's own --sandbox on its calls.
     """
 
     # the merged parasite.toml (see para.settings); a site's class sets its own
     settings: ClassVar[dict[str, Any]] = themes.apply(defaults(), {})
+    # the output folder the configuration names: the very object that is output_dir's
+    # default, so that one given on the command line (or by a caller) is told from it
+    configured_output: ClassVar[Path | None] = None
 
     site_url: str = ""
     blog_email: str = ""
@@ -215,6 +220,126 @@ class Config:
     write_graph: bool = False
     graph_uncoloured: list[str] = field(default_factory=list)
     graph_colours: int = 7
+
+    sandbox: bool = False
+
+    # trust (see para.trust) ##################################################
+
+    def __post_init__(self) -> None:
+        if self.sandbox:
+            # whatever the configuration says: no code of the site's, no other root
+            site = {**self.settings["site"], "local-code": False, "roots": []}
+            self.settings = {**self.settings, "site": site}
+        self.check()
+
+    @property
+    def local_code(self) -> bool:
+        """Whether the site runs code of its own: its ``[site] local-code``, unless the
+        build is sandboxed."""
+        return bool(self.settings["site"].get("local-code", False))
+
+    @property
+    def roots(self) -> list[Path]:
+        """The site's read roots: its folder, and those ``[site] roots`` names."""
+        return [Path.cwd(), *(Path(root) for root in self.settings["site"].get("roots", []))]
+
+    def _options(self, given: Any, key: str, reading: bool = False) -> list[str]:
+        """pandoc's options under ``key``: as they are for a site with local-code, else
+        through the allow-list (:func:`para.trust.options`)."""
+        if self.local_code:
+            return list(given)
+        checked = self.__dict__.setdefault("_checked_options", {})
+        if (key, tuple(given)) not in checked:
+            try:
+                checked[key, tuple(given)] = trust.options(list(given), key, self.sandbox, reading)
+            except trust.Refused as e:
+                raise SettingsError(str(e)) from e
+        return list(checked[key, tuple(given)])
+
+    def check(self) -> None:
+        """That the configuration asks for nothing it may not (:mod:`para.trust`), before
+        anything is built: a :class:`SettingsError` naming the key."""
+        s, strict = self.settings, self.sandbox
+        try:
+            self._check_output()
+            if strict:
+                self._check_inside()
+            if self.local_code:
+                return
+            read = s["read"]
+            if value := str(read.get("from", "")):
+                try:
+                    trust.format_name(value)
+                except trust.Refused as e:
+                    raise trust.Refused(f"[read] from: {e} (a custom reader runs only with [site] local-code = true)") from e
+            self._options(read["options"], "[read] options", True)
+            for ext, table in read.items():
+                if isinstance(table, dict):
+                    self._options(table.get("options", []), f"[read.{ext}] options", True)
+            for name, p in s["profiles"].items():
+                key = f"[profiles.{name}]"
+                self._options(p["options"], f"{key} options")
+                try:
+                    if p["to"] == "pdf":
+                        trust.engine_name(p.get("engine", "typst"))
+                    elif p["to"] != "html":
+                        trust.format_name(p["to"], "output")
+                except trust.Refused as e:
+                    raise trust.Refused(f"{key}: {e} (another runs only with [site] local-code = true)") from e
+                if p["template"] and p["template"] not in self.templates:
+                    try:
+                        trust.readable(trust.config_path(p["template"], f"{key} template"), also=self.roots)
+                    except trust.Outside as e:
+                        raise trust.Refused(f"{key} template = {p['template']!r}: {e}") from e
+            for name in trust.THEME_HOOKS:
+                trust.theme_hook(s, name)
+        except trust.Refused as e:
+            raise SettingsError(str(e)) from e
+
+    def _check_output(self) -> None:
+        """The output folder is never the site's folder, nor one that holds it or its
+        sources; and one outside the site's folder is given on the command line, not by
+        the configuration."""
+        import os
+
+        out, site = os.path.realpath(self.output_dir), os.path.realpath(".")
+        inside = out != site and out.startswith(site.rstrip(os.sep) + os.sep)
+        holds = [site, *(os.path.realpath(c["dir"]) for c in self.settings["sources"])]
+        if any(folder == out or folder.startswith(out.rstrip(os.sep) + os.sep) for folder in holds):
+            raise trust.Refused(f"the output folder {self.output_dir} is the site's folder, or holds it or its sources: a build would write over them")
+        if self.output_dir is self.configured_output and not inside:
+            raise trust.Refused(
+                f"[site] output = {str(self.output_dir)!r} is outside the site's folder (its links resolved):"
+                " an output folder elsewhere is given on the command line (-o), not by the configuration"
+            )
+
+    def _check_inside(self) -> None:
+        """``--sandbox``: every file and folder the configuration names is inside the
+        site's folder (or is para.site's own theme's)."""
+        s = self.settings
+        theme = [self.theme_dir]
+        if not self.theme_dir.is_relative_to(themes.HERE):
+            trust.config_path(self.theme_dir, "[site] theme", True)
+        for folder in s["files"]:
+            trust.config_path(folder, "[files]", True)
+        for folder in s["media"].get("folders", {}):
+            trust.config_path(folder, "[media.folders]", True)
+        for kind in ("css", "js"):
+            for paths in s["bundle"].get(kind, {}).values():
+                for path in paths:
+                    trust.config_path(path, f"[bundle.{kind}]", True, also=theme)
+        if (macros := s["mathjax"].get("macros-file")) is not None:
+            trust.config_path(macros, "[mathjax] macros-file", True)
+        for collection in s["sources"]:
+            trust.config_path(collection["dir"], "[[sources]] dir", True)
+        if isinstance(sidebar := s["navigation"].get("sidebar"), str) and sidebar != "auto":
+            trust.config_path(sidebar, "[navigation] sidebar", True)
+        for name, p in s["profiles"].items():
+            for key in INCLUDE_FILES:
+                for path in p.get(key, []):
+                    trust.config_path(path, f"[profiles.{name}] {key}", True)
+            if p["template"] and p["template"] not in self.templates:
+                trust.config_path(p["template"], f"[profiles.{name}] template", True)
 
     # site ####################################################################
 
@@ -314,12 +439,13 @@ class Config:
     def filters(self) -> dict[str, Filter]:
         """The site's filters (``[filters.NAME]``, see :mod:`para.filters`), in order."""
         try:
-            local = bool(self.settings["site"].get("local-code", False))
-            res = {name: Filter.from_spec(name, spec, local) for name, spec in self.settings["filters"].items()}
+            res = {name: Filter.from_spec(name, spec, self.local_code) for name, spec in self.settings["filters"].items()}
             for f in res.values():
                 f.check()
         except (FilterError, ImportError, AttributeError) as e:
-            raise SettingsError(str(e)) from e
+            # (a module in the site's folder is the site's code)
+            hint = " (a module of the site's folder is imported only with [site] local-code = true)" if isinstance(e, ImportError) and not self.local_code else ""
+            raise SettingsError(f"[filters]: {e}{hint}") from e
         return res
 
     @cached_property
@@ -358,7 +484,7 @@ class Config:
                 label=p.get("label") or name.title(),
                 template=self.templates.get(p["template"]) or (Path(p["template"]) if p["template"] else None),
                 url=p["url"],
-                options=math_method(tuple(p["options"]) + writer_options(p)),
+                options=math_method(tuple(self._options(p["options"], f"[profiles.{name}] options")) + writer_options(p)),
                 filters=tuple(p["filters"]),
                 engine=p.get("engine", "typst") if p["to"] == "pdf" else "",
                 show_image=p["show-image"],
@@ -404,7 +530,8 @@ class Config:
 
     def pandoc_input_options(self, ext: str) -> List[str]:
         read = self.settings["read"]
-        return list(read["options"]) + list(read.get(ext.lstrip("."), {}).get("options", []))
+        name = ext.lstrip(".")
+        return self._options(read["options"], "[read] options", True) + self._options(read.get(name, {}).get("options", []), f"[read.{name}] options", True)
 
     def media_options(self, page: Page) -> Dict[str, Any]:
         """Options of :func:`para.apps.read_md_to_ast` resolving media for ``page``."""

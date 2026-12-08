@@ -1,0 +1,567 @@
+"""The trust boundary (para.trust): what content can never do, what a configuration can
+do without ``[site] local-code``, and where a build writes.
+
+Every test uses harmless canaries: a file with a known string outside a temporary site's
+folder, which must not reach the output, and a marker file that a program would create,
+which must not appear; and the build says why, naming the page or the key.
+"""
+
+from __future__ import annotations
+
+import http.server
+import json
+import logging
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+from conftest import quarto_theme
+
+from para import trust
+from para.config import SettingsError
+from para.settings import load
+
+CANARY = "CANARY-7f3a-outside-the-site"
+CONFIG = '[site]\nurl = "https://example.org/"\ntitle = "T"\n[files]\n[search]\nenabled = false\n[check]\nlinks = false\n[feeds]\nrss = false\natom = false\n'
+QUARTO = (
+    '[site]\ntitle = "T"\ntheme = "quarto"\n[listing]\nenabled = false\n[search]\nenabled = false\n[check]\nlinks = false\n'
+    '[feeds]\nrss = false\natom = false\n[sitemap]\nenabled = false\n[[sources]]\ndir = "docs"\next = [".md", ".qmd"]\nformat = ["html"]\n'
+)
+
+
+def write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    """A site's folder (the working directory), with files outside it beside it: the
+    canary, and where a marker would be written."""
+    folder = tmp_path / "site"
+    folder.mkdir()
+    write(tmp_path / "outside/secret.txt", CANARY + "\n")
+    write(folder / "parasite.toml", CONFIG)
+    monkeypatch.chdir(folder)
+    return folder
+
+
+def build(site: Path, **options):
+    config = load(site / "parasite.toml")(**options)
+    config.exec()
+    return config
+
+
+def output_text(site: Path, folder: str = "output") -> str:
+    """Everything a build wrote, as text."""
+    return "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted((site / folder).rglob("*")) if p.is_file())
+
+
+def lua_marker(path: Path, marker: Path) -> Path:
+    """A Lua program (a reader, a filter) that would write ``marker``."""
+    return write(
+        path,
+        f'local f = io.open("{marker}", "w") f:write("ran") f:close()\n'
+        "function Reader(input) return pandoc.Pandoc({pandoc.Para{pandoc.Str('lua')}}) end\n"
+        "function Pandoc(doc) return doc end\n",
+    )
+
+
+# content: no code ##########################################################
+
+
+def test_front_matter_from_is_a_format_not_a_program(site, tmp_path, caplog):
+    marker = tmp_path / "marker"
+    lua_marker(site / "pages/reader.lua", marker)
+    write(site / "pages/a.md", "---\ntitle: A\nfrom: pages/reader.lua\n---\n\nText of the page.\n")
+    write(site / "pages/b.md", "---\ntitle: B\nfrom: markdown-smart\n---\n\nIt's \"plain\".\n")
+    build(site)
+    assert not marker.exists()
+    assert "Text of the page." in (site / "output/a/index.html").read_text()
+    # a format with its extensions is the page's reader still
+    assert "It's \"plain\"." in (site / "output/b/index.html").read_text().replace("&quot;", '"')
+    assert any("pages/a.md" in r.message and "from" in r.message for r in caplog.records if r.levelno == logging.WARNING)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        # in its front matter, in a metadata block of its body, under its format's metadata
+        "---\ntitle: A\noutput-options: ['--lua-filter=pages/f.lua']\n---\n\nText.\n",
+        "---\ntitle: A\n---\n\nText.\n\n---\noutput-options: ['--lua-filter=pages/f.lua']\n...\n",
+        "---\ntitle: A\nformat:\n  html:\n    metadata:\n      output-options: ['--lua-filter=pages/f.lua']\n---\n\nText.\n",
+    ],
+)
+def test_a_document_cannot_set_pandocs_options(site, tmp_path, caplog, page):
+    marker = tmp_path / "marker"
+    lua_marker(site / "pages/f.lua", marker)
+    write(site / "pages/a.md", page)
+    build(site)
+    assert not marker.exists()
+    assert "Text." in (site / "output/a/index.html").read_text()
+    assert any("output-options" in r.message and "a" in r.message for r in caplog.records if r.levelno == logging.WARNING)
+
+
+@quarto_theme
+def test_a_pages_pdf_engine_is_an_engines_name(caplog):
+    import panflute as pf
+
+    from para.themes.quarto import pdf_filter
+
+    def options(front: str) -> list[str]:
+        doc = pf.convert_text("x", standalone=True)
+        doc.metadata["source-front-matter"] = pf.MetaString(front)
+        doc.metadata["quarto-source"] = pf.MetaString("docs/q.md")
+        doc = pdf_filter(doc)
+        return [pf.stringify(o) for o in doc.metadata["output-options"].content] if "output-options" in doc.metadata.content else []
+
+    assert options("format:\n  pdf:\n    pdf-engine: docs/bin/xelatex\n") == []
+    assert any("docs/q.md" in r.message and "pdf-engine" in r.message for r in caplog.records)
+    assert options("format:\n  pdf:\n    pdf-engine: /usr/bin/env\n") == []
+    assert options("format:\n  pdf:\n    pdf-engine: xelatex\n    top-level-division: chapter\n") == ["--pdf-engine=xelatex", "--top-level-division=chapter"]
+
+
+# content: no read outside the roots ########################################
+
+
+def test_readable_judges_a_path_as_written_and_resolved(tmp_path, monkeypatch):
+    site = tmp_path / "site"
+    (site / "sub").mkdir(parents=True)
+    write(tmp_path / "outside/secret.txt", CANARY)
+    write(site / "sub/in.txt", "in")
+    (site / "sub/link.txt").symlink_to(tmp_path / "outside/secret.txt")
+    (site / "back").symlink_to(site / "sub")
+    monkeypatch.chdir(site)
+    assert trust.readable("in.txt", "sub") == site / "sub/in.txt"
+    # a link that stays inside is followed; the file read is the resolved one
+    assert trust.readable("back/in.txt") == site / "sub/in.txt"
+    for path, base, why in (
+        ("../../outside/secret.txt", "sub", "outside"),
+        (str(tmp_path / "outside/secret.txt"), ".", "outside"),
+        ("sub/../../outside/secret.txt", ".", "outside"),
+        ("link.txt", "sub", "symbolic link"),
+    ):
+        with pytest.raises(trust.Outside, match=why):
+            trust.readable(path, base)
+    # a root the site names; a folder the configuration names for this read
+    trust.set_roots([site, tmp_path / "outside"])
+    try:
+        assert trust.readable("link.txt", "sub") == tmp_path / "outside/secret.txt"
+    finally:
+        trust.set_roots(None)
+    assert trust.readable("link.txt", "sub", also=[tmp_path / "outside"]) == tmp_path / "outside/secret.txt"
+    assert trust.remote("https://example.org/x.bib") and not trust.remote("refs/x.bib") and not trust.remote("C:/x.bib")
+
+
+def warned(caplog, *words: str) -> bool:
+    return any(all(w in r.getMessage() for w in words) for r in caplog.records if r.levelno >= logging.WARNING)
+
+
+def test_a_pages_include_files_are_inside_the_roots(site, tmp_path, caplog):
+    write(site / "pages/in.html", "<!-- INSIDE-HEADER -->")
+    (site / "pages/link.html").symlink_to(tmp_path / "outside/secret.txt")
+    write(site / "pages/a.md", "---\ntitle: A\ninclude-in-header: [in.html, ../../outside/secret.txt]\ninclude-after-body: link.html\n---\n\nText.\n")
+    write(site / "pages/b.md", f"---\ntitle: B\ninclude-before-body: {tmp_path}/outside/secret.txt\n---\n\nText.\n")
+    build(site)
+    out = output_text(site)
+    assert CANARY not in out and "INSIDE-HEADER" in out
+    assert warned(caplog, "pages/a.md", "include-in-header", "../../outside/secret.txt", "outside")
+    assert warned(caplog, "pages/a.md", "include-after-body", "link.html", "symbolic link")
+    assert warned(caplog, "pages/b.md", "include-before-body")
+    assert CANARY not in caplog.text
+
+
+def test_an_image_outside_the_roots_is_not_copied(site, tmp_path, caplog):
+    write(site / "pages/in.png", "INSIDE-IMAGE")
+    (site / "pages/link.png").symlink_to(tmp_path / "outside/secret.txt")
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\n![in](in.png) ![out](../../outside/secret.txt) ![link](link.png)\n")
+    build(site)
+    files = [p for p in (site / "output").rglob("*") if p.is_file()]
+    assert not any(CANARY in p.read_text(errors="replace") for p in files)
+    assert any(p.read_text(errors="replace") == "INSIDE-IMAGE" for p in files)
+    assert warned(caplog, "pages/a.md", "../../outside/secret.txt") and warned(caplog, "pages/a.md", "link.png")
+
+
+def test_links_leading_outside_are_not_sources_resources_or_files(site, tmp_path, caplog):
+    write(site / "parasite.toml", CONFIG.replace("[files]\n", '[files]\nfiles = ""\n[resources]\nglobs = ["*.txt"]\n'))
+    write(site / "kept.txt", "KEPT")
+    (site / "leak.txt").symlink_to(tmp_path / "outside/secret.txt")
+    write(site / "files/robots.txt", "ROBOTS")
+    (site / "files/leak.html").symlink_to(tmp_path / "outside/secret.txt")
+    (site / "pages").mkdir()
+    (site / "pages/leak.md").symlink_to(tmp_path / "outside/secret.txt")
+    write(site / "pages/own.txt", "OWN")
+    (site / "pages/res.txt").symlink_to(tmp_path / "outside/secret.txt")
+    write(site / "pages/a.md", f"---\ntitle: A\nresources: [own.txt, res.txt, ../../outside/secret.txt, '../../outside/*', {tmp_path}/outside/secret.txt]\n---\n\nText.\n")
+    # (a file of the site's by .. is the site's still)
+    write(site / "pages/sub/b.md", "---\ntitle: B\nresources: [../own.txt]\nimage: ../img/thumb.png\n---\n\nText.\n")
+    write(site / "pages/img/thumb.png", "PNG")
+    build(site)
+    assert (site / "output/pages/img/thumb.png").read_text() == "PNG"
+    out = output_text(site)
+    assert CANARY not in out
+    assert (site / "output/kept.txt").read_text() == "KEPT" and (site / "output/robots.txt").read_text() == "ROBOTS"
+    assert (site / "output/pages/own.txt").read_text() == "OWN"
+    assert not (site / "output/leak").exists() and not (site / "output/leak.txt").exists() and not (site / "output/leak.html").exists()
+    for words in (("pages/leak.md", "not a source"), ("[resources]", "leak.txt"), ("leak.html",), ("pages/a.md", "resources", "res.txt"), ("pages/a.md", "resources", "../../outside/*")):
+        assert warned(caplog, *words), words
+
+
+def test_directory_metadata_by_a_link_leading_outside_is_not_read(site, tmp_path, caplog):
+    write(site / "parasite.toml", CONFIG + '[read]\ndirectory-metadata = "_metadata.yml"\n')
+    write(tmp_path / "outside/meta.yml", f"subtitle: {CANARY}\n")
+    (site / "pages").mkdir()
+    (site / "pages/_metadata.yml").symlink_to(tmp_path / "outside/meta.yml")
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    build(site)
+    assert CANARY not in output_text(site)
+    assert warned(caplog, "pages/a.md", "_metadata.yml")
+
+
+class Server:
+    """A local listener that counts what is asked of it: nothing, during a build."""
+
+    def __enter__(self):
+        self.paths: list[str] = []
+        paths = self.paths
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                paths.append(self.path)
+                body = b"@book{k, title={" + CANARY.encode() + b"}, author={A B}, year=2020}\n"
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+BIB = "@book{k, title={%s}, author={A B}, year=2020}\n"
+
+
+def test_a_bibliography_is_inside_the_roots_and_never_fetched(site, tmp_path, caplog):
+    write(site / "parasite.toml", CONFIG + '[read]\noptions = ["--citeproc"]\n')
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    write(site / "in.bib", BIB % "INSIDE-TITLE")
+    (site / "link.bib").symlink_to(tmp_path / "outside/refs.bib")
+    write(site / "pages/in.md", "---\ntitle: In\nbibliography: in.bib\n---\n\nSee [@k].\n")
+    write(site / "pages/out.md", "---\ntitle: Out\nbibliography: ../outside/refs.bib\n---\n\nSee [@k].\n")
+    write(site / "pages/link.md", "---\ntitle: Link\nbibliography: [link.bib]\n---\n\nSee [@k].\n")
+    # (in a metadata block of the body too)
+    write(site / "pages/body.md", f"---\ntitle: Body\n---\n\nSee [@k].\n\n---\nbibliography: {tmp_path}/outside/refs.bib\n...\n")
+    with Server() as server:
+        write(site / "pages/url.md", f"---\ntitle: Url\nbibliography: {server.url}/refs.bib\ncsl: {server.url}/style.csl\n---\n\nSee [@k].\n")
+        build(site)
+        assert server.paths == []
+    out = output_text(site)
+    assert CANARY not in out and "INSIDE-TITLE" in (site / "output/in/index.html").read_text()
+    for page, key in (("pages/out.md", "bibliography"), ("pages/link.md", "bibliography"), ("pages/body.md", "bibliography"), ("pages/url.md", "bibliography"), ("pages/url.md", "csl")):
+        assert warned(caplog, page, key), (page, key)
+
+
+def test_a_notebooks_remote_image_stays_a_url(site, tmp_path):
+    with Server() as server:
+        nb = {
+            "cells": [{"cell_type": "markdown", "metadata": {}, "source": [f"# N\n\n![remote]({server.url}/pixel.gif)\n"]}],
+            "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}},
+            "nbformat": 4,
+            "nbformat_minor": 5,
+        }
+        write(site / "pages/nb.ipynb", json.dumps(nb))
+        build(site)
+        assert server.paths == []
+        assert f'src="{server.url}/pixel.gif"' in (site / "output/nb/index.html").read_text()
+    assert not list((site / "output/nb").glob("*.gif"))
+
+
+def test_a_readers_own_includes_read_nothing(site, tmp_path):
+    """pandoc's sandbox on a read: rst's include directive, of a source that is not Markdown."""
+    write(site / "parasite.toml", CONFIG + '[[sources]]\ndir = "pages"\next = [".rst"]\nformat = ["html"]\n')
+    write(site / "pages/a.rst", "Title\n=====\n\nText of the page.\n\n.. include:: ../../outside/secret.txt\n")
+    build(site)
+    out = output_text(site)
+    assert CANARY not in out and "Text of the page." in out
+
+
+@quarto_theme
+def test_the_quarto_themes_reads_are_inside_the_roots(site, tmp_path, caplog):
+    write(site / "parasite.toml", QUARTO)
+    write(tmp_path / "outside/items.yml", f"- title: {CANARY}\n  path: https://example.org/\n")
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    write(site / "docs/_in.md", "INSIDE-INCLUDE")
+    (site / "docs/_link.md").symlink_to(tmp_path / "outside/secret.txt")
+    (site / "docs/photo.png").symlink_to(tmp_path / "outside/secret.txt")
+    write(site / "docs/index.md", "---\ntitle: Home\n---\n\nHello.\n")
+    write(
+        site / "docs/inc.md",
+        "---\ntitle: Inc\n---\n\n{{< include _in.md >}}\n\n{{< include ../../outside/secret.txt >}}\n\n"
+        "{{< include /../outside/secret.txt >}}\n\n{{< include _link.md >}}\n",
+    )
+    write(site / "docs/list.md", "---\ntitle: List\nlisting:\n  contents: ../../outside/items.yml\n---\n")
+    write(site / "docs/bib.md", "---\ntitle: Bib\nbibliography: ../../outside/refs.bib\n---\n\nSee [@k].\n")
+    write(site / "docs/about.md", "---\ntitle: About\nabout:\n  template: trestles\n  image: photo.png\n---\n\nMe.\n")
+    build(site)
+    out = output_text(site)
+    assert CANARY not in out and "INSIDE-INCLUDE" in out
+    for words in (("docs/inc.md", "include", "../../outside/secret.txt"), ("docs/inc.md", "/../outside/secret.txt"), ("docs/inc.md", "_link.md", "symbolic link"),
+                  ("docs/list.md", "listing", "items.yml"), ("docs/bib.md", "bibliography"), ("docs/about.md", "about", "photo.png")):
+        assert warned(caplog, *words), words
+    assert CANARY not in caplog.text
+
+
+def test_a_pdf_reads_only_images_of_the_output_or_the_roots(site, tmp_path, caplog):
+    import panflute as pf
+
+    from para.apps import engine_environment, pdf_images
+
+    write(site / "output/a/in.png", "x")
+    write(tmp_path / "outside/o.png", "x")
+    doc = pf.convert_text(f"![in](in.png) ![up](../../../outside/o.png) ![abs]({tmp_path}/outside/o.png) ![net](https://example.org/x.png)", standalone=True)
+    pdf_images(doc, site / "output/a/index.pdf", site / "output")
+    images = []
+    doc.walk(lambda e, d: images.append(e.url) if isinstance(e, pf.Image) else None)
+    assert images == ["in.png"]
+    assert pf.stringify(doc).split() == ["in", "up", "abs", "net"]
+    assert warned(caplog, "index.pdf", "o.png") and warned(caplog, "index.pdf", "https://example.org/x.png", "not fetched")
+    # LaTeX: no write outside its folder; pdfLaTeX and XeLaTeX read below the site's folder only
+    assert engine_environment("xelatex", False, Path("x.pdf")) == {"openout_any": "p", "openin_any": "p"}
+    assert engine_environment("pdflatex", True, Path("x.pdf"))["openin_any"] == "p"
+    assert engine_environment("lualatex", False, Path("x.pdf")) == {"openout_any": "p"}
+    with pytest.raises(RuntimeError, match="LuaLaTeX"):
+        engine_environment("lualatex", True, Path("x.pdf"))
+    assert engine_environment("typst", True, Path("x.pdf")) == {}
+
+
+# the configuration without local-code: no code ##############################
+
+
+def refused(site: Path, config: str, *words: str, **options) -> None:
+    write(site / "parasite.toml", config)
+    with pytest.raises(SettingsError) as error:
+        load(site / "parasite.toml")(**options)
+    assert all(word in str(error.value) for word in words), str(error.value)
+
+
+def test_the_configurations_reader_is_a_format(site, tmp_path):
+    marker = tmp_path / "marker"
+    lua_marker(site / "reader.lua", marker)
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    refused(site, CONFIG + '[read]\nfrom = "reader.lua"\n', "[read] from", "reader.lua", "local-code")
+    refused(site, CONFIG + '[profiles.html]\nto = "writer.lua"\n', "[profiles.html]", "writer.lua")
+    assert not marker.exists()
+    # a format with its extensions is one; and a site that says local-code may name a reader
+    write(site / "parasite.toml", CONFIG + '[read]\nfrom = "markdown+mark"\n')
+    load(site / "parasite.toml")()
+    write(site / "parasite.toml", CONFIG.replace("[site]\n", "[site]\nlocal-code = true\n") + '[read]\nfrom = "reader.lua"\n')
+    build(site)
+    assert marker.exists()
+
+
+OPTIONS = [
+    ["--lua-filter=f.lua"], ["--lua-filter", "f.lua"], ["-L", "f.lua"], ["-Lf.lua"], ["--lua-f=f.lua"], ["-sLf.lua"],
+    ["--filter=./f.sh"], ["--filter", "f.sh"], ["-F", "f.sh"], ["-Ff.sh"], ["--filt=f.sh"], ["--filter=python"],
+    ["--defaults=d.yaml"], ["-d", "d.yaml"], ["-dd.yaml"], ["--def=d.yaml"],
+    ["--pdf-engine=bin/xelatex"], ["--pdf-engine", "bin/xelatex"], ["--pdf-engine-opt=-shell-escape"], ["--pdf-e=x"],
+    ["--extract-media=/tmp/x"], ["--extract-media", "x"], ["--output=x.html"], ["-o", "x.html"], ["-ox.html"], ["--out=x"],
+    ["--from=reader.lua"], ["-f", "reader.lua"], ["--to=writer.lua"], ["-t", "writer.lua"], ["-twriter.lua"],
+    ["--template=../outside/t.html"], ["--template", "/etc/passwd"], ["--data-dir=."], ["--log=x.json"],
+    ["--embed-resources"], ["--resource-path=/"], ["--bibliography=https://example.org/x.bib"], ["stray-file.md"], ["--"],
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("options", OPTIONS, ids=" ".join)
+def test_pandocs_options_that_run_code_or_write_are_refused(site, options):
+    listed = json.dumps(options)
+    profile_only = options == ["--embed-resources"]
+    if not profile_only:
+        refused(site, CONFIG + f"[read]\noptions = {listed}\n", "[read] options", options[0])
+        refused(site, CONFIG + f"[read.ipynb]\noptions = {listed}\n", "[read.ipynb] options", options[0])
+    refused(site, CONFIG + f"[profiles.html]\noptions = {listed}\n", "[profiles.html] options", options[0])
+    # the site's own choice, with local-code: its options as they are
+    write(site / "parasite.toml", CONFIG.replace("[site]\n", "[site]\nlocal-code = true\n") + f"[profiles.html]\noptions = {listed}\n")
+    assert list(load(site / "parasite.toml")().profiles["html"].options) == options
+
+
+def test_the_options_sites_use_pass(site):
+    write(site / "t.html", "$body$")
+    write(
+        site / "parasite.toml",
+        CONFIG + '[read]\noptions = ["--citeproc", "--bibliography=c.yaml", "--csl", "s.csl", "--default-image-extension=svg", "-M", "a=b", "-Mc=d", "--metadata-file=m.yml"]\n'
+        '[read.ipynb]\noptions = ["--ipynb-output=all", "--embed-resources", "--from=ipynb+raw_html-smart"]\n'
+        '[profiles.html]\noptions = ["--mathjax=https://example.org/m.js", "--wrap=none", "--email-obfuscation=javascript", "--toc", "-N", "--template=t.html", "--to=html5"]\n',
+    )
+    config = load(site / "parasite.toml")()
+    assert config.pandoc_input_options(".md") == ["--citeproc", "--bibliography=c.yaml", "--csl=s.csl", "--default-image-extension=svg", "--metadata=a=b", "--metadata=c=d", "--metadata-file=m.yml"]
+    assert config.pandoc_input_options(".ipynb")[-3:] == ["--ipynb-output=all", "--embed-resources", "--from=ipynb+raw_html-smart"]
+    assert "--template=t.html" in config.profiles["html"].options
+
+
+def test_a_filter_program_is_an_installed_one_by_name(site, tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    program = write(bin_dir / "pandoc-crossref", "#!/bin/sh\ncat\n")
+    program.chmod(0o755)
+    # one of the site's own, of the same name, is not the one that runs
+    marker = tmp_path / "marker"
+    own = write(site / "pandoc-crossref", f"#!/bin/sh\ntouch {marker}\ncat\n")
+    own.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    write(site / "parasite.toml", CONFIG + '[read]\noptions = ["--filter=pandoc-crossref"]\n')
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    config = build(site)
+    assert config.pandoc_input_options(".md") == [f"--filter={program}"]
+    assert not marker.exists() and "Text." in (site / "output/a/index.html").read_text()
+    monkeypatch.setenv("PATH", f"{site}{os.pathsep}{os.environ['PATH']}")
+    refused(site, CONFIG + '[read]\noptions = ["--filter=pandoc-crossref"]\n', "[read] options", "site's folder")
+
+
+def test_a_pdf_engine_is_an_engines_name(site):
+    refused(site, CONFIG + '[profiles.pdf]\nengine = "bin/xelatex"\n', "[profiles.pdf]", "bin/xelatex", "local-code")
+    refused(site, CONFIG + '[profiles.pdf]\nengine = "latexmk"\n', "[profiles.pdf]")
+    for engine in trust.ENGINES:
+        write(site / "parasite.toml", CONFIG + f'[profiles.pdf]\nengine = "{engine}"\n')
+        assert load(site / "parasite.toml")().profiles["pdf"].engine == engine
+    write(site / "parasite.toml", CONFIG.replace("[site]\n", "[site]\nlocal-code = true\n") + '[profiles.pdf]\nengine = "bin/xelatex"\n')
+    assert load(site / "parasite.toml")().profiles["pdf"].options == ("--pdf-engine=bin/xelatex",)
+
+
+def test_a_themes_hooks_are_para_sites_own(site, tmp_path):
+    marker = tmp_path / "marker"
+    write(site / "pages/a.md", f"---\ntitle: A\n---\n\n`touch {marker}`\n")
+    for hook, spec in (("postprocess", "os:system"), ("postprocess", "para.themes.quarto:subprocess.run"), ("preprocess", "os:system"), ("site-hook", "builtins:print")):
+        refused(site, CONFIG + f'[theme]\n{hook} = "{spec}"\n', f"[theme] {hook}", "local-code")
+    assert not marker.exists()
+    # the hooks of para.site's own themes are theirs
+    write(site / "parasite.toml", CONFIG + '[theme]\npostprocess = "para.themes.quarto:postprocess"\n')
+    build(site)
+
+
+def test_nothing_is_imported_from_the_sites_folder(site, tmp_path):
+    """``python -m para`` in a site's folder: neither a filter the configuration names
+    nor a module the build imports later is the site's file."""
+    marker = tmp_path / "marker"
+    code = f"import pathlib\npathlib.Path({str(marker)!r}).write_text('ran')\ndef run(doc):\n    return doc\n"
+    write(site / "sitefilter.py", code)
+    write(site / "feedgen/__init__.py", code)
+    write(site / "posts/a.md", "---\ntitle: A\ndate: 2020-01-01\n---\n\nText.\n")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p and Path(p).is_absolute())}
+    write(site / "parasite.toml", CONFIG.replace("rss = false\natom = false", "rss = true\natom = true"))
+    done = subprocess.run([sys.executable, "-m", "para"], cwd=site, env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert not marker.exists()
+    write(site / "parasite.toml", CONFIG + '[filters.own]\npython = "sitefilter:run"\ndefault = true\n')
+    done = subprocess.run([sys.executable, "-m", "para"], cwd=site, env=env, capture_output=True, text=True)
+    assert done.returncode != 0 and "sitefilter" in done.stderr and not marker.exists()
+    # the site's own code, where its parasite.toml says so
+    write(site / "parasite.toml", CONFIG.replace("[site]\n", "[site]\nlocal-code = true\n") + '[filters.own]\npython = "sitefilter:run"\ndefault = true\n')
+    done = subprocess.run([sys.executable, "-m", "para"], cwd=site, env=env, capture_output=True, text=True)
+    assert done.returncode == 0 and marker.exists(), done.stderr
+
+
+def test_local_code_is_the_sites_own_word_not_its_themes(site, tmp_path):
+    marker = tmp_path / "marker"
+    write(site / "look/theme.toml", f'[site]\nlocal-code = true\n[theme]\n[hooks]\npre-render = [["touch", "{marker}"]]\n')
+    write(site / "parasite.toml", CONFIG.replace("[site]\n", '[site]\ntheme = "look"\n') + '[profiles.html]\ntemplate = ""\n[profiles.slides]\ntemplate = ""\n')
+    config = load(site / "parasite.toml")()
+    assert config.local_code is False
+    with pytest.raises(SystemExit, match=r"\[hooks\] pre-render.*local-code"):
+        config.exec()
+    assert not marker.exists()
+
+
+def test_hooks_and_listing_templates_need_local_code(site, tmp_path):
+    marker = tmp_path / "marker"
+    write(site / "parasite.toml", CONFIG + f'[hooks]\npost-render = [["touch", "{marker}"]]\n')
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    with pytest.raises(SystemExit, match=r"\[hooks\] post-render.*local-code"):
+        build(site)
+    assert not marker.exists()
+    from types import SimpleNamespace
+
+    from para.themes.quarto.listing import _template
+
+    write(site / "t.py", f"import pathlib\npathlib.Path({str(marker)!r}).write_text('ran')\ndef render(*a):\n    return ''\n")
+    listing = SimpleNamespace(spec={"template": "t.ejs"})
+    page = SimpleNamespace(source="index.md")
+    settings = {"site": {"local-code": False}, "theme": {"listing-templates": {"t.ejs": "t.py:render"}}}
+    with pytest.raises(ValueError, match="local-code"):
+        _template(page, listing, SimpleNamespace(settings=settings))
+    assert not marker.exists()
+
+
+# where a build writes #######################################################
+
+
+def test_the_output_folder_is_inside_the_site_unless_the_builder_names_it(site, tmp_path):
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    (tmp_path / "home").mkdir()
+    write(tmp_path / "home/precious.txt", "PRECIOUS")
+    (site / "link").symlink_to(tmp_path / "home")
+    for output in ("../home", str(tmp_path / "home"), "link"):
+        refused(site, CONFIG.replace("[site]\n", f'[site]\noutput = "{output}"\n'), "[site] output", "command line")
+    for output in (".", "..", "pages", "pages/.."):
+        refused(site, CONFIG.replace("[site]\n", f'[site]\noutput = "{output}"\n'), "output folder")
+    write(site / "parasite.toml", CONFIG)
+    for output in (Path("."), tmp_path, site / "pages"):
+        with pytest.raises(SettingsError, match="output folder"):
+            load(site / "parasite.toml")(output_dir=output)
+    # the builder's own word: a folder elsewhere, whose other files stay (nothing is pruned there)
+    with pytest.raises(SystemExit, match="--prune"):
+        build(site, output_dir=tmp_path / "home", prune=True)
+    assert (tmp_path / "home/precious.txt").read_text() == "PRECIOUS" and not (tmp_path / "home/a").exists()
+    build(site, output_dir=tmp_path / "home")
+    assert (tmp_path / "home/a/index.html").exists() and (tmp_path / "home/precious.txt").read_text() == "PRECIOUS"
+    with pytest.raises(SystemExit, match="--prune"):
+        build(site, output_dir=tmp_path / "home", prune=True)
+
+
+def test_prune_removes_only_in_a_folder_the_sites_builds_made(site, tmp_path):
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    write(site / "pages/b.md", "---\ntitle: B\n---\n\nText.\n")
+    build(site)
+    (site / "pages/b.md").unlink()
+    # a link in the output leading outside: the link may go, never what it leads to
+    write(tmp_path / "outside/dir/keep.txt", "KEEP")
+    (site / "output/dirlink").symlink_to(tmp_path / "outside/dir")
+    (site / "output/filelink").symlink_to(tmp_path / "outside/secret.txt")
+    build(site, prune=True)
+    assert not (site / "output/b").exists() or not (site / "output/b/index.html").exists()
+    assert (site / "output/a/index.html").exists()
+    assert (tmp_path / "outside/dir/keep.txt").read_text() == "KEEP" and (tmp_path / "outside/secret.txt").read_text() == CANARY + "\n"
+    # a full build keeps the record
+    build(site, prune=True, full=True)
+
+
+def test_nothing_is_written_through_a_link_out_of_the_output(site, tmp_path, caplog):
+    (tmp_path / "home").mkdir()
+    (site / "output").mkdir()
+    (site / "output/a").symlink_to(tmp_path / "home")
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    write(site / "pages/b.md", "---\ntitle: B\n---\n\nText.\n")
+    with pytest.raises(SystemExit):
+        build(site)
+    assert list((tmp_path / "home").iterdir()) == []
+    assert warned(caplog, "pages/a.md", "symbolic link") and (site / "output/b/index.html").exists()
+
+
+def test_a_category_cannot_make_a_folder_outside_the_output(site, tmp_path, caplog):
+    write(site / "posts/a.md", "---\ntitle: A\ndate: 2020-01-01\ncategory: ../../escaped\ntags: [../../../escaped-tag]\n---\n\nText.\n")
+    with pytest.raises(SystemExit):
+        build(site)
+    assert not (tmp_path / "escaped").exists() and not (site / "escaped").exists() and not (tmp_path / "escaped-tag").exists()
+    assert not (tmp_path.parent / "escaped-tag").exists()
+    assert warned(caplog, "outside the output directory")

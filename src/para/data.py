@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 import panflute as pf
 from panflute.tools import convert_text
 
+from . import trust
 from .lang import tag
 
 if TYPE_CHECKING:
@@ -446,7 +447,13 @@ def sources(folder: Path, ext: str, skip: set[Path]) -> list[Path]:
     for dirpath, dirnames, filenames in os.walk(folder):
         here = Path(dirpath)
         dirnames[:] = [n for n in dirnames if not n.startswith(".") and (here / n).resolve() not in skip]
-        res += [here / n for n in filenames if n.endswith(ext) and not n.startswith(".")]
+        for n in filenames:
+            if n.endswith(ext) and not n.startswith("."):
+                # (a link to a file elsewhere would publish that file as a page)
+                if trust.is_readable(here / n, also=[folder]):
+                    res.append(here / n)
+                else:
+                    logger.warning("%s: a symbolic link leads outside the site's read roots: not a source", here / n)
     return sorted(res)
 
 

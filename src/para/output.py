@@ -26,6 +26,8 @@ from logging import getLogger
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import trust
+
 if TYPE_CHECKING:
     from typing import Union
 
@@ -92,6 +94,9 @@ class OutputClash(RuntimeError):
 class Output:
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
+        self._real = os.path.realpath(self.root)
+        # folders known to be the output's own (no symbolic link leading out of it)
+        self._inside: set[str] = set()
         self._owners: dict[str, str] = {}
         self._lock = threading.Lock()
         self.written = 0
@@ -107,6 +112,13 @@ class Output:
         key = self._key(path)
         if key.startswith("../"):
             raise OutputClash(f"{owner} writes {path}, outside the output directory {self.root}")
+        # nor through a symbolic link in the output directory that leads out of it
+        folder = os.path.dirname(os.path.join(self.root, key))
+        if folder not in self._inside:
+            real = os.path.realpath(folder)
+            if real != self._real and not real.startswith(self._real.rstrip(os.sep) + os.sep):
+                raise OutputClash(f"{owner} writes {path} through a symbolic link that leads outside the output directory {self.root}")
+            self._inside.add(folder)
         with self._lock:
             previous = self._owners.setdefault(key, owner)
         if previous != owner:
@@ -154,11 +166,15 @@ class Output:
 
     def claim_tree(self, src: Path, dest: Path, owner: str) -> list[tuple[Path, Path]]:
         """Claim the files of the folder ``src`` as copied to ``dest``; the pairs (source,
-        output path), to :meth:`copy`."""
+        output path), to :meth:`copy`. A file that a symbolic link leads out of ``src``
+        and of the site's read roots is left out, with a warning."""
         pairs = []
         for dirpath, _, filenames in os.walk(src):
             for name in filenames:
                 path = Path(dirpath) / name
+                if not trust.is_readable(path, also=[src]):
+                    logger.warning("%s: %s: a symbolic link leads outside the site's read roots, left out", owner, path)
+                    continue
                 pairs.append((path, dest / path.relative_to(src)))
                 self.claim(pairs[-1][1], owner)
         return pairs

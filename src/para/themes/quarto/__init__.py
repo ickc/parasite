@@ -33,6 +33,7 @@ from __future__ import annotations
 import functools
 import html
 import json
+import logging
 import posixpath
 import re
 import subprocess  # nosec
@@ -42,10 +43,14 @@ from typing import TYPE_CHECKING
 
 import panflute as pf
 
+from para import trust
+
 from . import ansi
 
 if TYPE_CHECKING:
-    from typing import Callable, Iterable
+    from typing import Any, Callable, Iterable
+
+logger = logging.getLogger(__name__)
 
 
 def _inline_html(elems: Iterable[pf.Element]) -> str:
@@ -384,7 +389,7 @@ def social_meta(doc: pf.Doc, og: bool = True, twitter: bool = False, fallback: b
         # (a local URL's spaces as they are, as the page's own links)
         image = unquote(image)
         rel = image.lstrip("/") if image.startswith("/") else posixpath.normpath(posixpath.join(folder, image))
-        size = _image_size(Path(rel))
+        size = _image_size(Path(rel)) if trust.is_readable(rel) else None
         image = url.rstrip("/") + "/" + rel
     if image:
         tags.append(("image", image))
@@ -750,17 +755,31 @@ def notebook_markdown(text: str, media: dict[str, bytes] | None = None) -> str:
     return "\n\n".join(out) + "\n"
 
 
-def preprocess(text: str, path: Path, depth: int = 0, main: Path | None = None) -> str | tuple[str, str, dict[str, bytes]]:
+# what a page's includes may come to, all told (characters): the largest Markdown file
+# among the sites this theme was written for is under 1 MB, the largest page a third of it
+INCLUDE_LIMIT = 64 * 1024 * 1024
+
+
+def preprocess(
+    text: str, path: Path, depth: int = 0, main: Path | None = None, chain: tuple[Path, ...] = (), spent: list[int] | None = None
+) -> str | tuple[str, str, dict[str, bytes]]:
     """Quarto's ``{{< include file >}}``: the file's text, from the including file's
     folder, else from the page's (``main``, as Quarto finds an included file's own
     includes), or ``/file`` from the site's; inside code blocks too but not inline code,
     its own includes expanded; a notebook as Quarto's Markdown (:func:`notebook_markdown`),
-    with its format and its outputs' images."""
+    with its format and its outputs' images. An included file is inside the site's read
+    roots (else it is left out, with a warning); one that includes itself (``chain``, the
+    files being included) or a page whose includes come to more than
+    :data:`INCLUDE_LIMIT` (``spent``) is an error."""
     if path.suffix == ".ipynb":
         # (and its outputs' images, for the page's folder)
         media: dict[str, bytes] = {}
         return notebook_markdown(text, media), "markdown", media
     from para import deps
+
+    page = main or path
+    chain = (*chain, path.resolve())
+    spent = [0] if spent is None else spent
 
     def expand(match: re.Match[str]) -> str:
         # not in inline code (an odd number of backticks before it on its line)
@@ -768,13 +787,26 @@ def preprocess(text: str, path: Path, depth: int = 0, main: Path | None = None) 
         if line.count("`") % 2 and not line.lstrip().startswith("```"):
             return match.group(0)
         name = match.group(1).strip("'\"")
-        # from the project's root (the site's folder) if it starts with /
-        target = (Path.cwd() / name.lstrip("/") if name.startswith("/") else path.parent / name).resolve()
-        if not target.exists() and main is not None and not name.startswith("/"):
-            target = (main.parent / name).resolve()
+        try:
+            # from the project's root (the site's folder) if it starts with /; inside the
+            # site's read roots, as written and by its symbolic links (para.trust)
+            target = trust.readable(name.lstrip("/"), Path.cwd()) if name.startswith("/") else trust.readable(name, path.parent)
+            if not target.exists() and main is not None and not name.startswith("/"):
+                target = trust.readable(name, main.parent)
+        except trust.Outside as e:
+            logger.warning("%s: include %s: %s, left out", page, name, e)
+            return ""
+        if target in chain:
+            raise ValueError(f"{page}: include {name}: the file includes itself (through {path})")
         deps.touch(target)
-        included = target.read_text(encoding="utf-8")
-        return preprocess(included, target, depth + 1, main or path) if depth < 10 else included
+        try:
+            included = target.read_text(encoding="utf-8")
+        except OSError as e:
+            raise ValueError(f"{page}: include {name}: {e.strerror or e}") from e
+        spent[0] += len(included)
+        if spent[0] > INCLUDE_LIMIT:
+            raise ValueError(f"{page}: its includes come to more than {INCLUDE_LIMIT >> 20} MB")
+        return preprocess(included, target, depth + 1, page, chain, spent) if depth < 10 else included
 
     text = INCLUDE.sub(expand, text)
     if depth == 0:
@@ -1818,8 +1850,12 @@ def pdf_filter(doc: pf.Doc) -> pf.Doc:
     set_default("toc-title", pf.MetaString("Table of contents"))
     extra = []
     if engine := options.get("pdf-engine"):
-        extra.append(f"--pdf-engine={engine}")
-    if division := options.get("top-level-division"):
+        # a page chooses among the engines by name: a path would be a program of its own
+        try:
+            extra.append(f"--pdf-engine={trust.engine_name(engine)}")
+        except trust.Refused as e:
+            logger.warning("%s: format: pdf: pdf-engine: %s: the profile's engine is used", _meta_text(doc, "quarto-source") or "a page", e)
+    if (division := options.get("top-level-division")) in ("default", "section", "chapter", "part"):
         extra.append(f"--top-level-division={division}")
     numbered = options.get("number-sections", doc.get_metadata("number-sections", False))
     if numbered and numbered not in ("false", "no"):
@@ -2137,7 +2173,7 @@ def typst_filter(doc: pf.Doc) -> pf.Doc:
             meta["header-includes"] = pf.MetaList(block)
     # code in Quarto's highlighting style (its arrow-light), as its PDFs have it
     extra = [f"--pdf-engine-opt=--package-path={TYPST_PACKAGES}", f"--highlight-style={ARROW_LIGHT}"]
-    if standard := str(doc.get_metadata("pdf-standard", "") or ""):
+    if re.fullmatch(r"[A-Za-z0-9.-]+", standard := str(doc.get_metadata("pdf-standard", "") or "")):
         extra.append(f"--pdf-engine-opt=--pdf-standard={standard}")
     meta["output-options"] = pf.MetaList(*(pf.MetaString(e) for e in extra))
     return doc
@@ -2460,7 +2496,11 @@ def citation_appendix(doc: pf.Doc) -> str | None:
             ["pandoc", "-f", "csljson", "-t", "biblatex", str(data)], capture_output=True, text=True, check=True
         ).stdout
         csl = str(doc.get_metadata("csl", "") or "")
-        args = ["pandoc", "-f", "markdown", "-t", "html", "--citeproc", f"--bibliography={data}"] + ([f"--csl={csl}"] if csl else [])
+        # (the page's style: a file inside the site's read roots, never fetched)
+        if csl and (trust.remote(csl) or not trust.is_readable(csl)):
+            logger.warning("%s: csl: %s is a URL or outside the site's read roots: pandoc's own style is used", _meta_text(doc, "quarto-source") or "a page", csl)
+            csl = ""
+        args = ["pandoc", "-f", "markdown", "-t", "html", "--sandbox", "--citeproc", f"--bibliography={data}"] + ([f"--csl={csl}"] if csl else [])
         made = subprocess.run(args, input='---\nnocite: "@*"\n---\n', capture_output=True, text=True, check=True).stdout  # nosec
     entry = re.search(r'<div id="ref-[^"]*" class="csl-entry" role="listitem">\n?(.*?)</div>', made, re.S)
     cite = entry.group(1) if entry else ""

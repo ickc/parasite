@@ -98,9 +98,11 @@ def test_dates_and_title_block():
     assert doc.get_metadata("quarto-title-block") is False
 
 
-def test_include(tmp_path):
+def test_include(tmp_path, monkeypatch):
     from para.themes.quarto import preprocess
 
+    # (the site's folder, which a page's includes are read inside)
+    monkeypatch.chdir(tmp_path)
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub/a.py").write_text("print(1)\n")
     (tmp_path / "sub/b.md").write_text("{{< include a.py >}}")
@@ -260,6 +262,30 @@ def test_typst_floats_and_references():
     # sections not numbered: a link with the section's title
     _, out = typst(TYPST_FLOATS)
     assert "#link(<sec-s>)[Section\u00a0S]" in out and "#ref(<eq-a>, supplement: [Equation])" in out
+
+
+def test_an_include_of_itself_or_too_large_is_an_error(tmp_path, monkeypatch):
+    import pytest
+
+    from para.themes import quarto
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.md").write_text("A {{< include b.md >}}")
+    (tmp_path / "b.md").write_text("B {{< include a.md >}}")
+    (tmp_path / "self.md").write_text("S {{< include self.md >}} {{< include self.md >}}")
+    with pytest.raises(ValueError, match="page.qmd: include a.md: the file includes itself"):
+        quarto.preprocess("{{< include a.md >}}", tmp_path / "page.qmd")
+    with pytest.raises(ValueError, match="includes itself"):
+        quarto.preprocess("{{< include self.md >}}", tmp_path / "page.qmd")
+    # the same file twice is no cycle; what a page's includes come to has a limit
+    (tmp_path / "leaf.md").write_text("x" * 100)
+    (tmp_path / "twice.md").write_text("{{< include leaf.md >}}{{< include leaf.md >}}")
+    assert quarto.preprocess("{{< include twice.md >}}{{< include twice.md >}}", tmp_path / "page.qmd") == "x" * 400
+    monkeypatch.setattr(quarto, "INCLUDE_LIMIT", 300)
+    with pytest.raises(ValueError, match="page.qmd: its includes come to more than"):
+        quarto.preprocess("{{< include twice.md >}}{{< include twice.md >}}", tmp_path / "page.qmd")
+    with pytest.raises(ValueError, match="page.qmd: include missing.md: No such file"):
+        quarto.preprocess("{{< include missing.md >}}", tmp_path / "page.qmd")
 
 
 def test_a_formats_includes_leave_the_front_matter_as_written():

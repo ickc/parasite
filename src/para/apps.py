@@ -25,6 +25,7 @@ from .media import (
     rebase_relative_urls,
     relative_root_urls,
 )
+from . import trust
 from .data import MARKDOWN_EXTS, format_csl, front_matter_text
 from .deps import touch
 from .filters import LuaContext, chosen, lua_filter_args, run
@@ -147,15 +148,31 @@ FILTER_OPTIONS = ("--filter", "-F", "--lua-filter", "-L", "--bibliography", "--c
 FILTER_FLAGS = ("--citeproc", "-C")
 
 
-def split_filter_options(options: List[str]) -> tuple[List[str], List[str]]:
-    """``options`` as (the reader's, the filters'): see :data:`FILTER_OPTIONS`."""
+# of those, the ones that only set metadata: a reader reads them as well
+METADATA_OPTIONS = ("--metadata", "-M", "--metadata-file")
+# metadata naming files that citeproc reads (or fetches) itself, whatever pandoc's sandbox
+CITATION_KEYS = ("bibliography", "csl", "citation-abbreviations")
+# metadata that only a render filter sets, for the call that writes its output (pandoc's
+# options): never a document's own
+RENDER_KEYS = ("output-options",)
+
+
+def split_filter_options(options: List[str], metadata: bool = True) -> tuple[List[str], List[str]]:
+    """``options`` as (the reader's, the filters'): see :data:`FILTER_OPTIONS`; with
+    ``metadata`` False, those that set metadata stay the reader's."""
     reader: List[str] = []
     filters: List[str] = []
     it = iter(options)
     for option in it:
         name = option.split("=", 1)[0]
+        if not name.startswith("--") and len(name) > 2:
+            name = name[:2]
         if option in FILTER_FLAGS:
             filters.append(option)
+        elif name in FILTER_OPTIONS and not metadata and name in METADATA_OPTIONS:
+            reader.append(option)
+            if "=" not in option and not (not name.startswith("--") and len(option) > 2):
+                reader.append(next(it))
         elif name in FILTER_OPTIONS:
             filters.append(option)
             if "=" not in option and not (name.startswith("-") and not name.startswith("--") and len(option) > 2):
@@ -182,6 +199,7 @@ def read_md_to_ast(
     lua_api: str = "",
     citeproc_auto: bool = False,
     markdown_from: str = "",
+    sandbox: bool = False,
 ) -> pf.elements.Doc:
     """Read from markdown to panflute AST
 
@@ -202,6 +220,12 @@ def read_md_to_ast(
     ``citeproc_auto`` runs citeproc on a source whose front matter names a bibliography.
     ``markdown_from`` reads a Markdown source (the site's ``[read] from``) unless its
     front matter names its own reader.
+    ``sandbox`` runs the site's filters under pandoc's ``--sandbox`` too (the read itself
+    always is: a reader's own includes, rst's or LaTeX's, read nothing, and nothing is
+    fetched).
+    What the source names is read inside the site's read roots only (:mod:`para.trust`):
+    its include files, its bibliography and citation style, its media; a file outside is
+    left out, with a warning.
     ``filters`` is the site's allow-list: the read filters the document chooses run
     after pandoc's (see :mod:`para.filters`).
     ``extra_options`` are the page's own pandoc options (its language, its primary's
@@ -227,12 +251,17 @@ def read_md_to_ast(
     front = front_matter_text(text) if input_format.startswith("markdown") else None
     if front is not None and re.search(r"^from\s*:", front, re.M):
         # the source's own reader, with its extensions (front matter `from`, as Quarto reads it)
-        meta = convert_text(text, input_format=input_format, standalone=True).get_metadata("from", None)
+        meta = convert_text(text, input_format=input_format, standalone=True, extra_args=["--sandbox"]).get_metadata("from", None)
         if isinstance(meta, str) and meta.strip():
-            input_format = meta.strip()
+            try:
+                # one of pandoc's formats: a path would be a custom reader, a program
+                input_format = trust.format_name(meta.strip())
+            except trust.Refused as e:
+                logger.warning("%s: from: %s: read as %s", path, e, input_format)
     # comments in a source are notes, not content: and commented-out drafts
-    # (`<!-- … -- … -->`) would make the page ill-formed
-    options = ["--strip-comments"] + pandoc_options(ext) + list(extra_options)
+    # (`<!-- … -- … -->`) would make the page ill-formed. pandoc's sandbox: the reader
+    # reads the source alone (no include of rst's, org's or LaTeX's), and fetches nothing
+    options = ["--sandbox", "--strip-comments"] + pandoc_options(ext) + list(extra_options)
     if citeproc_auto and front is not None and re.search(r"^bibliography\s*:", front, re.M):
         # citations resolved where the source has a bibliography (Quarto's), which is
         # named from the source's folder (pandoc reads the text from stdin), and linked
@@ -252,17 +281,27 @@ def read_md_to_ast(
         # the output's own citation style (format: NAME: csl:), from the source's folder
         if input_format.startswith("markdown") and (csl := format_csl(text).get(select.name)):
             # (else from the site's folder, as Quarto finds it)
-            found = path.parent / csl if (path.parent / csl).exists() else Path(csl)
-            extra_args = [*extra_args, f"--csl={found.resolve()}"]
+            if (file := _page_file(csl, path, f"format: {select.name}: csl", [path.parent, Path(".")])) is not None:
+                extra_args = [*extra_args, f"--csl={file}"]
         text = select_text(text, select)
-    if select is None or input_format != "ipynb":
-        doc = convert_text(text, input_format=input_format, standalone=True, extra_args=extra_args)
-    else:
+    # the reader first, then pandoc's filters (crossref, citeproc) in a call of their own
+    # on what it read: between them, what the document's metadata may not say is taken out
+    notebook = select is not None and input_format == "ipynb"
+    reader, after = split_filter_options(extra_args, metadata=notebook)
+    doc = convert_text(text, input_format=input_format, standalone=True, extra_args=reader)
+    if notebook:
         # a notebook's cells are JSON: selected on its AST, before pandoc's filters
-        reader, filters = split_filter_options(extra_args)
-        doc = convert_text(text, input_format=input_format, standalone=True, extra_args=reader)
         doc = select_content(doc, select)
-        doc = convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=filters)
+    for key in RENDER_KEYS:
+        if key in doc.metadata.content:
+            logger.warning("%s: %s is a render filter's to set, not a document's: left out", path, key)
+            del doc.metadata[key]
+    if after:
+        # (citeproc finds a document's bibliography where pandoc finds its resources)
+        resource_path = [o for o in reader if o.startswith("--resource-path=")][-1:]
+        bases = [Path(b) for b in resource_path[0].partition("=")[2].split(os.pathsep)] if resource_path else [Path(".")]
+        _check_citation_files(doc, path, bases)
+        doc = convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=[*after, *resource_path])
     shift_headings(doc)
     # the page's own include files (Quarto's keys), from its folder: kept apart, put after
     # the profile's when the page is rendered
@@ -271,8 +310,7 @@ def read_md_to_ast(
         files = value if isinstance(value, list) else [value] if isinstance(value, str) else []
         texts = []
         for name in files:
-            if isinstance(name, str):
-                file = (path.parent / name).resolve()
+            if isinstance(name, str) and (file := _page_file(name, path, key)) is not None:
                 touch(file)
                 if file.is_file():
                     texts.append(file.read_text(encoding="utf-8"))
@@ -299,12 +337,12 @@ def read_md_to_ast(
     context = LuaContext(str(path.resolve()), str(Path.cwd()), lua_api)
     chain = chosen(filters, "read", doc.get_metadata("filters"), str(path), ext=ext)
     if out_dir is None or not any(f.lua for f in chain):
-        doc = run(chain, doc, context)
+        doc = run(chain, doc, context, sandbox=sandbox)
     else:
         # what its Lua filters leave in pandoc's media bag (a notebook's outputs that an
         # include read): the images the document still names, next to the page
         with tempfile.TemporaryDirectory() as bag:
-            doc = run(chain, doc, context, media_dir=Path(bag))
+            doc = run(chain, doc, context, media_dir=Path(bag), sandbox=sandbox)
             doc = localize_bag_media(doc, Path(bag), out_dir, convert_pdf=convert_pdf_media, claim=claim)
     if out_dir is not None:
         doc = relative_root_urls(doc, out_dir, output_dir)
@@ -315,6 +353,45 @@ def read_md_to_ast(
         # Quarto's format: NAME: include-in-header text)
         doc.metadata["source-front-matter"] = pf.MetaString(written)
     return doc
+
+
+def _page_file(name: str, page: Path, key: str, bases: Optional[Sequence[Path]] = None) -> Optional[Path]:
+    """The file ``name`` that ``page`` names under ``key``, resolved, if it is one a page
+    may read: not a URL (nothing is fetched), and inside the site's read roots
+    (:func:`para.trust.readable`) from the page's folder, or from the first of ``bases``
+    where it exists (as pandoc looks for a resource), none before it leading outside. Else
+    None, with a warning naming the page, the key and the path as written."""
+    if trust.remote(name):
+        logger.warning("%s: %s: %s is a URL: nothing is fetched during a build, left out", page, key, name)
+        return None
+    file = None
+    try:
+        for base in bases or [page.parent]:
+            file = trust.readable(name, base)
+            if file.exists():
+                break
+    except trust.Outside as e:
+        logger.warning("%s: %s: %s: %s, left out", page, key, name, e)
+        return None
+    return file
+
+
+def _check_citation_files(doc: pf.Doc, page: Path, bases: Sequence[Path]) -> None:
+    """Take out of ``doc``'s metadata the bibliography, citation style and abbreviations
+    that citeproc may not read for ``page`` (:func:`_page_file`; ``bases``, where pandoc
+    looks for them): citeproc reads, and fetches, outside pandoc's sandbox."""
+    for key in CITATION_KEYS:
+        value = doc.metadata.content.get(key)
+        if value is None:
+            continue
+        items = list(value.content) if isinstance(value, pf.MetaList) else [value]
+        kept = [item for item in items if isinstance(item, (pf.MetaMap, pf.MetaList)) or _page_file(pf.stringify(item), page, key, bases) is not None]
+        if len(kept) == len(items):
+            continue
+        if kept:
+            doc.metadata[key] = pf.MetaList(*kept) if isinstance(value, pf.MetaList) else kept[0]
+        else:
+            del doc.metadata[key]
 
 
 def shift_headings(doc: pf.Doc) -> None:
@@ -352,7 +429,67 @@ def pre_render(ast: pf.Doc, profile: Profile, out_path: Path, config: Config, co
     chain = chosen(config.filters, "pre-render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
     if not chain:
         return ast
-    return run(chain, ast, dataclasses.replace(context, format=fmt) if context is not None else None)
+    return run(chain, ast, dataclasses.replace(context, format=fmt) if context is not None else None, sandbox=config.sandbox)
+
+
+def render_options(ast: pf.Doc) -> List[str]:
+    """pandoc's options a render filter added for this output (``output-options``, a
+    theme's: its highlighting style, a PDF's engine), taken out of the metadata."""
+    extra = ast.metadata.content.get("output-options")
+    if extra is None:
+        return []
+    del ast.metadata["output-options"]
+    return [pf.stringify(o) for o in extra.content] if isinstance(extra, pf.MetaList) else []
+
+
+def own_metadata(ast: pf.Doc, where: Path) -> None:
+    """Before an output's filters run: ``ast`` without the metadata that is theirs to set
+    (:data:`RENDER_KEYS`). A document cannot set it by then, in its front matter, a
+    metadata block of its body, an included file or its ``format: NAME: metadata:``."""
+    for key in RENDER_KEYS:
+        if key in ast.metadata.content:
+            logger.warning("%s: %s is a render filter's to set, not a document's: left out", where, key)
+            del ast.metadata[key]
+
+
+def pdf_images(ast: pf.Doc, out_path: Path, output_dir: Path) -> None:
+    """Before a PDF is written: pandoc itself reads every image ``ast`` names (and would
+    fetch one from the network). One that is not a file inside the output folder or the
+    site's read roots, from the page's folder, is left out: its text stays."""
+
+    def action(elem: pf.Element, doc: pf.Doc):
+        if not isinstance(elem, pf.Image) or elem.url.startswith("data:"):
+            return None
+        from urllib.parse import unquote, urlsplit
+
+        if trust.remote(elem.url):
+            logger.warning("%s: the image %s is not fetched (nothing is, during a build): left out", out_path, elem.url)
+        else:
+            try:
+                trust.readable(unquote(urlsplit(elem.url).path), out_path.parent, also=[output_dir])
+                return None
+            except trust.Outside as e:
+                logger.warning("%s: the image %s: %s, left out", out_path, elem.url, e)
+        return pf.Span(*elem.content)
+
+    ast.walk(action)
+
+
+def engine_environment(engine: str, sandbox: bool, where: Path) -> dict[str, str]:
+    """The environment a PDF engine runs in. LaTeX writes only below its output folder
+    (``openout_any``, TeX Live's default made sure of) and runs no program; pdfLaTeX and
+    XeLaTeX read only below the working directory and in TeX's own trees
+    (``openin_any``: no absolute path, no ``..``). LuaLaTeX cannot run so (its font
+    loader reads its own files by their full paths, under the same rule): it reads what
+    the document's LaTeX names, so under ``sandbox`` it is refused. Typst reads inside
+    the working directory, its root (pandoc compiles a file it writes there)."""
+    if engine not in trust.LATEX_ENGINES:
+        return {}
+    if engine == "lualatex":
+        if sandbox:
+            raise RuntimeError(f"{where}: --sandbox: LuaLaTeX cannot be kept from reading files outside the site's folder (use pdflatex, xelatex or typst)")
+        return {"openout_any": "p"}
+    return {"openout_any": "p", "openin_any": "p"}
 
 
 def profile_metadata(ast: pf.elements.Doc, name: str, handled: Sequence[str] = ()) -> None:
@@ -414,6 +551,7 @@ def post_to_pdf(
         ast.metadata["page-lang"] = pf.MetaString(lang)
     # (the format a pre-render filter sees: the engine's)
     fmt = "typst" if profile.engine == "typst" else "latex"
+    own_metadata(ast, out_path)
     ast = pre_render(ast, profile, out_path, config, context, fmt)
     # the theme's variables a filter reads (its date-format), unless the page sets its own
     for name, value in config.theme_vars.items():
@@ -425,13 +563,18 @@ def post_to_pdf(
     chain = chosen(config.filters, "render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
     ast = run([f for f in chain if not f.lua], ast)
     # options a render filter adds for this output (Quarto's format: pdf: options)
-    extra = ast.metadata.content.get("output-options")
-    if extra is not None:
-        del ast.metadata["output-options"]
-    extra_options = [pf.stringify(o) for o in extra.content] if isinstance(extra, pf.MetaList) else []
-    args = list(profile.options) + extra_options + variables(ast, profile.name)
+    args = list(profile.options) + render_options(ast) + variables(ast, profile.name)
     if profile.template is not None:
         args.append(f"--template={profile.template}")
+    if config.sandbox:
+        # (it does not limit what an engine reads: the lines below do)
+        args.append("--sandbox")
+    # the engine that runs: the profile's, or the one its filter chose for the page
+    engine = ([a.partition("=")[2] for a in args if a.startswith("--pdf-engine=")] or [profile.engine])[-1]
+    env = engine_environment(engine, config.sandbox, out_path)
+    if config.sandbox and (link := trust.link_outside(Path("."), [config.output_dir])) is not None:
+        raise RuntimeError(f"{out_path}: --sandbox: a PDF engine reads the site's folder itself, which holds a symbolic link leading outside it ({link})")
+    pdf_images(ast, out_path, config.output_dir)
     with tempfile.TemporaryDirectory() as tmp:
         # (a site's own Lua filters with the theme's Lua API)
         args += lua_filter_args([f for f in chain if f.lua], context, Path(tmp))
@@ -443,13 +586,13 @@ def post_to_pdf(
             input=json.dumps(ast.to_json()),
             text=True,
             capture_output=True,
-            env={**os.environ, "SOURCE_DATE_EPOCH": str(epoch)},
+            env={**os.environ, **env, "SOURCE_DATE_EPOCH": str(epoch)},
         )
         if res.returncode != 0:
             raise RuntimeError(f"{out_path}: pandoc failed to write the PDF:\n{res.stderr}")
         data = pdf.read_bytes()
-    out_path.parent.mkdir(parents=True, exist_ok=True)
     if output is None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_bytes(data)
     else:
         output.write(out_path, data, owner)
@@ -483,6 +626,7 @@ def post_to_html(
         return config.part(profile, name, lang).replace("{root}", root).replace("{years}", years)
 
     profile_metadata(ast, profile.name, config.settings["theme"].get("format-options", {}).get(profile.name, ()))
+    own_metadata(ast, out_path)
     ast = pre_render(ast, profile, out_path, config, context, profile.to if profile.to in ("revealjs", "slidy") else "html")
     if "lang" not in ast.metadata.content:
         ast.metadata["lang"] = lang
@@ -556,17 +700,14 @@ def post_to_html(
     if template is not None:
         extra_args.append(f"--template={template}")
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-
     # the render filters: Python here, Lua in the call writing the output (its FORMAT)
     chain = chosen(config.filters, "render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
     ast = run([f for f in chain if not f.lua], ast)
     # options a render filter adds for this output (a theme's: its highlighting style)
-    extra = ast.metadata.content.get("output-options")
-    if extra is not None:
-        del ast.metadata["output-options"]
-        extra_args += [pf.stringify(o) for o in extra.content] if isinstance(extra, pf.MetaList) else []
+    extra_args += render_options(ast)
     extra_args += [f"--lua-filter={f.path}" for f in chain if f.lua]
+    if config.sandbox:
+        extra_args.append("--sandbox")
     html = convert_text(
         ast,
         input_format="panflute",
@@ -574,12 +715,11 @@ def post_to_html(
         standalone=True,
         extra_args=extra_args,
     )
-    if (post := config.settings["theme"].get("postprocess")) is not None:
-        from .filters import import_filter
-
-        html = import_filter(post)(html)
+    if (post := trust.theme_hook(config.settings, "postprocess")) is not None:
+        html = post(html)
     html = xml_safe(html)
     if output is None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
         with open(out_path, "w") as f:
             f.write(html)
     else:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sys
 import tempfile
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +19,7 @@ from .apps import post_to_html, post_to_pdf, profile_metadata, read_md_to_ast
 from .data import Pages, Posts, format_years, front_matter, root_of
 from .filters import LuaContext
 from .helpers import report_urls, to_feed, to_sitemap
-from . import deps, navigation
+from . import deps, navigation, trust
 from .config import SettingsError
 from .lang import lookup, matches
 from .lang import name as lang_name
@@ -55,22 +56,33 @@ def bundle(inputs: List[str], output_path: str, output: Output) -> None:
 
 def page_resources(records: Iterable["Record"]) -> list[str]:
     """The files of the pages' own (their ``resources``, paths or globs from their
-    folders, and their local ``image``), from the site's folder, in it."""
+    folders, and their local ``image``), from the site's folder, in it. One outside the
+    site's folder, a glob with ``..``, or a file that a symbolic link leads out of the
+    site's read roots, is left out with a warning."""
     import posixpath
     from urllib.parse import urlsplit
 
     res = []
     for record in records:
         folder = Path(record.source).parent
-        specs = list(record.resources)
+        specs = [(spec, "resources") for spec in record.resources]
         if record.image and not urlsplit(record.image).scheme and not record.image.startswith("/"):
-            specs.append(record.image)
-        for spec in specs:
-            found = sorted(folder.glob(spec)) if any(c in spec for c in "*?[") else [folder / spec]
-            for src in found:
+            specs.append((record.image, "image"))
+        for spec, key in specs:
+            is_glob = isinstance(spec, str) and any(c in spec for c in "*?[")
+            outside = isinstance(spec, str) and posixpath.normpath((folder / spec).as_posix()).startswith("../")
+            if not isinstance(spec, str) or spec.startswith("/") or outside or (is_glob and ".." in spec.split("/")):
+                # (before any glob: one with .. would walk the folders above the site)
+                logger.warning("%s: %s: %s: a path inside the site's folder, or a glob below the page's, left out", record.source, key, spec)
+                continue
+            for src in sorted(folder.glob(spec)) if is_glob else [folder / spec]:
                 rel = posixpath.normpath(src.as_posix())
-                if src.is_file() and not rel.startswith("../"):
-                    res.append(rel)
+                if not src.is_file():
+                    continue
+                if not trust.is_readable(src):
+                    logger.warning("%s: %s: %s: a symbolic link leads outside the site's read roots, left out", record.source, key, spec)
+                    continue
+                res.append(rel)
     return res
 
 
@@ -100,6 +112,9 @@ def resource_files(globs: Iterable[str], skip: set[Path]) -> list[Path]:
         for n in filenames:
             rel = (here / n).as_posix().removeprefix("./")
             if any(fnmatch.fnmatchcase(rel, g) for g in keep) and not any(fnmatch.fnmatchcase(rel, g) for g in drop):
+                if not trust.is_readable(rel):
+                    logger.warning("[resources] %s: a symbolic link leads outside the site's read roots, left out", rel)
+                    continue
                 res.append(Path(rel))
     return sorted(res)
 
@@ -340,8 +355,8 @@ class Config(LiveConfig):
         commands = self.settings.get("hooks", {}).get(stage, [])
         if not commands:
             return
-        if not self.settings["site"].get("local-code", False):
-            raise SystemExit(f"[hooks] {stage}: commands of the site's run only with [site] local-code = true")
+        if not self.local_code:
+            raise SystemExit(f"[hooks] {stage}: commands of the site's run only with [site] local-code = true" + (" (--sandbox: never)" if self.sandbox else ""))
         out = str(self.output_dir)
         env = {**os.environ, "PARASITE_OUTPUT_DIR": out, "QUARTO_PROJECT_OUTPUT_DIR": out, "QUARTO_PROJECT_DIR": "."}
         if stage == "post-render":
@@ -356,12 +371,30 @@ class Config(LiveConfig):
         """Build the site."""
         # the pages' outputs this build writes, for the post-render hooks
         self.written: list[Path] = []
-        self.hook("pre-render")
-        with ThreadPoolExecutor(max_workers=self.jobs or os.cpu_count()) as pool:
-            self._exec(pool)
+        # what the pages may read (para.trust), for this build
+        trust.set_roots(self.roots)
+        if self.local_code and os.getcwd() not in sys.path:
+            # a site's own Python (a filter of its folder) is importable only so
+            sys.path.append(os.getcwd())
+        try:
+            self.hook("pre-render")
+            with ThreadPoolExecutor(max_workers=self.jobs or os.cpu_count()) as pool:
+                self._exec(pool)
+        finally:
+            trust.set_roots(None)
 
     def _exec(self, pool: ThreadPoolExecutor) -> None:
         time_elapse = TimeElapse(logger)
+        # a folder is pruned only if this site's builds made it: it was empty or absent
+        # when one began, as the store records (never a folder of someone else's files)
+        made = Store.made(self.store_path)
+        out_real = os.path.realpath(self.output_dir)
+        ours = out_real in made or not os.path.isdir(out_real) or not os.listdir(out_real)
+        if self.prune and not ours:
+            raise SystemExit(
+                f"--prune: {self.output_dir} holds files, and the store ({self.store_path}) has no record that this site's builds made it:"
+                " nothing is removed there (build into a new or an empty folder, which then can be pruned)"
+            )
         output = Output(self.output_dir)
         # the pages and derived pages that failed: reported, and the build fails at its end
         failures: list[str] = []
@@ -412,15 +445,13 @@ class Config(LiveConfig):
         deps.fresh(ignored=[self.output_dir, self.store_path.parent])
         key = site_key(self.output_repr(), self.site_files())
         store = Store(self.store_path, load=not self.full)
+        if ours:
+            store.made_folders = made | {out_real}
         time_elapse.report("site key.")
 
         directory_metadata = str(self.settings["read"].get("directory-metadata", ""))
         # the theme's preprocess of a Markdown source's text (Quarto's includes)
-        preprocess = None
-        if (preprocess_spec := self.settings["theme"].get("preprocess")) is not None:
-            from .filters import import_filter
-
-            preprocess = import_filter(preprocess_spec)
+        preprocess = trust.theme_hook(self.settings, "preprocess")
 
         def read_ast(page: Page, select: Profile | None, claimed: list[str], pandoc_filters: bool = True) -> pf.Doc:
             """The page's AST, as ``select``'s output sees it (for a source with content
@@ -441,7 +472,10 @@ class Config(LiveConfig):
                         # (there or not: one added later is read then)
                         deps.touch(os.path.relpath(candidate))
                         if candidate.is_file():
-                            files.append(candidate)
+                            if trust.is_readable(candidate, also=[top]):
+                                files.append(candidate)
+                            else:
+                                logger.warning("%s: %s: a symbolic link leads outside the site's read roots, left out", page.path, candidate)
                         if parent == top:
                             break
                     extra = [*(f"--metadata-file={f}" for f in reversed(files)), *extra]
@@ -459,6 +493,7 @@ class Config(LiveConfig):
                     lua_api=str(self.settings["theme"].get("lua-api", "")),
                     citeproc_auto=self.settings["read"].get("citeproc") == "auto",
                     markdown_from=str(self.settings["read"].get("from", "")),
+                    sandbox=self.sandbox,
                 )
 
         def read(page: Page, post: bool) -> Record:
@@ -658,11 +693,9 @@ class Config(LiveConfig):
         # and files of the site's
         hook_vars: dict[str, dict[str, Any]] = {}
         hook_finish = None
-        if (site_hook := self.settings["theme"].get("site-hook")) is not None:
-            from .filters import import_filter
-
+        if (site_hook := trust.theme_hook(self.settings, "site-hook")) is not None:
             primary_pages = [p for p in all_pages if not p.record.translation]
-            made = import_filter(site_hook)([SitePage(p.record.source, p.path, p.record.url, unlinked and p.record.draft, tuple(p.record.outputs.values())) for p in primary_pages], self)
+            made = site_hook([SitePage(p.record.source, p.path, p.record.url, unlinked and p.record.draft, tuple(p.record.outputs.values())) for p in primary_pages], self)
             hook_vars = made.get("pages", {})
             # what the hook does to the output once every page is written
             hook_finish = made.get("finish")
@@ -1005,9 +1038,9 @@ def cli(Config: type[Config] | None = None) -> None:
             raise SystemExit(f"{FILE}: {e}") from e
     try:
         config = defopt.run(Config, show_types=True, cli_options="has_default")
+        config.exec()
     except SettingsError as e:
         raise SystemExit(f"parasite.toml: {e}") from e
-    config.exec()
 
 
 if __name__ == "__main__":

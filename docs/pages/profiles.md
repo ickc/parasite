@@ -71,8 +71,8 @@ format:
 # PDF
 
 para.site's defaults have a `pdf` profile: Typst, through pandoc. One engine per profile
-(`engine`: `typst`, or a LaTeX engine such as `xelatex`): a document is not expected
-in both. Its template is pandoc's for that engine, unless `template` names a file.
+(`engine`: `typst`, `pdflatex`, `xelatex` or `lualatex`; another, or a path, only with
+`[site] local-code = true`): a document is not expected in both. Its template is pandoc's for that engine, unless `template` names a file.
 
 ```yaml
 format:
@@ -86,5 +86,8 @@ format-links: [pdf]
 `variables` are pandoc's (`--variable`), for any profile. A PDF's images are found from
 its folder in the output, where the media it uses are copied; it is dated by its page's
 `date-modified` or `date` (`SOURCE_DATE_EPOCH`), so the same page gives the same bytes
-and is not rewritten. It needs the engine installed (`pixi add typst`).
+and is not rewritten. It needs the engine installed (`pixi add typst`). An image that
+is remote, or outside both the output and the site's read roots, is left out of the PDF
+with a warning (see [what a site can make a build do](../configuration/#what-a-site-can-make-a-build-do),
+also for LaTeX and content you do not trust).
 
