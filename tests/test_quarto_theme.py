@@ -285,3 +285,29 @@ def test_a_formats_includes_leave_the_front_matter_as_written():
     # written on one line, the whole is written again, without the includes
     flow = "---\nformat: {html: {include-in-header: {text: x}, toc: true}}\n---\n\nBody.\n"
     assert yaml.safe_load(_raw_includes_out(flow).split("---\n")[1]) == {"format": {"html": {"toc": True}}}
+
+
+def test_patterns_a_page_can_feed_are_not_slow():
+    """Each was quadratic or worse in what a page can write (measured: seconds at these
+    sizes, hours at a megabyte)."""
+    import json
+    import time
+
+    import panflute as pf
+
+    from para.navigation import _glob_regex
+    from para.themes import quarto
+
+    start = time.perf_counter()
+    # a notebook's first heading before long runs of spaces
+    cell = {"cell_type": "markdown", "source": "# A title" + " " * 100_000 + "b" + " " * 100_000 + "\x01\n\nText.\n"}
+    assert quarto.notebook_markdown(json.dumps({"cells": [cell], "metadata": {}})).startswith('---\ntitle: "A title')
+    cell = {"cell_type": "markdown", "source": "# A title  \n\nText.\n"}
+    assert quarto.notebook_markdown(json.dumps({"cells": [cell], "metadata": {}})).startswith('---\ntitle: "A title"\n')
+    # an image's URL that repeats a preview image's names
+    doc = pf.Doc(pf.Para(pf.Image(url="preview" * 20_000), pf.Image(url="img/cover.png")))
+    assert quarto._preview_image(doc).url == "img/cover.png"
+    # a listing's glob of many **/
+    pattern = _glob_regex("**/" * 40 + "x.md")
+    assert pattern.pattern == _glob_regex("**/x.md").pattern and not pattern.match("a/" * 80 + "y.md") and pattern.match("a/b/x.md")
+    assert time.perf_counter() - start < 2

@@ -240,7 +240,9 @@ def _glob_regex(glob: str) -> re.Pattern[str]:
     i = 0
     while i < len(glob):
         if glob.startswith("**/", i):
-            out.append("(?:.*/)?")
+            # (once for a run of them, which means the same and is not tried 2^n ways)
+            if not out or out[-1] != "(?:.*/)?":
+                out.append("(?:.*/)?")
             i += 3
         elif glob.startswith("**", i):
             out.append(".*")

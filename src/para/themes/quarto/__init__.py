@@ -258,7 +258,8 @@ def _preview_image(doc: pf.Doc) -> pf.Image | None:
         if "preview-image" in img.classes:
             return img
     for img in usable:
-        if _NAMED_IMAGE.match(img.url):
+        # (a file's name: the pattern is quadratic in a longer text's length)
+        if len(img.url) < 2048 and _NAMED_IMAGE.match(img.url):
             return img
     return next((i for i in usable if not i.url.startswith(("http:", "https:"))), None)
 
@@ -659,7 +660,9 @@ def notebook_markdown(text: str, media: dict[str, bytes] | None = None) -> str:
     at = next((i for i, c in enumerate(cells) if c.get("cell_type") == "markdown"), None)
     if not re.search(r"^title\s*:", front, re.M) and at is not None:
         first = source(cells[at])
-        if m := re.match(r"\s*#+ +(.+?)\s*(?:\n|$)", first):
+        # (the title ends at a character that is not a space: tried once for each, not
+        # for each space of a long run)
+        if m := re.match(r"\s*#+ +(.*?\S)\s*(?:\n|$)", first):
             title = f"title: {json.dumps(m.group(1).rstrip(' #'), ensure_ascii=False)}"
             front = re.sub(r"^---\n", "---\n" + title + "\n", front, count=1) if front else f"---\n{title}\n---"
             cells = [*cells[:at], {**cells[at], "source": first[m.end():]}, *cells[at + 1:]]
