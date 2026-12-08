@@ -1,6 +1,6 @@
 # Revision history for `para`
 
-## Unreleased
+## v0.4.0
 
 - **What a site can make a build do** (see the documentation's parasite.toml page):
   - *Content never chooses what runs or what is read outside the site.* Front matter
