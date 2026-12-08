@@ -11,6 +11,12 @@
     ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
     */
     span.smallcaps{font-variant: small-caps;}
+    em, em em em, em em em em em {
+      font-style: italic;
+    }
+    em em, em em em em {
+      font-style: normal;
+    }
     div.columns{display: flex; gap: 1.5em;}
     div.column{flex: auto;}
     @media screen {
@@ -27,7 +33,27 @@
       margin: 0 0.8em 0.2em -1.6em;
       vertical-align: middle;
     }
-  </style>
+    @media print {
+      html {
+        color-scheme: light only;
+      }
+      html, body, pre, code {
+        background-color: transparent;
+      }
+      body, a, a:visited, blockquote {
+        color: black;
+      }
+      pre, code {
+        padding: 0;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }  </style>
   <link rel="stylesheet" href="../assets/css/all-nocdn.css" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Playfair+Display:700,900" />
   <!--[if lt IE 9]>
@@ -107,7 +133,8 @@
             </ul>
             <p>A derived page is rendered again when its document changed. <code>parasite --full</code> ignores the store. A rebuild with nothing changed takes about a third of a second for a site of a hundred pages.</p>
             <h1 id="the-output-tree">The output tree</h1>
-            <p>Every file has one producer: a page, a derived page, a copied folder, a bundle, a medium, a site-wide file. Two producers of one path is an error. A file is written only when its bytes change, so an unchanged page keeps its modification time. Files in the output folder that no step produced (a deleted page’s) are reported, and removed with <code>parasite --prune</code>.</p>
+            <p>Every file has one producer: a page, a derived page, a copied folder, a bundle, a medium, a site-wide file. Two producers of one path is an error. A file is written only when its bytes change, so an unchanged page keeps its modification time. Files in the output folder that no step produced (a deleted page’s) are reported, and removed with <code>parasite --prune</code>: only in a folder a build of this site made, or found empty (the store records it), so a folder with other things in it is never emptied.</p>
+            <p>A page that fails (its source, its filters, its output) is reported with its source and the reason; the rest of the site is built, nothing is pruned, and the build fails at its end. The next build reads that page again.</p>
             <p>Copied files (<code>[files]</code> and media) take no extra space when the output is on the same filesystem as the sources: each shares its source’s blocks, as a reflink (copy-on-write, on XFS or Btrfs) or else a hard link. On another filesystem it is a copy. A file is unchanged when it is that same file, or has the same size and modification time, and is then left alone. para.site writes a file by renaming a new one over it, never in place, so it never writes through a hard link into a source; other tools should not edit the output in place either.</p>
             <h1 id="media">Media</h1>
             <p><code>[media.folders]</code> are copied <strong>by reference</strong>: only the files the pages use, from their images and links, raw HTML (<code>src</code>, <code>href</code>, <code>data</code>, <code>poster</code>, <code>url(…)</code>), their <code>image</code>, and what those files use in turn (an HTML plot’s scripts, an SVG’s images, a style sheet’s). <code>[files]</code> are copied whole.</p>

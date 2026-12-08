@@ -11,6 +11,12 @@
     ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
     */
     span.smallcaps{font-variant: small-caps;}
+    em, em em em, em em em em em {
+      font-style: italic;
+    }
+    em em, em em em em {
+      font-style: normal;
+    }
     div.columns{display: flex; gap: 1.5em;}
     div.column{flex: auto;}
     @media screen {
@@ -27,7 +33,27 @@
       margin: 0 0.8em 0.2em -1.6em;
       vertical-align: middle;
     }
-  </style>
+    @media print {
+      html {
+        color-scheme: light only;
+      }
+      html, body, pre, code {
+        background-color: transparent;
+      }
+      body, a, a:visited, blockquote {
+        color: black;
+      }
+      pre, code {
+        padding: 0;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }  </style>
   <link rel="stylesheet" href="../assets/css/all-nocdn.css" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Playfair+Display:700,900" />
   <!--[if lt IE 9]>
@@ -134,6 +160,10 @@
             <td>built only with <code>--include-draft</code>, and never listed</td>
             </tr>
             <tr>
+            <td><code>search: false</code></td>
+            <td>left out of the search index (also read under <code>format: html:</code>, where Quarto has it)</td>
+            </tr>
+            <tr>
             <td><code>image</code>, <code>image-alt</code></td>
             <td>its thumbnail in listings, from the site’s root, and the thumbnail’s text (else the title)</td>
             </tr>
@@ -142,12 +172,24 @@
             <td>its output profiles (see <a href="../profiles/">output profiles</a>)</td>
             </tr>
             <tr>
+            <td><code>from</code></td>
+            <td>the pandoc format the source is read as, with extensions (<code>markdown+hard_line_breaks</code>): one of pandoc’s own formats, never a file</td>
+            </tr>
+            <tr>
+            <td><code>bibliography</code>, <code>csl</code>, <code>citation-abbreviations</code></td>
+            <td>pandoc’s, files inside the site’s read roots (see <a href="../configuration/#what-a-site-can-make-a-build-do">parasite.toml</a>), never a URL</td>
+            </tr>
+            <tr>
+            <td><code>include-in-header</code>, <code>include-before-body</code>, <code>include-after-body</code></td>
+            <td>files added to the page’s parts, inside the read roots</td>
+            </tr>
+            <tr>
             <td><code>format-links</code></td>
             <td>which of its other outputs an output links to, by each profile’s <code>label</code>: <code>true</code> all, <code>false</code> none, or a list of profile names. Without it, slides link to the page beside them (Report)</td>
             </tr>
             <tr>
             <td><code>output-file</code></td>
-            <td>an output’s file name, in its folder, as an exception to the URL rules: at the top level the first output’s, under <code>format: NAME:</code> that output’s</td>
+            <td>an output’s file name, in its folder, as an exception to the URL rules (without an extension, the output’s is added): at the top level the first output’s, under <code>format: NAME:</code> that output’s</td>
             </tr>
             </tbody>
             </table>

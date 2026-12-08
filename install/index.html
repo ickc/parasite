@@ -10,6 +10,12 @@
     ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
     */
     span.smallcaps{font-variant: small-caps;}
+    em, em em em, em em em em em {
+      font-style: italic;
+    }
+    em em, em em em em {
+      font-style: normal;
+    }
     div.columns{display: flex; gap: 1.5em;}
     div.column{flex: auto;}
     @media screen {
@@ -91,7 +97,27 @@
     code span.va { color: #19177c; } /* Variable */
     code span.vs { color: #4070a0; } /* VerbatimString */
     code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
-  </style>
+    @media print {
+      html {
+        color-scheme: light only;
+      }
+      html, body, pre, code {
+        background-color: transparent;
+      }
+      body, a, a:visited, blockquote {
+        color: black;
+      }
+      pre, code {
+        padding: 0;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }  </style>
   <link rel="stylesheet" href="../assets/css/all-nocdn.css" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Playfair+Display:700,900" />
   <!--[if lt IE 9]>
@@ -154,7 +180,7 @@
             <div class="note">
             <p>On PyPI the distribution is <code>pandoc-para</code> for now (the name <code>para</code> is requested); it installs the package <code>para</code> and the command <code>parasite</code>.</p>
             </div>
-            <p>para.site needs Python ≥ 3.12 and pandoc ≥ 3.1. pandoc is not on PyPI: install it from <a href="https://pandoc.org/installing.html">pandoc.org</a> or conda-forge.</p>
+            <p>para.site needs Python ≥ 3.12 and pandoc ≥ 3.1 (the <code>quarto</code> theme: pandoc ≥ 3.10). pandoc is not on PyPI: install it from <a href="https://pandoc.org/installing.html">pandoc.org</a> or conda-forge.</p>
             <h1 id="with-pixi-or-conda">With pixi or conda</h1>
             <div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">pixi</span> add pandoc</span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">pixi</span> add <span class="at">--pypi</span> pandoc-para</span></code></pre></div>

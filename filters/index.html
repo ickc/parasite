@@ -11,6 +11,12 @@
     ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
     */
     span.smallcaps{font-variant: small-caps;}
+    em, em em em, em em em em em {
+      font-style: italic;
+    }
+    em em, em em em em {
+      font-style: normal;
+    }
     div.columns{display: flex; gap: 1.5em;}
     div.column{flex: auto;}
     @media screen {
@@ -92,7 +98,27 @@
     code span.va { color: #19177c; } /* Variable */
     code span.vs { color: #4070a0; } /* VerbatimString */
     code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
-  </style>
+    @media print {
+      html {
+        color-scheme: light only;
+      }
+      html, body, pre, code {
+        background-color: transparent;
+      }
+      body, a, a:visited, blockquote {
+        color: black;
+      }
+      pre, code {
+        padding: 0;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }  </style>
   <link rel="stylesheet" href="../assets/css/all-nocdn.css" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Playfair+Display:700,900" />
   <!--[if lt IE 9]>
@@ -187,7 +213,7 @@
             </tr>
             <tr>
             <td><code>at</code></td>
-            <td><code>"read"</code> (the default): after reading, for every output; <code>"render"</code>: for an output whose profile names it in its <code>filters</code>, or of a document that names it</td>
+            <td><code>"read"</code> (the default): after reading, for every output; <code>"render"</code>: for an output whose profile names it in its <code>filters</code>, or of a document that names it; <code>"pre-render"</code>: the same, but before the output’s other render filters (the theme’s), in a pandoc call of its own that tells a Lua filter the output’s <code>FORMAT</code> (<code>html</code>, <code>latex</code>, <code>revealjs</code>), as Quarto runs a filter <code>at: pre-ast</code></td>
             </tr>
             <tr>
             <td><code>inputs</code></td>
@@ -201,10 +227,11 @@
             </table>
             <p>A document chooses among them with Quarto’s key, by name:</p>
             <div class="sourceCode" id="cb2"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="fu">filters</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="at">texp</span><span class="kw">,</span><span class="at"> -pantable</span><span class="kw">]</span></span></code></pre></div>
-            <p>turns <code>texp</code> on and <code>pantable</code> (a default) off. A name the site does not list fails that page, with a message saying where to add it; a path is refused. The filters run in the site’s order, not the document’s, so two documents with the same filters run them the same way.</p>
+            <p>turns <code>texp</code> on and <code>pantable</code> (a default) off. A name the site does not list fails that page, with a message saying where to add it. A Quarto document’s path, alone or as <code>{path: …, at: …}</code>, is a name like any other: it runs only if the site lists it under that name (<code>[filters."../x.lua"]</code> with <code>lua = "./x.lua"</code>), when the site says (its <code>at</code>, not the document’s). The filters run in the site’s order, not the document’s, so two documents with the same filters run them the same way.</p>
+            <p>A site’s own Lua filter (<code>lua = "./x.lua"</code>, with <code>[site] local-code = true</code>) runs in its source’s folder, as Quarto runs filters, so a file it opens is the page’s.</p>
             <p>Read filters run after pandoc’s own (the <code>--filter</code> and <code>--citeproc</code> of <code>[read] options</code>), Lua ones in a pandoc call of their own. A Lua render filter runs in the call that writes the output, after the Python ones, so that <code>FORMAT</code> is the output’s.</p>
             <p>para.site’s own: <code>lightgallery-from-dir</code> (read: a gallery from a folder of photos), <code>lightgallery</code> and <code>mathjax-bold-ell</code> (render: MathJax has no bold ℓ, so <code>\mathbf{\ell}</code> is written <code>\pmb{\ell}</code> in HTML).</p>
-            <p>pandoc’s JSON filters (pandoc-crossref) and citeproc are pandoc options: put them in <code>[read] options</code>. WebAssembly filters are planned.</p>
+            <p>pandoc’s JSON filters (pandoc-crossref) and citeproc are pandoc options: put them in <code>[read] options</code>. Without <code>[site] local-code = true</code>, <code>--filter</code> takes <code>pandoc-crossref</code> alone, by its name, as installed outside the site. WebAssembly filters are planned.</p>
             <h1 id="from-other-tools">From other tools</h1>
             <p>Each has its own key for a document’s filters; para.site reads none of them yet:</p>
             <table>

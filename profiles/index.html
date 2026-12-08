@@ -11,6 +11,12 @@
     ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
     */
     span.smallcaps{font-variant: small-caps;}
+    em, em em em, em em em em em {
+      font-style: italic;
+    }
+    em em, em em em em {
+      font-style: normal;
+    }
     div.columns{display: flex; gap: 1.5em;}
     div.column{flex: auto;}
     @media screen {
@@ -92,7 +98,27 @@
     code span.va { color: #19177c; } /* Variable */
     code span.vs { color: #4070a0; } /* VerbatimString */
     code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } /* Warning */
-  </style>
+    @media print {
+      html {
+        color-scheme: light only;
+      }
+      html, body, pre, code {
+        background-color: transparent;
+      }
+      body, a, a:visited, blockquote {
+        color: black;
+      }
+      pre, code {
+        padding: 0;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }  </style>
   <link rel="stylesheet" href="../assets/css/all-nocdn.css" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Playfair+Display:700,900" />
   <!--[if lt IE 9]>
@@ -186,14 +212,14 @@
 <span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">metadata</span><span class="kw">:</span></span>
 <span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">author</span><span class="kw">:</span><span class="at"> Kolen Cheung—SO:UK Data Centre Software Engineer</span></span></code></pre></div>
             <h1 id="pdf">PDF</h1>
-            <p>para.site’s defaults have a <code>pdf</code> profile: Typst, through pandoc. One engine per profile (<code>engine</code>: <code>typst</code>, or a LaTeX engine such as <code>xelatex</code>): a document is not expected in both. Its template is pandoc’s for that engine, unless <code>template</code> names a file.</p>
+            <p>para.site’s defaults have a <code>pdf</code> profile: Typst, through pandoc. One engine per profile (<code>engine</code>: <code>typst</code>, <code>pdflatex</code>, <code>xelatex</code> or <code>lualatex</code>; another, or a path, only with <code>[site] local-code = true</code>): a document is not expected in both. Its template is pandoc’s for that engine, unless <code>template</code> names a file. pdfLaTeX and XeLaTeX are kept from reading outside the site’s folder and LuaLaTeX cannot be: a page that asks for LuaLaTeX itself gets it only where the profile’s engine is LuaLaTeX already.</p>
             <div class="sourceCode" id="cb5"><pre class="sourceCode yaml"><code class="sourceCode yaml"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">format</span><span class="kw">:</span></span>
 <span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">html</span><span class="kw">:</span><span class="at"> default</span></span>
 <span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="at">  </span><span class="fu">pdf</span><span class="kw">:</span></span>
 <span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="at">    </span><span class="fu">variables</span><span class="kw">:</span></span>
 <span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="at">      </span><span class="fu">papersize</span><span class="kw">:</span><span class="at"> a5</span></span>
 <span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a><span class="fu">format-links</span><span class="kw">:</span><span class="at"> </span><span class="kw">[</span><span class="at">pdf</span><span class="kw">]</span></span></code></pre></div>
-            <p><code>variables</code> are pandoc’s (<code>--variable</code>), for any profile. A PDF’s images are found from its folder in the output, where the media it uses are copied; it is dated by its page’s <code>date-modified</code> or <code>date</code> (<code>SOURCE_DATE_EPOCH</code>), so the same page gives the same bytes and is not rewritten. It needs the engine installed (<code>pixi add typst</code>).</p>
+            <p><code>variables</code> are pandoc’s (<code>--variable</code>), for any profile. A PDF’s images are found from its folder in the output, where the media it uses are copied; it is dated by its page’s <code>date-modified</code> or <code>date</code> (<code>SOURCE_DATE_EPOCH</code>), so the same page gives the same bytes and is not rewritten. It needs the engine installed (<code>pixi add typst</code>). An image that is remote, or outside both the output and the site’s read roots, is left out of the PDF with a warning (see <a href="../configuration/#what-a-site-can-make-a-build-do">what a site can make a build do</a>, also for LaTeX and content you do not trust).</p>
           </div>
           <aside class="postpromonav">
             <nav>
