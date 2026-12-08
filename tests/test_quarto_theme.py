@@ -3,7 +3,8 @@ from __future__ import annotations
 import panflute as pf
 from conftest import quarto_theme
 
-from para.themes.quarto import html_filter, postprocess
+import para.apps  # noqa: F401 (raw Typst, for panflute)
+from para.themes.quarto import html_filter, postprocess, typst_filter
 
 pytestmark = quarto_theme
 
@@ -203,3 +204,59 @@ def test_equations_and_layout():
     assert '<a href="#eq-a" class="quarto-xref">Equation&#160;1</a>' in html and '(<a href="#eq-a" class="quarto-xref">1</a>)' in html
     assert '<div class="quarto-layout-panel" data-layout-ncol="2">' in html
     assert '<section id="h" class="level3 quarto-layout-cell" style="flex-basis: 50.0%;justify-content: flex-start;">' in html
+
+
+def typst(md: str, **meta) -> tuple[list[str], str]:
+    """The pandoc options the Typst filter asks for, and the document's Typst."""
+    doc = pf.convert_text(md, standalone=True)
+    for k, v in meta.items():
+        doc.metadata[k] = v
+    doc = typst_filter(doc)
+    options = [pf.stringify(o) for o in doc.metadata["output-options"].content]
+    return options, pf.convert_text(doc, input_format="panflute", output_format="typst", extra_args=["--wrap=none"])
+
+
+TYPST_FLOATS = """# S {#sec-s}
+
+$$x$$ {#eq-a}
+
+![c](a.png){#fig-a fig-alt="what it shows"}
+
+::: {#tbl-t}
+| a |
+|---|
+| 1 |
+
+: cap
+:::
+
+::: {#fig-two layout-ncol=2}
+![one](a.png)
+
+![two](b.png)
+
+Both.
+:::
+
+See @sec-s, @eq-a, @fig-a, @tbl-t, @fig-two and (-@fig-a).
+"""
+
+
+def test_typst_floats_and_references():
+    options, out = typst(TYPST_FLOATS, **{"section-numbering": pf.MetaString("1.1")})
+    # code in Quarto's highlighting style
+    assert any(o.startswith("--highlight-style=") and o.endswith("arrow-light.theme") for o in options)
+    # Typst's own numbers: the ones the captions and headings show
+    for key, word in (("sec-s", "Section"), ("eq-a", "Equation"), ("fig-a", "Figure"), ("tbl-t", "Table"), ("fig-two", "Figure")):
+        assert f"#ref(<{key}>, supplement: [{word}])" in out
+    assert "(#ref(<fig-a>, supplement: []))" in out
+    # the table of a labelled div is the labelled table
+    assert ", kind: table\n  )\n<tbl-t>" in out and "] <tbl-t>" not in out
+    # subfigures: one figure with the div's caption, its figures in a grid
+    assert "#quarto_super(\nkind: image,\ncaption: [\nBoth.\n],\nlabel: <fig-two>," in out
+    assert "#grid(columns: 2, gutter: 2em,\n[\n#figure(image(\"a.png\"" in out
+    # the image's alternative text is the page's, not its caption
+    assert 'alt: "what it shows"' in out
+    # sections not numbered: a link with the section's title
+    _, out = typst(TYPST_FLOATS)
+    assert "#link(<sec-s>)[Section\u00a0S]" in out and "#ref(<eq-a>, supplement: [Equation])" in out

@@ -19,7 +19,10 @@
   decks (a `revealjs` profile), a page's Other Formats, raw HTML tables,
   listings (a page's `listing`, of the table, the default or a site's own type: sortable,
   filterable, with categories, `listings.json`, and descriptions and thumbnails read
-  from the listed pages' output) and Quarto's `{{< include >}}`.
+  from the listed pages' output) and Quarto's `{{< include >}}`. PDFs by Typst (a
+  `typst` profile) with Quarto's template: callouts, numbered equations, subfigures,
+  cross-references by Typst's own numbers, tables captioned above, code in Quarto's
+  highlighting style. The theme needs pandoc 3.10 or later.
 - **A theme's hooks:** `[theme] site-hook`, called once a build with the site's pages,
   gives pages variables made from other pages, the site files, and a step once every
   page is written; `[theme] preprocess` changes a Markdown source's text before pandoc
@@ -66,7 +69,8 @@
   `include-after-body` (Quarto's keys) add files' text to its parts.
 - **Hooks:** `[hooks] pre-render` and `post-render`, commands run before and after the
   build. They are the site's own code, as Lua filters given by a path in the site are:
-  either runs only with `[site] local-code = true`.
+  either runs only with `[site] local-code = true`. A post-render command is told the
+  pages' outputs the build wrote (`$PARASITE_OUTPUT_FILES`, one path a line).
 - **Links to sources** (`../a/b.md#x`) are written to their outputs, from the site's
   root (`{root}/a/b.html#x`), as Quarto does.
 - **Navigation:** `[navigation] sidebar` (Quarto's `website.sidebar.contents`: paths,

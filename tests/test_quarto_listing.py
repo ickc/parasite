@@ -83,3 +83,25 @@ def test_sitemap(tmp_path, monkeypatch):
     assert "<loc>https://e.org/x/a.html</loc>" in xml and "b.html" not in xml
     assert made["files"]["robots.txt"] == "Sitemap: https://e.org/x/sitemap.xml\n"
     assert made["pages"]["a.md"]["quarto-site-url-regex"] == "https:\\/\\/e\\.org\\/x"
+
+
+def test_feed(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "out/posts").mkdir(parents=True)
+    # a 4×2 GIF: an item's image is 144 wide in the feed, its height in proportion
+    (tmp_path / "out/posts/a.gif").write_bytes(b"GIF89a\x04\x00\x02\x00")
+    (tmp_path / "out/posts/a.html").write_text(
+        '<main class="content" id="quarto-document-content">\n<header id="title-block-header"><h1>A</h1></header>\n'
+        '<p>Text, <a href="b.html">a link</a>.</p>\n</main>'
+    )
+    item = listing.Item(values={"title": "A", "author": ["N"], "categories": ["x"], "date": (None, 1_600_000_000_000), "image": "a.gif"}, url="posts/a.html")
+    plain = listing.Item(values={"title": "B"}, url="posts/b.html")
+    config = SimpleNamespace(site_url="https://e.org", theme_vars={"site-description": "D"}, blog_title="T", default_lang="en", localized=lambda value, lang: value)
+    listing.write_feed(SimpleNamespace(url="index.html"), listing.Listing("listing", "default", {}, [item, plain]), True, config, tmp_path / "out")
+    xml = (tmp_path / "out/index.xml").read_text()
+    assert "<title>T</title>\n<link>https://e.org/</link>" in xml and xml.count("<item>") == 2
+    assert "<link>https://e.org/posts/a.html</link>" in xml and "<dc:creator>N</dc:creator>" in xml and "<category>x</category>" in xml
+    # the page's content without its title block, its links from the site's URL
+    assert '<p>Text, <a href="https://e.org/posts/b.html">a link</a>.</p>' in xml and "title-block-header" not in xml
+    assert '<media:content url="https://e.org/posts/a.gif" medium="image" type="image/gif" height="72" width="144"/>' in xml
+    assert xml.count("<media:content") == 1

@@ -2119,7 +2119,8 @@ def typst_filter(doc: pf.Doc) -> pf.Doc:
         return None
 
     doc.walk(action)
-    crossrefs(doc, "typst", typst_equations(doc))
+    labelled = typst_floats(doc)
+    crossrefs(doc, "typst", typst_equations(doc), labelled)
     # (the walks give the document new metadata)
     meta = doc.metadata
     if callouts[0]:
@@ -2131,11 +2132,60 @@ def typst_filter(doc: pf.Doc) -> pf.Doc:
             meta["header-includes"] = pf.MetaList(current, block)
         else:
             meta["header-includes"] = pf.MetaList(block)
-    extra = [f"--pdf-engine-opt=--package-path={TYPST_PACKAGES}"]
+    # code in Quarto's highlighting style (its arrow-light), as its PDFs have it
+    extra = [f"--pdf-engine-opt=--package-path={TYPST_PACKAGES}", f"--highlight-style={ARROW_LIGHT}"]
     if standard := str(doc.get_metadata("pdf-standard", "") or ""):
         extra.append(f"--pdf-engine-opt=--pdf-standard={standard}")
     meta["output-options"] = pf.MetaList(*(pf.MetaString(e) for e in extra))
     return doc
+
+
+def typst_floats(doc: pf.Doc) -> set[str]:
+    """Quarto's floats written as a div, for Typst: a table in a div ``#tbl-x`` is the
+    table labelled ``tbl-x`` (its caption the table's, else the div's last paragraph); a
+    div ``#fig-x`` of several figures and a last paragraph is one figure with that
+    caption, its figures in a grid (``layout-ncol``, ``layout-nrow``; else one column)
+    captioned (a), (b), … (Quarto's ``quarto_super``, in the template); an image's
+    ``fig-alt`` is its alternative text. The identifiers of the figures made: Typst
+    numbers them, and a reference to one is Typst's."""
+    made: set[str] = set()
+    raw = functools.partial(pf.RawBlock, format="typst")
+
+    def action(elem: pf.Element, doc: pf.Doc):
+        if isinstance(elem, pf.Image) and "fig-alt" in elem.attributes:
+            # (pandoc's alt is the image's text: the caption, unless the page gives one)
+            elem.content = [pf.Str(elem.attributes.pop("fig-alt"))]
+        if not isinstance(elem, pf.Div):
+            return None
+        kind = elem.identifier.split("-", 1)[0] if "-" in elem.identifier else ""
+        blocks = list(elem.content)
+        if kind == "tbl":
+            tables = [b for b in blocks if isinstance(b, pf.Table)]
+            if len(tables) != 1:
+                return None
+            table = tables[0]
+            if not pf.stringify(table.caption) and isinstance(blocks[-1], pf.Para):
+                table.caption = pf.Caption(pf.Plain(*blocks.pop().content))
+                elem.content = blocks
+            table.identifier, elem.identifier = elem.identifier, ""
+            return None
+        figures = [b for b in blocks if isinstance(b, pf.Figure)]
+        if kind != "fig" or len(figures) < 2 or len(blocks) != len(figures) + 1 or not isinstance(blocks[-1], pf.Para):
+            return None
+        ncol, nrow = elem.attributes.get("layout-ncol", ""), elem.attributes.get("layout-nrow", "")
+        columns = int(ncol) if ncol.isdigit() and int(ncol) else -(-len(figures) // int(nrow)) if nrow.isdigit() and int(nrow) else 1
+        made.add(elem.identifier)
+        out = [
+            raw("#quarto_super(\nkind: image,\ncaption: ["),
+            pf.Plain(*blocks[-1].content),
+            raw(f'],\nlabel: <{elem.identifier}>,\nposition: bottom,\nsupplement: auto,\nsubcapnumbering: "(a)",\n[\n#grid(columns: {columns}, gutter: 2em,'),
+        ]
+        for figure in figures:
+            out += [raw("["), figure, raw("],")]
+        return [*out, raw(")\n]\n)")]
+
+    doc.walk(action)
+    return made
 
 
 # Quarto's floats' captions: their identifier, then this (its figcaption_uuid, a constant)
@@ -2151,14 +2201,21 @@ def _xref_prefix(doc: pf.Doc, kind: str) -> str:
     return str(value) if value else XREF_PREFIXES[kind]
 
 
-def crossrefs(doc: pf.Doc, fmt: str, equations: dict[str, int] | None = None) -> dict[str, tuple[str, int | str]]:
+def crossrefs(
+    doc: pf.Doc, fmt: str, equations: dict[str, int] | None = None, labelled: set[str] | None = None
+) -> dict[str, tuple[str, int | str]]:
     """Quarto's cross-references to figures (``fig-``), tables (``tbl-``) and sections
     (``sec-``, by their numbers): each numbered in the page's order, and a citation of one
     (``@fig-x``; citeproc leaves it alone) a link in the output's format ``fmt`` (html,
     typst) with its word (``crossref: fig-prefix``) and number. The numbers, by
-    identifier, for the floats' captions."""
+    identifier, for the floats' captions. In Typst the number is Typst's own (``#ref``),
+    the one its caption or heading shows, where Typst numbers the target: an equation, a
+    figure, a table, a figure of ``labelled`` (typst_floats), a heading when the page
+    numbers its sections; else the link has this count, or a section's title."""
     numbers: dict[str, tuple[str, int | str]] = {key: ("eq", n) for key, n in (equations or {}).items()}
     counts = {"fig": 0, "tbl": 0}
+    native = set(numbers) | set(labelled or ())
+    sections = bool(doc.get_metadata("section-numbering", ""))
 
     def number(elem: pf.Element, doc: pf.Doc) -> None:
         ident = getattr(elem, "identifier", "")
@@ -2166,10 +2223,16 @@ def crossrefs(doc: pf.Doc, fmt: str, equations: dict[str, int] | None = None) ->
         if kind in counts and isinstance(elem, (pf.Figure, pf.Table, pf.Div)) and ident not in numbers:
             counts[kind] += 1
             numbers[ident] = (kind, counts[kind])
+            if not isinstance(elem, pf.Div):
+                native.add(ident)
         elif kind == "sec" and isinstance(elem, pf.Header):
             numbers[ident] = ("sec", str(elem.attributes.get("data-number", "")) or pf.stringify(elem))
+            if sections and "unnumbered" not in elem.classes:
+                native.add(ident)
 
     doc.walk(number)
+    for ident in labelled or ():
+        numbers.setdefault(ident, ("fig", 0))
     if not numbers:
         return numbers
 
@@ -2178,7 +2241,10 @@ def crossrefs(doc: pf.Doc, fmt: str, equations: dict[str, int] | None = None) ->
             return None
         key = elem.citations[0].id
         kind, n = numbers[key]
-        words = str(n) if elem.citations[0].mode == "SuppressAuthor" else f"{_xref_prefix(doc, kind)}\u00a0{n}"
+        bare = elem.citations[0].mode == "SuppressAuthor"
+        if fmt == "typst" and key in native:
+            return pf.RawInline(f"#ref(<{key}>, supplement: [{'' if bare else _xref_prefix(doc, kind)}])", format="typst")
+        words = str(n) if bare else f"{_xref_prefix(doc, kind)}\u00a0{n}"
         if fmt == "typst":
             return pf.RawInline(f"#link(<{key}>)[{words}]", format="typst")
         return pf.RawInline(f'<a href="#{key}" class="quarto-xref">{html.escape(words, quote=False)}</a>', format="html")

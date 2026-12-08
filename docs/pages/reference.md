@@ -135,7 +135,8 @@ index-redirect = false
 
 # commands run before the build (pre-render) and after it (post-render), in the site's
 # folder: lists of arguments (no shell), "{output}" in them the output folder (also
-# $PARASITE_OUTPUT_DIR). They are the site's own code: they run only with
+# $PARASITE_OUTPUT_DIR). After the build, $PARASITE_OUTPUT_FILES lists the pages' outputs
+# it wrote, one path a line. They are the site's own code: they run only with
 # [site] local-code = true
 [hooks]
 pre-render = []

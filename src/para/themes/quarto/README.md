@@ -31,6 +31,15 @@ Quarto 1.11.9 runs, and an older pandoc writes other HTML where the theme depend
   `pdf` profile (a page's `format: pdf:`), and `quarto-header-includes.tex`, the LaTeX
   Quarto adds after a page's own header-includes; the `quarto-pdf` render filter sets
   Quarto's defaults and maps the page's options.
+- `typst/`: Quarto's Typst template, its partials and the packages they import
+  (`formats/typst/pandoc/`), for the `typst` profile (a page's `format: typst:`); the
+  `quarto-typst` render filter maps the page's options and writes Quarto's callouts,
+  numbered equations, subfigures (a div `#fig-x` of figures: `quarto_super`) and
+  cross-references (Typst's own `#ref`, so a reference has the number its caption
+  shows). Figures and tables are pandoc's (of Typst's kinds `image` and `table`, where
+  Quarto's are `"quarto-float-fig"` and `"quarto-float-tbl"`: a page's own show rule
+  names pandoc's); `template.typ` puts a table's caption above it, lets a table without
+  one break across pages unnumbered, and has code in Quarto's highlighting style.
 - `ansi.py`: terminal colours in a notebook's outputs, as Quarto shows them (ansi_up's
   classes).
 - `site_libs/`: copied into every site, as Quarto writes them; `listing_libs/`,

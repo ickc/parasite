@@ -328,8 +328,10 @@ class Config(LiveConfig):
         after the build): commands (lists of arguments, no shell) run in the site's
         folder, ``{output}`` in them the output folder, which is also in the environment
         as ``PARASITE_OUTPUT_DIR`` (and ``QUARTO_PROJECT_OUTPUT_DIR`` with
-        ``QUARTO_PROJECT_DIR``, for scripts written for Quarto). They are the site's own
-        code: they run only with ``[site] local-code = true``."""
+        ``QUARTO_PROJECT_DIR``, for scripts written for Quarto). After the build,
+        ``PARASITE_OUTPUT_FILES`` (and ``QUARTO_PROJECT_OUTPUT_FILES``) lists the pages'
+        outputs this build wrote, one path a line. They are the site's own code: they run
+        only with ``[site] local-code = true``."""
         import subprocess  # nosec
 
         commands = self.settings.get("hooks", {}).get(stage, [])
@@ -339,6 +341,9 @@ class Config(LiveConfig):
             raise SystemExit(f"[hooks] {stage}: commands of the site's run only with [site] local-code = true")
         out = str(self.output_dir)
         env = {**os.environ, "PARASITE_OUTPUT_DIR": out, "QUARTO_PROJECT_OUTPUT_DIR": out, "QUARTO_PROJECT_DIR": "."}
+        if stage == "post-render":
+            files = "\n".join(sorted(str(path) for path in getattr(self, "written", ())))
+            env |= {"PARASITE_OUTPUT_FILES": files, "QUARTO_PROJECT_OUTPUT_FILES": files}
         for command in commands:
             argv = [arg.replace("{output}", out) for arg in command]
             logger.info("post-render: %s", " ".join(argv))
@@ -346,6 +351,8 @@ class Config(LiveConfig):
 
     def exec(self) -> None:
         """Build the site."""
+        # the pages' outputs this build writes, for the post-render hooks
+        self.written: list[Path] = []
         self.hook("pre-render")
         with ThreadPoolExecutor(max_workers=self.jobs or os.cpu_count()) as pool:
             self._exec(pool)
@@ -825,6 +832,7 @@ class Config(LiveConfig):
                         lang=page.lang,
                     )
                     store.put_render(record.source, profile.name, render_key)
+                    self.written.append((self.output_dir / out_path).resolve())
                     continue
                 post_to_html(
                     ast,
@@ -839,6 +847,7 @@ class Config(LiveConfig):
                     context=lua_context(page),
                 )
                 store.put_render(record.source, profile.name, render_key)
+                self.written.append((self.output_dir / out_path).resolve())
             store.put_fragment(record.source, fragment)
             del page.ast
             return fragment, len(todo)

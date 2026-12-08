@@ -23,6 +23,7 @@ import functools
 import hashlib
 import html
 import json
+import mimetypes
 import posixpath
 import re
 import subprocess  # nosec
@@ -1204,7 +1205,8 @@ URL_ATTR_RE = re.compile(r'(\s(?:href|src)=")([^"#][^"]*)"')
 def write_feed(page: Any, listing: Listing, spec: Any, config: Any, output_dir: Path) -> None:
     """Quarto's RSS feed of a listing (``feed: true``, or its options): its newest items
     (``items``, 20), each in full (its page's content without the title block, links from
-    the site's URL), at the listing page's name with ``.xml``."""
+    the site's URL) and with its front matter's image, at the listing page's name with
+    ``.xml``."""
     from email.utils import format_datetime
     from urllib.parse import urljoin
 
@@ -1245,6 +1247,17 @@ def write_feed(page: Any, listing: Listing, spec: Any, config: Any, output_dir: 
         parts.append(f"  <guid>{html.escape(url, quote=False)}</guid>\n")
         if pub:
             parts.append(f"  <pubDate>{pub}</pubDate>\n")
+        # its front matter's image, as Quarto's media:content: 144 wide where its size is known
+        image = item.values.get("image")
+        if isinstance(image, str) and image and not re.match(r"^[a-z][a-z0-9+.-]*:|/", image):
+            from . import _image_size
+
+            rel = posixpath.normpath(posixpath.join(posixpath.dirname(item.url), image))
+            kind = mimetypes.guess_type(rel)[0]
+            size = _image_size(output_dir / rel) or _image_size(Path(rel))
+            scaled = f' height="{round(144 * size[1] / size[0])}" width="144"' if size and size[0] else ""
+            if kind:
+                parts.append(f'  <media:content url="{html.escape(base + quote(rel))}" medium="image" type="{kind}"{scaled}/>\n')
         parts.append("</item>\n")
         items.append("".join(parts))
     head = (
