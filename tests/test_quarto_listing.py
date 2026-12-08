@@ -105,3 +105,17 @@ def test_feed(tmp_path, monkeypatch):
     assert '<p>Text, <a href="https://e.org/posts/b.html">a link</a>.</p>' in xml and "title-block-header" not in xml
     assert '<media:content url="https://e.org/posts/a.gif" medium="image" type="image/gif" height="72" width="144"/>' in xml
     assert xml.count("<media:content") == 1
+
+
+def test_a_listing_below_the_root_lists_a_folder(tmp_path):
+    index = page(tmp_path, "blog/index.md", "---\ntitle: Blog\nlisting:\n  contents: posts\n---\n")
+    other = page(tmp_path, "blog/list.md", "---\ntitle: Blog\nlisting:\n  contents: [posts/, 'b.md']\n---\n")
+    a = page(tmp_path, "blog/posts/a.md", "---\ntitle: A\n---\n")
+    deep = page(tmp_path, "blog/posts/2026/deep.md", "---\ntitle: Deep\n---\n")
+    b = page(tmp_path, "blog/sub/b.md", "---\ntitle: B\n---\n")
+    by_source = {p.source: p for p in (index, other, a, deep, b)}
+    assert [p.source for p in listing._contents(index, {"contents": "posts"}, by_source)] == ["blog/posts/2026/deep.md", "blog/posts/a.md"]
+    assert [p.source for p in listing._contents(other, {"contents": ["posts/", "b.md"]}, by_source)] == ["blog/posts/2026/deep.md", "blog/posts/a.md", "blog/sub/b.md"]
+    # at the root, as before
+    top = page(tmp_path, "index.md", "---\ntitle: Top\n---\n")
+    assert [p.source for p in listing._contents(top, {"contents": "blog/posts"}, by_source)] == ["blog/posts/2026/deep.md", "blog/posts/a.md"]

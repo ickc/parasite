@@ -2508,21 +2508,57 @@ def _raw_includes_out(text: str) -> str:
     import yaml
 
     try:
-        data = yaml.safe_load(front)
+        root = yaml.compose(front, Loader=yaml.SafeLoader)
     except yaml.YAMLError:
         return text
-    formats = data.get("format") if isinstance(data, dict) else None
-    if not isinstance(formats, dict):
+
+    def entry(node: Any, key: str) -> Any:
+        """The (key, value) nodes of ``key`` in the mapping ``node``, if it is one."""
+        if isinstance(node, yaml.MappingNode):
+            return next(((k, v) for k, v in node.value if isinstance(k, yaml.ScalarNode) and k.value == key), None)
+        return None
+
+    formats = entry(root, "format")
+    if formats is None or not isinstance(formats[1], yaml.MappingNode):
         return text
-    changed = False
-    for options in formats.values():
+    # the lines of each include taken out of the text, which is otherwise as written
+    # (read and written again by a YAML library, its other values would change: 1.10, Yes)
+    cuts: list[tuple[int, int, str]] = []
+    for _, options in formats[1].value:
+        found = [pair for key in INCLUDE_KEYS if (pair := entry(options, key)) is not None]
+        if not found:
+            continue
+        if options.flow_style or formats[1].flow_style or root.flow_style:
+            # (written on one line, {…}: only the whole can be written again)
+            return _raw_includes_dumped(text, front)
+        for key, value in found:
+            start = front.rfind("\n", 0, key.start_mark.index) + 1
+            # (a value of several lines ends where the next thing starts, on a later line;
+            # one on its key's line, at that line's end)
+            end = front.rfind("\n", 0, value.end_mark.index) + 1
+            if front[end : value.end_mark.index].strip():
+                end = front.find("\n", value.end_mark.index) + 1 or len(front)
+            # (a mapping left without a key is an empty one)
+            cuts.append((start, end, " " * key.start_mark.column + "{}\n" if len(found) == len(options.value) and key is found[0][0] else ""))
+    if not cuts:
+        return text
+    new = front
+    for start, end, left in sorted(cuts, reverse=True):
+        new = new[:start] + left + new[end:]
+    at = text.index(front)
+    return text[:at] + new + text[at + len(front) :]
+
+
+def _raw_includes_dumped(text: str, front: str) -> str:
+    """:func:`_raw_includes_out` for a front matter whose ``format`` is written in flow
+    style: the whole read and written again."""
+    import yaml
+
+    data = yaml.safe_load(front)
+    for options in data["format"].values():
         if isinstance(options, dict):
             for key in INCLUDE_KEYS:
-                if key in options:
-                    del options[key]
-                    changed = True
-    if not changed:
-        return text
+                options.pop(key, None)
     body = text[text.index(front) + len(front):]
     return "---\n" + yaml.safe_dump(data, allow_unicode=True, sort_keys=False) + body
 

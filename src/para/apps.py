@@ -49,7 +49,16 @@ ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 XML_INVALID = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
-VOID = re.compile(r"<(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)\s*(?<!/)>", re.I)
+# (its attributes taken whole, never given back: a tag with a long run of spaces is read once)
+VOID = re.compile(r"<(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*+)>", re.I)
+
+
+def _void(match: re.Match[str]) -> str:
+    """A void element closed (``<br>`` as ``<br />``), unless it is."""
+    attrs = match.group(2)
+    return match.group(0) if attrs.endswith("/") else f"<{match.group(1)}{attrs.rstrip()} />"
+
+
 RAW_TEXT = re.compile(r"(<script\b.*?</script>|<style\b.*?</style>)", re.S | re.I)
 SCRIPT = re.compile(r"(<script\b([^>]*)>)(.*?)(</script>)", re.S)
 # script types that are JavaScript (a comment hides the CDATA markers from it)
@@ -100,7 +109,7 @@ def xml_safe(html: str) -> str:
     html = SCRIPT.sub(_cdata, html)
     # void elements closed (raw HTML in a source: <link …>), but in scripts and styles
     parts = RAW_TEXT.split(html)
-    html = "".join(part if i % 2 else _comments(VOID.sub(r"<\1\2 />", START_TAG.sub(_valued, part))) for i, part in enumerate(parts))
+    html = "".join(part if i % 2 else _comments(VOID.sub(_void, START_TAG.sub(_valued, part))) for i, part in enumerate(parts))
     return html.replace("<style scoped>", "<style>")
 
 

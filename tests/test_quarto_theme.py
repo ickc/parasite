@@ -260,3 +260,28 @@ def test_typst_floats_and_references():
     # sections not numbered: a link with the section's title
     _, out = typst(TYPST_FLOATS)
     assert "#link(<sec-s>)[Section\u00a0S]" in out and "#ref(<eq-a>, supplement: [Equation])" in out
+
+
+def test_a_formats_includes_leave_the_front_matter_as_written():
+    from para.themes.quarto import _raw_includes_out
+
+    front = (
+        "---\ntitle: \"A: b\"\nversion: 1.10\nanswer: Yes\ndate: 2026-01-02\nabstract: |\n  Two\n  lines.\n"
+        "format:\n  html:\n    toc: true\n    include-in-header:\n      text: |\n        <script>@preview/x</script>\n    toc-depth: 2\n    include-after-body: after.html\n    # kept\n    code-fold: true\n"
+        "  typst:\n    include-before-body:\n      - text: '@preview/y'\n  pdf: default\nlast: 0o17\n---\n\nBody.\n"
+    )
+    out = _raw_includes_out(front)
+    assert out == (
+        "---\ntitle: \"A: b\"\nversion: 1.10\nanswer: Yes\ndate: 2026-01-02\nabstract: |\n  Two\n  lines.\n"
+        "format:\n  html:\n    toc: true\n    toc-depth: 2\n    # kept\n    code-fold: true\n"
+        "  typst:\n    {}\n  pdf: default\nlast: 0o17\n---\n\nBody.\n"
+    )
+    import yaml
+
+    assert yaml.safe_load(out.split("---\n")[1])["format"] == {"html": {"toc": True, "toc-depth": 2, "code-fold": True}, "typst": {}, "pdf": "default"}
+    # nothing to take out: the text itself
+    plain = "---\ntitle: T\nversion: 1.10\n---\n\nBody.\n"
+    assert _raw_includes_out(plain) is plain
+    # written on one line, the whole is written again, without the includes
+    flow = "---\nformat: {html: {include-in-header: {text: x}, toc: true}}\n---\n\nBody.\n"
+    assert yaml.safe_load(_raw_includes_out(flow).split("---\n")[1]) == {"format": {"html": {"toc": True}}}

@@ -212,6 +212,8 @@ class Config(LiveConfig):
         options = [*read["options"], *(o for v in read.values() if isinstance(v, dict) for o in v.get("options", []))]
         options += [o for p in self.profiles.values() for o in p.options]
         res = option_files(options, FILE_OPTIONS)
+        # the Lua filters (a site's own file is edited like any other)
+        res += [str(f.path) for f in self.filters.values() if f.lua]
         # para.site's own templates are in the code stamp too: counted twice is harmless
         res += [str(p.template) for p in self.profiles.values() if p.template is not None]
         # the files the profiles include (include-in-header, …)
@@ -346,7 +348,7 @@ class Config(LiveConfig):
             env |= {"PARASITE_OUTPUT_FILES": files, "QUARTO_PROJECT_OUTPUT_FILES": files}
         for command in commands:
             argv = [arg.replace("{output}", out) for arg in command]
-            logger.info("post-render: %s", " ".join(argv))
+            logger.info("%s: %s", stage, " ".join(argv))
             subprocess.run(argv, check=True, env=env)  # nosec
 
     def exec(self) -> None:
@@ -425,12 +427,13 @@ class Config(LiveConfig):
                     top = page.collection.dir.resolve()
                     folder = page.path.parent.resolve()
                     for parent in [folder, *folder.parents]:
-                        if (candidate := parent / directory_metadata).is_file():
+                        candidate = parent / directory_metadata
+                        # (there or not: one added later is read then)
+                        deps.touch(os.path.relpath(candidate))
+                        if candidate.is_file():
                             files.append(candidate)
                         if parent == top:
                             break
-                    for candidate in files:
-                        deps.touch(candidate)
                     extra = [*(f"--metadata-file={f}" for f in reversed(files)), *extra]
                 return read_md_to_ast(
                     self.pandoc_input_options,
@@ -815,9 +818,9 @@ class Config(LiveConfig):
                 if links:
                     self.version_links(ast, links, profile.name, out_path, record)
                 if profile.to == "pdf":
-                    # its images, from the output tree: the media are copied first (queued
-                    # before any page, so this waits on no page)
-                    for future in media_copies:
+                    # its images, from the output tree: the media and the site's files are
+                    # copied first (queued before any page, so this waits on no page)
+                    for future in [*file_copies, *media_copies]:
                         future.result()
                     updated = record.updated
                     post_to_pdf(

@@ -124,3 +124,14 @@ def test_xml_safe_bare_attributes():
     assert '<video controls="" preload="metadata" src="a.mp4">' in out and '<input type="file" hidden="" />' in out
     # not in a script
     assert '"<i hidden>"' in out
+
+
+def test_xml_safe_is_linear_in_a_tags_spaces():
+    """A void tag before a long run of spaces was read again from each of them."""
+    import time
+
+    html = "<p>x</p><br" + " " * 200_000 + "/><p>y</p><img src=a" + " " * 200_000 + "><br >"
+    start = time.perf_counter()
+    out = apps.xml_safe(html)
+    assert time.perf_counter() - start < 2
+    assert out.startswith("<p>x</p><br" + " " * 200_000 + "/>") and out.endswith("<img src=a /><br />")

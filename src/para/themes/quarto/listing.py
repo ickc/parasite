@@ -263,6 +263,9 @@ def _contents(page: Any, spec: dict[str, Any], by_source: Mapping[str, Any]) -> 
         glob = glob[1:] if negate else glob
         if glob.startswith("/"):
             path = glob.lstrip("/")
+        elif here and any(s.startswith(posixpath.join(here, glob.rstrip("/")) + "/") for s in by_source):
+            # a folder of the page's folder: all below it
+            path = posixpath.join(here, glob.rstrip("/"))
         elif "/" not in glob.rstrip("/"):
             # as a .gitignore's: at any depth below the page's folder
             path = posixpath.join(here, "**", glob) if here else glob
