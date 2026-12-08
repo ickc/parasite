@@ -133,5 +133,9 @@ def test_xml_safe_is_linear_in_a_tags_spaces():
     html = "<p>x</p><br" + " " * 200_000 + "/><p>y</p><img src=a" + " " * 200_000 + "><br >"
     start = time.perf_counter()
     out = apps.xml_safe(html)
-    assert time.perf_counter() - start < 2
     assert out.startswith("<p>x</p><br" + " " * 200_000 + "/>") and out.endswith("<img src=a /><br />")
+    # many tags left open, each once read to the end of the page (a tag ends at the next)
+    assert apps.xml_safe("<br " * 100_000 + "<br>") == "<br " * 100_000 + "<br />"
+    # (a "<" in a quoted value is the value's)
+    assert apps.xml_safe('<img alt="a < b" src=x><br a=\'<br\'>') == '<img alt="a < b" src=x /><br a=\'<br\' />'
+    assert time.perf_counter() - start < 2

@@ -50,8 +50,10 @@ ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 XML_INVALID = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
-# (its attributes taken whole, never given back: a tag with a long run of spaces is read once)
-VOID = re.compile(r"<(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*+)>", re.I)
+# (its attributes taken whole, never given back: a tag with a long run of spaces is read
+# once; and no "<" outside a quoted value, so a tag left open is read to the next tag,
+# not to the end of the page, once for each of many)
+VOID = re.compile(r"<(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b((?:[^<>\"']|\"[^\"]*\"|'[^']*')*+)>", re.I)
 
 
 def _void(match: re.Match[str]) -> str:
