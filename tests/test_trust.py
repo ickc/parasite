@@ -902,3 +902,86 @@ def test_a_category_cannot_make_a_folder_outside_the_output(site, tmp_path, capl
     assert not (tmp_path / "escaped").exists() and not (site / "escaped").exists() and not (tmp_path / "escaped-tag").exists()
     assert not (tmp_path.parent / "escaped-tag").exists()
     assert warned(caplog, "outside the output directory")
+
+
+# a citation style that prints its own words for every reference
+STYLE = (
+    '<?xml version="1.0" encoding="utf-8"?>\n<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">'
+    "<info><title>t</title><id>t</id>%s<updated>2020-01-01T00:00:00+00:00</updated></info>"
+    '<citation><layout><text value="c"/></layout></citation><bibliography><layout><text value="%s"/></layout></bibliography></style>\n'
+)
+
+
+def test_citeproc_reads_no_style_the_checks_do_not_see(site, tmp_path, caplog):
+    write(site / "parasite.toml", CONFIG + '[read]\noptions = ["--citeproc"]\n')
+    write(tmp_path / "outside/style.csl", STYLE % ("", CANARY))
+    write(site / "refs.bib", BIB % "A title")
+    write(site / "inside.csl", STYLE % ("", "INSIDE-STYLE"))
+    (site / "linked.csl").symlink_to(tmp_path / "outside/style.csl")
+    page = "---\ntitle: T\nbibliography: refs.bib\n%s\nnocite: '@*'\n---\n\nText of %s.\n"
+    # (the read runs citeproc by the configuration's word: files are the site's folder's)
+    # pandoc's other name for csl
+    write(site / "pages/other.md", page % (f"citation-style: {tmp_path}/outside/style.csl", "other"))
+    # a name without its extension is the file with it: the one that is checked
+    write(site / "pages/linked.md", page % ("csl: linked", "linked"))
+    write(site / "pages/inside.md", page % ("csl: inside", "inside"))
+    # and with no such file, a page names no style (pandoc would look further)
+    write(site / "pages/none.md", page % ("csl: no-such-style", "none"))
+    with Server() as server:
+        write(site / "pages/url.md", page % (f"citation-style: {server.url}/style.csl", "url"))
+        # a dependent style: citeproc looks for its parent, and fetches it
+        link = '<link href="%s/parent.csl" rel="%s"/>'
+        write(site / "dep.csl", STYLE % (link % (server.url, "independent-parent"), "x"))
+        write(site / "pages/dep.md", page % ("csl: dep.csl", "dep"))
+        # (the same link, as XML may also write it)
+        write(site / "dep2.csl", STYLE % (link % (server.url, "independent&#45;parent"), "x"))
+        write(site / "pages/dep2.md", page % ("citation-style: dep2.csl", "dep2"))
+        write(site / "broken.csl", "<style><info>" + " " * 5000)
+        write(site / "pages/broken.md", page % ("csl: broken.csl", "broken"))
+        build(site)
+        assert server.paths == []
+        build(site, sandbox=True, full=True)
+        assert server.paths == []
+    assert not leaked(output_text(site))
+    assert "INSIDE-STYLE" in (site / "output/inside/index.html").read_text()
+    for name, key, word in (
+        ("other", "citation-style", "outside"), ("linked", "csl", "symbolic link"), ("none", "csl", "no file"), ("url", "citation-style", "URL"),
+        ("dep", "csl", "dependent"), ("dep2", "citation-style", "dependent"), ("broken", "csl", "dependent"),
+    ):  # fmt: skip
+        assert f"Text of {name}." in (site / f"output/{name}/index.html").read_text()
+        assert warned(caplog, f"pages/{name}.md", key, word), name
+    assert trust.citation_name("csl", "a/chicago") == "a/chicago.csl" and trust.citation_name("csl", "a.b/chicago") == "a.b/chicago"
+    assert trust.citation_name("citation-abbreviations", "abbr") == "abbr.json" and trust.citation_name("bibliography", "refs") == "refs"
+
+
+def test_a_profiles_options_name_no_unchecked_file_for_citeproc(site, tmp_path):
+    # the call that writes an output looks in no page's folder, and is given the
+    # profile's options as they are: what they name for citeproc is checked when the
+    # configuration is loaded
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    write(tmp_path / "outside/style.csl", STYLE % ("", CANARY))
+    (site / "refs.bib").symlink_to(tmp_path / "outside/refs.bib")
+    (site / "sty.csl").symlink_to(tmp_path / "outside/style.csl")
+    write(site / "in.bib", BIB % "INSIDE-TITLE")
+    write(site / "meta.yaml", f"bibliography: {tmp_path}/outside/refs.bib\nnocite: '@*'\n")
+    write(site / "dep.csl", STYLE % ('<link href="http://127.0.0.1:9/parent.csl" rel="independent-parent"/>', "x"))
+    write(site / "pages/a.md", "---\ntitle: A\nnocite: '@*'\n---\n\nText.\n")
+    profile = "[profiles.html]\noptions = %s\n"
+    for sandbox in (False, True):
+        refused(site, CONFIG + profile % '["--citeproc", "--bibliography=refs.bib"]', "[profiles.html] options", "--bibliography=refs.bib", "symbolic link", sandbox=sandbox)
+        refused(site, CONFIG + profile % '["--citeproc", "--bibliography=in.bib", "--csl=sty"]', "[profiles.html] options", "--csl=sty", "symbolic link", sandbox=sandbox)
+        refused(site, CONFIG + profile % '["--citeproc", "-M", "citation-style=sty"]', "[profiles.html] options", "symbolic link", sandbox=sandbox)
+        refused(site, CONFIG + profile % '["--citeproc", "--csl=dep.csl"]', "[profiles.html] options", "dependent", sandbox=sandbox)
+        refused(site, CONFIG + "[read]\n" + 'options = ["--citeproc", "--csl=./dep.csl"]\n', "[read] options", "dependent", sandbox=sandbox)
+        # a metadata file would name them where no check sees it
+        refused(site, CONFIG + profile % '["--citeproc", "--metadata-file=meta.yaml"]', "[profiles.html] options", "--metadata-file", "[read] options", sandbox=sandbox)
+    # the site's own file, by the path that was checked
+    write(site / "parasite.toml", CONFIG + profile % '["--citeproc", "--bibliography=in.bib"]')
+    config = build(site)
+    assert f"--bibliography={os.path.realpath(site / 'in.bib')}" in config.profiles["html"].options
+    assert "INSIDE-TITLE" in (site / "output/a/index.html").read_text()
+    # a metadata file alone, or with citeproc in a read (where what it names is checked)
+    assert trust.options(["--metadata-file=meta.yaml"], "k") == [f"--metadata-file={os.path.realpath(site / 'meta.yaml')}"]
+    write(site / "parasite.toml", CONFIG + '[read]\noptions = ["--citeproc", "--metadata-file=meta.yaml"]\n')
+    build(site, full=True)
+    assert not leaked(output_text(site)) and "Text." in (site / "output/a/index.html").read_text()

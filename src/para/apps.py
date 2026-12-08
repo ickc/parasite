@@ -289,7 +289,7 @@ def read_md_to_ast(
         # the output's own citation style (format: NAME: csl:), from the source's folder
         if input_format.startswith("markdown") and (csl := format_csl(text).get(select.name)):
             # (else from the site's folder, as Quarto finds it)
-            if (file := _page_file(csl, path, f"format: {select.name}: csl", [path.parent, Path(".")])) is not None:
+            if (file := _citation_file(csl, path, "csl", [path.parent, Path(".")])) is not None:
                 extra_args = [*extra_args, f"--csl={file}"]
         text = select_text(text, select)
     # the reader first, then pandoc's filters (crossref, citeproc) in a call of their own
@@ -396,18 +396,33 @@ def _page_file(name: str, page: Path, key: str, bases: Optional[Sequence[Path]] 
     return file
 
 
-def _citation_file(name: str, page: Path, key: str, bases: Sequence[Path], allowed: Collection[str] = ()) -> Optional[str]:
+def _citation_file(name: str, page: Path, key: str, bases: Sequence[Path], allowed: Collection[str] = (), own: bool = False) -> Optional[str]:
     """The file ``name`` as citeproc may read it for ``page``: one of ``allowed`` (the
     configuration's, by a full path); else the resolved path of a file a page may read
     (:func:`_page_file`; ``bases``, where pandoc looks for it), so that what was judged is
-    what is read. A bare name that is no file there stays as it is (a style of pandoc's
-    own). None, with a warning, for a URL or a file outside the read roots."""
+    what is read: the file of the name pandoc reads (:func:`para.trust.citation_name`:
+    a style without its extension), and never a dependent style, whose parent citeproc
+    would look for and fetch. A name that is no file there: a bibliography's stays
+    (pandoc says it is missing); a style's or an abbreviation list's stays only if it is
+    the configuration's ``own`` (one of pandoc's data directory, the builder's), for a
+    page names the site's files. None, with a warning, for what is left out."""
     if name in allowed:
         return name
-    file = _page_file(name, page, key, bases)
+    read = trust.citation_name(key, name)
+    file = _page_file(read, page, key, bases)
     if file is None:
         return None
-    return str(file) if file.exists() or os.path.dirname(name) else name
+    if not file.exists():
+        if key in trust.EXTENSIONS:
+            if own and not os.path.dirname(name):
+                return name
+            logger.warning("%s: %s: %s is no file the page may read (%s), left out", page, key, name, read)
+            return None
+        return str(file) if os.path.dirname(name) else name
+    if key in trust.STYLE_KEYS and trust.dependent_style(file):
+        logger.warning("%s: %s: %s is a dependent citation style (citeproc would look for its parent style, and fetch it): left out", page, key, name)
+        return None
+    return str(file)
 
 
 def _citation_options(options: Sequence[str], page: Path, bases: Sequence[Path], allowed: Collection[str] = ()) -> list[str]:
@@ -418,7 +433,7 @@ def _citation_options(options: Sequence[str], page: Path, bases: Sequence[Path],
     for option in options:
         name, eq, value = option.partition("=")
         if name in trust.CITATION_OPTIONS and eq and not os.path.isabs(value):
-            file = _citation_file(value, page, name[2:], bases, allowed)
+            file = _citation_file(value, page, name[2:], bases, allowed, own=True)
             if file is None:
                 continue
             option = f"{name}={file}"

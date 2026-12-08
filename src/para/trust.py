@@ -36,6 +36,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
+from xml.etree import ElementTree  # nosec
 
 if TYPE_CHECKING:
     from typing import Any, Callable, Iterable, Optional, Sequence
@@ -127,8 +128,42 @@ def remote(value: str) -> bool:
 # options): never a document's own, nor the configuration's
 RENDER_KEYS = ("output-options",)
 # metadata naming files that citeproc, or pandoc-crossref, reads (or fetches) itself,
-# whatever pandoc's sandbox says
-FILE_KEYS = ("bibliography", "csl", "citation-abbreviations", "crossrefYaml")
+# whatever pandoc's sandbox says (citation-style is pandoc's other name for csl)
+FILE_KEYS = ("bibliography", "csl", "citation-style", "citation-abbreviations", "crossrefYaml")
+# the extension pandoc gives a name of these that has no dot in it, before it looks
+EXTENSIONS = {"csl": ".csl", "citation-style": ".csl", "citation-abbreviations": ".json"}
+STYLE_KEYS = ("csl", "citation-style")
+
+
+def citation_name(key: str, name: str) -> str:
+    """The file citeproc reads for ``name`` under ``key`` (a metadata key, or the option
+    of that name): a style, or a list of abbreviations, named with no dot anywhere gets
+    its extension (``chicago`` is ``chicago.csl``)."""
+    extension = EXTENSIONS.get(key, "")
+    return name + extension if extension and "." not in name else name
+
+
+@lru_cache(maxsize=None)
+def _dependent(file: str, modified: int, size: int) -> bool:
+    try:
+        for _, element in ElementTree.iterparse(file):
+            if element.tag.rpartition("}")[2] == "link" and "independent-parent" in element.get("rel", ""):
+                return True
+    except (ElementTree.ParseError, OSError, ValueError):
+        return True
+    return False
+
+
+def dependent_style(file: str | Path) -> bool:
+    """Whether the citation style ``file`` is a dependent one: it names its parent style
+    by a URL, and citeproc reads a file of that name where it finds one, or else fetches
+    it. The file is parsed as the XML it is (the link can be written in more than one
+    way); one that does not parse counts, for there is nothing to read it as."""
+    try:
+        stat = os.stat(file)
+    except OSError:
+        return False
+    return _dependent(str(file), stat.st_mtime_ns, stat.st_size)
 
 # formats and engines ########################################################
 
@@ -200,11 +235,11 @@ def config_path(value: str | Path, key: str, strict: bool = False, also: Iterabl
         raise Refused(f"{key}: {str(value)!r}: {e}{why}") from e
 
 
-def _any(value: str, strict: bool) -> str:
+def _any(value: str, strict: bool, reading: bool) -> str:
     return value
 
 
-def _file(value: str, strict: bool) -> str:
+def _file(value: str, strict: bool, reading: bool = False) -> str:
     """A file an option names: the checked path, the one to read. A bare name that is
     no file of the site's folder stays as given: pandoc's own (a citation style), or a
     file of each page's folder, checked for the page that reads it."""
@@ -212,36 +247,51 @@ def _file(value: str, strict: bool) -> str:
     return checked if os.path.exists(checked) or os.path.dirname(value) else value
 
 
-def _citation(value: str, strict: bool) -> str:
-    """A file for citeproc: one named without a folder is a file of each page's folder,
-    or of the site's, or pandoc's own, and is checked for the page that reads it."""
-    return _file(value, strict) if os.path.dirname(value) else value
+def _citation(key: str) -> Callable[[str, bool, bool], str]:
+    """The check of a file for citeproc, named under ``key``. In a read's options, one
+    named without a folder is a file of each page's folder, or of the site's, or pandoc's
+    own, and is checked for the page that reads it; in a profile's, whose call looks in
+    no page's folder, it is the site's and is checked here. By the name pandoc reads
+    (:func:`citation_name`); never a dependent style (:func:`dependent_style`)."""
+
+    def check(value: str, strict: bool, reading: bool) -> str:
+        if reading and not os.path.dirname(value):
+            return value
+        checked = _file(citation_name(key, value), strict)
+        if not os.path.exists(checked) and not os.path.dirname(value):
+            # (pandoc's own, of its data directory: as given)
+            return value
+        if key in STYLE_KEYS and dependent_style(checked):
+            raise Refused("a dependent citation style (citeproc would look for its parent style, and fetch it): name the parent style's file")
+        return checked
+
+    return check
 
 
-def _template(value: str, strict: bool) -> str:
+def _template(value: str, strict: bool, reading: bool) -> str:
     try:
         return str(readable(value))
     except Outside as e:
         raise Refused(str(e)) from e
 
 
-def _style(value: str, strict: bool) -> str:
+def _style(value: str, strict: bool, reading: bool) -> str:
     """A highlighting style: one of pandoc's by name, or a file (``.theme``)."""
     return _file(value, strict) if os.path.dirname(value) or value.endswith(".theme") else value
 
 
-def _metadata(value: str, strict: bool) -> str:
+def _metadata(value: str, strict: bool, reading: bool) -> str:
     """``KEY`` or ``KEY:VALUE`` (``KEY=VALUE`` for a variable): not a key that is para.site's own to set."""
     key, sep, named = re.split(r"([:=])", value, maxsplit=1) if re.search(r"[:=]", value) else (value, "", "")
     if key.strip() in RENDER_KEYS:
         raise Refused(f"{key.strip()!r} is a render filter's to set, not the configuration's")
     if key.strip() in FILE_KEYS and named.strip():
         # (a file citeproc reads: checked as the option of that name is)
-        return f"{key}{sep}{_citation(named.strip(), strict)}"
+        return f"{key}{sep}{_citation(key.strip())(named.strip(), strict, reading)}"
     return value
 
 
-def _filter(value: str, strict: bool) -> str:
+def _filter(value: str, strict: bool, reading: bool) -> str:
     if value not in FILTERS:
         raise Refused(f"a filter in pandoc's options is one of {', '.join(FILTERS)} (others are [filters.NAME])")
     return installed(value)
@@ -253,17 +303,17 @@ def _filter(value: str, strict: bool) -> str:
 # --pdf-engine-opt, --data-dir and its init.lua), what writes (--output, --extract-media,
 # --log), what makes pandoc read or fetch the files a document names (--embed-resources,
 # --self-contained, --resource-path, --request-header), and a custom reader or writer
-VALUE_OPTIONS: dict[str, Callable[[str, bool], str]] = {
-    "--from": lambda v, _: format_name(v, "input"),
-    "--read": lambda v, _: format_name(v, "input"),
-    "--to": lambda v, _: format_name(v, "output"),
-    "--write": lambda v, _: format_name(v, "output"),
+VALUE_OPTIONS: dict[str, Callable[[str, bool, bool], str]] = {
+    "--from": lambda v, *_: format_name(v, "input"),
+    "--read": lambda v, *_: format_name(v, "input"),
+    "--to": lambda v, *_: format_name(v, "output"),
+    "--write": lambda v, *_: format_name(v, "output"),
     "--filter": _filter,
     "--template": _template,
     "--metadata-file": _file,
-    "--bibliography": _citation,
-    "--csl": _citation,
-    "--citation-abbreviations": _citation,
+    "--bibliography": _citation("bibliography"),
+    "--csl": _citation("csl"),
+    "--citation-abbreviations": _citation("citation-abbreviations"),
     "--abbreviations": _file,
     "--syntax-definition": _file,
     "--highlight-style": _style,
@@ -376,10 +426,14 @@ def options(given: Sequence[str], key: str, strict: bool = False, reading: bool 
             if not isinstance(value, str):
                 raise refuse("needs a value")
         try:
-            value = VALUE_OPTIONS[name](value, strict)
+            value = VALUE_OPTIONS[name](value, strict, reading)
         except Refused as e:
             raise refuse(str(e)) from e
         res.append(f"{name}={value}")
+    if not reading and any(o.startswith("--metadata-file=") for o in res) and any(o in ("--citeproc", "-C") or o.startswith("--filter=") for o in res):
+        # (the call that writes an output applies the file's metadata itself: what it
+        # names for citeproc, or a filter, to read would be read unchecked)
+        raise Refused(f"{key}: --metadata-file with --citeproc or --filter: a metadata file can name files for them to read, which is checked in a read: give these in [read] options")
     return res
 
 
