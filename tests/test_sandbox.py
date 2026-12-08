@@ -104,6 +104,31 @@ def test_sandbox_reads_inside_the_sites_folder_alone(site, tmp_path, caplog):
         load(site / "parasite.toml")()
 
 
+def test_sandbox_checks_the_paths_of_the_sites_theme_table(site, tmp_path):
+    from para import themes
+
+    write(site / "mine/post.html", "$body$")
+    # the [theme] table of the site's own parasite.toml: files, templates, the Lua API,
+    # the folder itself (by its links and its .., not by its text)
+    for table, key in (
+        (f'[theme.files]\n"{tmp_path}/assets" = "copied"\n', "[theme.files]"),
+        ('[theme.files]\n"../assets" = "copied"\n', "[theme.files]"),
+        (f'[theme.templates]\nmine = "{tmp_path}/shared/head.html"\n[profiles.html]\ntemplate = "mine"\n', "[theme.templates] mine"),
+        (f'[theme]\nlua-api = "{tmp_path}/shared/head.html"\n', "[theme] lua-api"),
+        (f'[theme]\ndir = "{themes.HERE}/../../../../.."\n', "[site] theme"),
+    ):
+        config(site, more=table)
+        with pytest.raises(SettingsError) as error:
+            load(site / "parasite.toml")(sandbox=True)
+        assert key in str(error.value) and "--sandbox" in str(error.value), (key, str(error.value))
+        # without the flag, what a configuration names is the site owner's statement
+        load(site / "parasite.toml")()
+    # inside the site's folder, and para.site's own themes: as they are
+    config(site, more='[theme.templates]\nmine = "mine/post.html"\n[profiles.html]\ntemplate = "mine"\n')
+    made = build(site, sandbox=True)
+    assert made.profiles["html"].template == site / "mine/post.html" and "Text of the page." in (site / "output/a/index.html").read_text()
+
+
 def test_sandbox_keeps_the_output_folder_rule(site, tmp_path):
     (tmp_path / "home").mkdir()
     config(site, table='output = "../home"\n')

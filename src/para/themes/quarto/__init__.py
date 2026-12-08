@@ -389,7 +389,7 @@ def social_meta(doc: pf.Doc, og: bool = True, twitter: bool = False, fallback: b
         # (a local URL's spaces as they are, as the page's own links)
         image = unquote(image)
         rel = image.lstrip("/") if image.startswith("/") else posixpath.normpath(posixpath.join(folder, image))
-        size = _image_size(Path(rel)) if trust.is_readable(rel) else None
+        size = _image_size(file) if (file := trust.inside(rel)) is not None else None
         image = url.rstrip("/") + "/" + rel
     if image:
         tags.append(("image", image))
@@ -2505,11 +2505,14 @@ def citation_appendix(doc: pf.Doc) -> str | None:
             ["pandoc", "-f", "csljson", "-t", "biblatex", str(data), "--sandbox"], capture_output=True, text=True, check=True
         ).stdout
         csl = str(doc.get_metadata("csl", "") or "")
-        # (the page's style: a file inside the site's read roots, never fetched)
-        if csl and (trust.remote(csl) or not trust.is_readable(csl)):
+        # (the page's style: a file inside the site's read roots, never fetched; read by
+        # the path that was checked)
+        if csl and (trust.remote(csl) or (file := trust.inside(csl)) is None):
             logger.warning("%s: csl: %s is a URL or outside the site's read roots: pandoc's own style is used", _meta_text(doc, "quarto-source") or "a page", csl)
             csl = ""
-        args = ["pandoc", "-f", "markdown", "-t", "html", "--sandbox", "--citeproc", f"--bibliography={data}"] + ([f"--csl={csl}"] if csl else [])
+        elif csl and file.exists():
+            csl = str(file)
+        args = ["pandoc", "-f", "markdown", "-t", "html", "--citeproc", f"--bibliography={data}"] + ([f"--csl={csl}"] if csl else []) + ["--sandbox"]
         made = subprocess.run(args, input='---\nnocite: "@*"\n---\n', capture_output=True, text=True, check=True).stdout  # nosec
     entry = re.search(r'<div id="ref-[^"]*" class="csl-entry" role="listitem">\n?(.*?)</div>', made, re.S)
     cite = entry.group(1) if entry else ""

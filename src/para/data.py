@@ -450,7 +450,7 @@ def sources(folder: Path, ext: str, skip: set[Path]) -> list[Path]:
         for n in filenames:
             if n.endswith(ext) and not n.startswith("."):
                 # (a link to a file elsewhere would publish that file as a page)
-                if trust.is_readable(here / n, also=[folder]):
+                if trust.inside(here / n, also=[folder]) is not None:
                     res.append(here / n)
                 else:
                     logger.warning("%s: a symbolic link leads outside the site's read roots: not a source", here / n)

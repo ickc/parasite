@@ -471,6 +471,7 @@ def pdf_images(ast: pf.Doc, out_path: Path, output_dir: Path) -> None:
             logger.warning("%s: the image %s is not fetched (nothing is, during a build): left out", out_path, elem.url)
         else:
             try:
+                # (pandoc reads it as written: judged inside however it is resolved)
                 trust.readable(unquote(urlsplit(elem.url).path), out_path.parent, also=[output_dir])
                 return None
             except trust.Outside as e:

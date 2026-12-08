@@ -165,17 +165,17 @@ class Output:
         return True
 
     def claim_tree(self, src: Path, dest: Path, owner: str) -> list[tuple[Path, Path]]:
-        """Claim the files of the folder ``src`` as copied to ``dest``; the pairs (source,
-        output path), to :meth:`copy`. A file that a symbolic link leads out of ``src``
-        and of the site's read roots is left out, with a warning."""
+        """Claim the files of the folder ``src`` as copied to ``dest``; the pairs (the
+        file to copy, output path), to :meth:`copy`. A file that a symbolic link leads
+        out of ``src`` and of the site's read roots is left out, with a warning."""
         pairs = []
         for dirpath, _, filenames in os.walk(src):
             for name in filenames:
                 path = Path(dirpath) / name
-                if not trust.is_readable(path, also=[src]):
+                if (file := trust.inside(path, also=[src])) is None:
                     logger.warning("%s: %s: a symbolic link leads outside the site's read roots, left out", owner, path)
                     continue
-                pairs.append((path, dest / path.relative_to(src)))
+                pairs.append((file, dest / path.relative_to(src)))
                 self.claim(pairs[-1][1], owner)
         return pairs
 

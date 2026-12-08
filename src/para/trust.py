@@ -3,12 +3,18 @@
 **Content** (the sources, their front matter, the files they pull in, the media) never
 chooses what runs, and what is read for it lies inside the site's **read roots**: the
 site's folder, and the folders ``[site] roots`` names. Every read a page causes asks
-:func:`readable`, which judges a path twice, as panclude's built-in does: as written
-(``..`` resolved by its text) and once its symbolic links are resolved; the file read is
-the one so resolved. Nothing is fetched: :func:`remote` tells a URL from a file.
+:func:`readable`, which judges a path as written (``..`` resolved by its text) and as
+the operating system resolves it (each symbolic link followed where it stands), and
+returns the resolved path: **that** is the one opened, copied or given to pandoc, never
+the string that was judged. Nothing is fetched: :func:`remote` tells a URL from a file.
+A page's metadata is checked as it finally is, before an output's filters run
+(:func:`para.apps.final_metadata`): the keys that are a render filter's to set
+(:data:`RENDER_KEYS`), the files citeproc reads by itself (:data:`FILE_KEYS`).
 
 **The configuration** (``parasite.toml``, and a theme's ``theme.toml``) chooses what a
-reader of it can see. Without ``[site] local-code = true`` it runs no code of the
+reader of it can see: a file it names is read wherever the configuration writes it, but
+not through a symbolic link that leads out of the read roots (:func:`config_path`: the
+link is the content's). Without ``[site] local-code = true`` it runs no code of the
 site's: pandoc's options pass an allow-list (:func:`options`), a reader or writer is one
 of pandoc's formats (:func:`format_name`), a PDF engine one of :data:`ENGINES`, a theme's
 hooks para.site's own (:func:`theme_hook`). ``local-code`` is read from the site's own
@@ -16,7 +22,8 @@ hooks para.site's own (:func:`theme_hook`). ``local-code`` is read from the site
 
 **The person building** can refuse all of that: ``--sandbox`` trusts neither. No code of
 the site's whatever its ``local-code`` says, the site's folder the only read root, every
-file the configuration names inside it, pandoc's own ``--sandbox`` on each of its calls.
+file the configuration names inside it, pandoc's own ``--sandbox`` on each of its calls
+(last: no option before it turns it off).
 """
 
 from __future__ import annotations
@@ -67,26 +74,33 @@ def _within(path: str, folders: Iterable[str]) -> bool:
 
 
 def readable(path: str | Path, base: str | Path = ".", also: Iterable[str | Path] = ()) -> Path:
-    """The file ``path`` names from the folder ``base``, if it lies inside a read root (or
-    a folder of ``also``, one the configuration names) both as written and once its
-    symbolic links are resolved; else :class:`Outside`, saying which. The path returned is
-    the resolved one: the file to read."""
+    """The file ``path`` names from the folder ``base``, resolved, if it lies inside a read
+    root (or a folder of ``also``, one the configuration names); else :class:`Outside`,
+    saying which. **The path returned is the file to read**: open, copy or hand to pandoc
+    that one, not ``path``.
+
+    A path is judged three ways, and all must be inside: as written (``..`` taken out by
+    its text); as the operating system resolves it (each symbolic link followed where it
+    stands, so ``link/..`` is the folder above the link's target: this is the path
+    returned); and as its text resolves once ``..`` is taken out first (what a caller that
+    tidied the path before opening it would get)."""
     folders = [*roots(), *(os.path.realpath(f) for f in also)]
-    written = os.path.normpath(os.path.join(os.path.realpath(base), path))
+    joined = os.path.join(os.path.realpath(base), path)
+    written = os.path.normpath(joined)
     if not _within(written, folders):
         raise Outside("outside the site's read roots")
-    real = os.path.realpath(written)
-    if not _within(real, folders):
+    real = os.path.realpath(joined)
+    if not _within(real, folders) or not _within(os.path.realpath(written), folders):
         raise Outside("a symbolic link leads outside the site's read roots")
     return Path(real)
 
 
-def is_readable(path: str | Path, base: str | Path = ".", also: Iterable[str | Path] = ()) -> bool:
+def inside(path: str | Path, base: str | Path = ".", also: Iterable[str | Path] = ()) -> Optional[Path]:
+    """:func:`readable`'s resolved path, or None for a path outside."""
     try:
-        readable(path, base, also)
+        return readable(path, base, also)
     except Outside:
-        return False
-    return True
+        return None
 
 
 def link_outside(folder: Path, skip: Iterable[Path] = ()) -> Optional[Path]:
@@ -108,6 +122,13 @@ def remote(value: str) -> bool:
     # (a letter alone is a Windows drive)
     return len(urlsplit(value).scheme) > 1 or value.startswith("//")
 
+
+# metadata that only a render filter sets, for the call that writes its output (pandoc's
+# options): never a document's own, nor the configuration's
+RENDER_KEYS = ("output-options",)
+# metadata naming files that citeproc, or pandoc-crossref, reads (or fetches) itself,
+# whatever pandoc's sandbox says
+FILE_KEYS = ("bibliography", "csl", "citation-abbreviations", "crossrefYaml")
 
 # formats and engines ########################################################
 
@@ -157,17 +178,26 @@ def installed(name: str) -> str:
 
 
 def config_path(value: str | Path, key: str, strict: bool = False, also: Iterable[str | Path] = ()) -> str:
-    """A file or folder the configuration names under ``key``: never a URL (nothing is
-    fetched); ``strict`` (the builder's ``--sandbox``), inside the site's folder (or a
-    folder of ``also``: para.site's own theme). :class:`Refused` otherwise, naming ``key``."""
+    """The file or folder the configuration names under ``key``, from the site's folder:
+    the path to read (:func:`readable`'s, resolved) if it is inside the read roots (or a
+    folder of ``also``: para.site's own theme). Never a URL (nothing is fetched). A path
+    that the configuration itself writes outside them (``/srv/assets``, ``../shared``) is
+    its statement of what the site reads, and is returned resolved too; but not one that
+    is inside as written and that a symbolic link takes outside (the link is the
+    content's, not the configuration's: name its target in ``[site] roots``), and under
+    ``strict`` (the builder's ``--sandbox``) none at all. :class:`Refused` otherwise,
+    naming ``key``."""
     if remote(str(value)):
         raise Refused(f"{key}: {str(value)!r}: a URL is not fetched: a build reads files only")
-    if strict:
-        try:
-            readable(value, also=also)
-        except Outside as e:
-            raise Refused(f"{key}: {str(value)!r}: {e} (--sandbox: the configuration reads inside the site's folder only)") from e
-    return str(value)
+    folders = [*roots(), *(os.path.realpath(f) for f in also)]
+    joined = os.path.join(os.path.realpath("."), value)
+    if not strict and not _within(os.path.normpath(joined), folders):
+        return os.path.realpath(joined)
+    try:
+        return str(readable(value, also=also))
+    except Outside as e:
+        why = " (--sandbox: the configuration reads inside the site's folder only)" if strict else " (a folder the site reads besides its own is named in [site] roots)"
+        raise Refused(f"{key}: {str(value)!r}: {e}{why}") from e
 
 
 def _any(value: str, strict: bool) -> str:
@@ -175,14 +205,39 @@ def _any(value: str, strict: bool) -> str:
 
 
 def _file(value: str, strict: bool) -> str:
-    return config_path(value, "a file", strict)
+    """A file an option names: the checked path, the one to read. A bare name that is
+    no file of the site's folder stays as given: pandoc's own (a citation style), or a
+    file of each page's folder, checked for the page that reads it."""
+    checked = config_path(value, "a file", strict)
+    return checked if os.path.exists(checked) or os.path.dirname(value) else value
+
+
+def _citation(value: str, strict: bool) -> str:
+    """A file for citeproc: one named without a folder is a file of each page's folder,
+    or of the site's, or pandoc's own, and is checked for the page that reads it."""
+    return _file(value, strict) if os.path.dirname(value) else value
 
 
 def _template(value: str, strict: bool) -> str:
     try:
-        readable(_file(value, strict))
+        return str(readable(value))
     except Outside as e:
         raise Refused(str(e)) from e
+
+
+def _style(value: str, strict: bool) -> str:
+    """A highlighting style: one of pandoc's by name, or a file (``.theme``)."""
+    return _file(value, strict) if os.path.dirname(value) or value.endswith(".theme") else value
+
+
+def _metadata(value: str, strict: bool) -> str:
+    """``KEY`` or ``KEY:VALUE`` (``KEY=VALUE`` for a variable): not a key that is para.site's own to set."""
+    key, sep, named = re.split(r"([:=])", value, maxsplit=1) if re.search(r"[:=]", value) else (value, "", "")
+    if key.strip() in RENDER_KEYS:
+        raise Refused(f"{key.strip()!r} is a render filter's to set, not the configuration's")
+    if key.strip() in FILE_KEYS and named.strip():
+        # (a file citeproc reads: checked as the option of that name is)
+        return f"{key}{sep}{_citation(named.strip(), strict)}"
     return value
 
 
@@ -206,21 +261,26 @@ VALUE_OPTIONS: dict[str, Callable[[str, bool], str]] = {
     "--filter": _filter,
     "--template": _template,
     "--metadata-file": _file,
-    "--bibliography": _file,
-    "--csl": _file,
-    "--citation-abbreviations": _file,
+    "--bibliography": _citation,
+    "--csl": _citation,
+    "--citation-abbreviations": _citation,
     "--abbreviations": _file,
     "--syntax-definition": _file,
+    "--highlight-style": _style,
+    "--syntax-highlighting": _style,
+    "--metadata": _metadata,
+    "--variable": _metadata,
+    "--variable-json": _metadata,
     "--include-in-header": _file,
     "--include-before-body": _file,
     "--include-after-body": _file,
     **{
         name: _any
         for name in (
-            "--metadata", "--variable", "--variable-json", "--default-image-extension", "--shift-heading-level-by",
+            "--default-image-extension", "--shift-heading-level-by",
             "--indented-code-classes", "--tab-stop", "--track-changes", "--ipynb-output", "--wrap", "--columns", "--eol",
             "--toc-depth", "--number-offset", "--top-level-division", "--email-obfuscation", "--id-prefix", "--title-prefix",
-            "--css", "--highlight-style", "--syntax-highlighting", "--slide-level", "--reference-location",
+            "--css", "--slide-level", "--reference-location",
             "--figure-caption-position", "--table-caption-position", "--markdown-headings", "--dpi", "--math-method",
         )
     },
@@ -244,14 +304,45 @@ SHORT_OPTIONS = {
 }  # fmt: skip
 
 
+CITATION_OPTIONS = ("--bibliography", "--csl", "--citation-abbreviations")
+
+
+def named_files(given: Iterable[str], raw: bool = False) -> set[str]:
+    """The files that pandoc's options ``given`` name for citeproc, which are the
+    configuration's own statement of what is read: of checked options (:func:`options`),
+    those named by a full path (a bare name is looked for from each page, and checked
+    there); with ``raw`` (the options of a site with local-code, as it wrote them), all."""
+    res = set()
+    it = iter(given)
+    for option in it:
+        if option.startswith("--"):
+            name, joined, value = option.partition("=")
+        elif option[:2] in SHORT_OPTIONS:
+            name, value = SHORT_OPTIONS[option[:2]], option[2:]
+            joined = "=" if value else ""
+        else:
+            continue
+        if name not in (*CITATION_OPTIONS, "--metadata"):
+            continue
+        if not joined:
+            value = next(it, "")
+        if name == "--metadata":
+            key, _, value = re.split(r"([:=])", value, maxsplit=1) if re.search(r"[:=]", value) else (value, "", "")
+            if key.strip() not in FILE_KEYS:
+                continue
+        if (value := value.strip()) and (raw or os.path.isabs(value)):
+            res.add(value)
+    return res
+
+
 def options(given: Sequence[str], key: str, strict: bool = False, reading: bool = False) -> list[str]:
     """pandoc's options ``given`` under ``key`` of the configuration, checked against the
     allow-list (:data:`VALUE_OPTIONS`, :data:`FLAG_OPTIONS`); a filter program by its
     installed path. An option is written in full (pandoc would take an abbreviation: here
     it is not on the list), ``--name=value`` or ``--name value``, or by its letter
     (``-M key=value``, ``-Mkey=value``). ``strict`` (``--sandbox``): the files they name are
-    inside the site's folder; ``reading``: the options of a read. :class:`Refused`, naming ``key`` and the option, for anything
-    else."""
+    inside the site's folder; ``reading``: the options of a read. :class:`Refused`, naming
+    ``key`` and the option, for anything else."""
     res: list[str] = []
     it = iter(given)
     for option in it:

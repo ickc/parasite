@@ -167,6 +167,43 @@ def warned(caplog, *words: str) -> bool:
     return any(all(w in r.getMessage() for w in words) for r in caplog.records if r.levelno >= logging.WARNING)
 
 
+def test_readable_resolves_a_path_as_the_system_does(tmp_path, monkeypatch):
+    site = tmp_path / "site"
+    write(site / "sub/in.txt", "in")
+    write(site / "sub/deep/x.txt", "x")
+    write(tmp_path / "outside/secret.txt", CANARY)
+    # links to folders inside the site: by its text a path through one and back (..) stays
+    # inside, and the system leaves the site by the link's target
+    (site / "root").symlink_to(site)
+    (site / "sub/up").symlink_to(site)
+    monkeypatch.chdir(site)
+    assert Path("root/../outside/secret.txt").read_text() == CANARY
+    for path, base in (("root/../outside/secret.txt", "."), ("up/../outside/secret.txt", "sub"), ("sub/up/../outside", "."), ("../root/../outside/secret.txt", "sub")):
+        with pytest.raises(trust.Outside, match="symbolic link"):
+            trust.readable(path, base)
+        assert trust.inside(path, base) is None
+    # one that stays inside: the path returned is the file the system opens
+    assert trust.readable("root/sub/../sub/in.txt") == site / "sub/in.txt" == trust.inside("root/sub/../sub/in.txt")
+    # and the other way about: inside as the system resolves it, outside for a reader
+    # that tidies the path first
+    (site / "far").symlink_to(site / "sub/deep")
+    write(site / "sub/name.txt", "in")
+    (site / "name.txt").symlink_to(tmp_path / "outside/secret.txt")
+    assert Path("far/../name.txt").read_text() == "in"
+    with pytest.raises(trust.Outside, match="symbolic link"):
+        trust.readable("far/../name.txt")
+
+
+def test_a_pages_resource_through_a_link_and_back_is_left_out(site, tmp_path, caplog):
+    (site / "root").symlink_to(site)
+    write(site / "pages/data.txt", "INSIDE-DATA")
+    write(site / "pages/a.md", "---\ntitle: A\nresources: [../root/../outside/secret.txt, data.txt]\n---\n\nText.\n")
+    build(site)
+    assert not leaked(output_text(site)) and "Text." in (site / "output/a/index.html").read_text()
+    assert warned(caplog, "pages/a.md", "resources", "symbolic link")
+    assert (site / "output/pages/data.txt").read_text() == "INSIDE-DATA"
+
+
 def test_a_pages_include_files_are_inside_the_roots(site, tmp_path, caplog):
     write(site / "pages/in.html", "<!-- INSIDE-HEADER -->")
     (site / "pages/link.html").symlink_to(tmp_path / "outside/secret.txt")
@@ -356,6 +393,22 @@ def test_a_pdf_reads_only_images_of_the_output_or_the_roots(site, tmp_path, capl
     assert engine_environment("typst", True, Path("x.pdf"))["HTTPS_PROXY"] == engine_environment("typst", True, Path("x.pdf"))["https_proxy"] == "http://127.0.0.1:9"
 
 
+def test_a_pdfs_image_through_a_link_and_back_is_left_out(site, tmp_path, caplog):
+    import panflute as pf
+
+    from para.apps import pdf_images
+
+    write(site / "output/a/in.png", "x")
+    write(tmp_path / "outside/o.png", "x")
+    # (a link the checkout has in the output folder already)
+    (site / "output/a/root").symlink_to(site)
+    doc = pf.convert_text("![in](in.png) ![out](root/../outside/o.png)", standalone=True)
+    pdf_images(doc, site / "output/a/index.pdf", site / "output")
+    images = []
+    doc.walk(lambda e, d: images.append(e.url) if isinstance(e, pf.Image) else None)
+    assert images == ["in.png"] and warned(caplog, "index.pdf", "root/../outside/o.png", "symbolic link")
+
+
 def test_a_page_chooses_lualatex_only_where_the_profile_does(caplog):
     from para.apps import page_engine
 
@@ -368,6 +421,18 @@ def test_a_page_chooses_lualatex_only_where_the_profile_does(caplog):
     assert page_engine(["--pdf-engine=lualatex"], "lualatex", Path("x.pdf")) == ["--pdf-engine=lualatex"]
     assert page_engine(["--pdf-engine=xelatex", "--number-sections"], "pdflatex", Path("x.pdf")) == ["--pdf-engine=xelatex", "--number-sections"]
     assert not caplog.records
+
+
+def test_a_gallery_folder_is_inside_the_roots(site, tmp_path, caplog):
+    write(tmp_path / "outside/CANARY-PHOTO.jpg", "x")
+    write(site / "media/photos/in.jpg", "x")
+    (site / "root").symlink_to(site)
+    write(site / "pages/out.md", "---\ntitle: Out\n---\n\n::: {lightgallery=../outside}\n:::\n\n::: {lightgallery=root/../outside}\n:::\n\nText of out.\n")
+    write(site / "pages/in.md", "---\ntitle: In\n---\n\n::: {lightgallery=media/photos}\n:::\n")
+    build(site)
+    out = output_text(site)
+    assert "CANARY-PHOTO" not in out and "Text of out." in out and "media/photos/in.jpg" in (site / "output/in/index.html").read_text()
+    assert warned(caplog, "lightgallery", "../outside") and warned(caplog, "lightgallery", "root/../outside")
 
 
 # the configuration without local-code: no code ##############################
@@ -431,7 +496,8 @@ def test_the_options_sites_use_pass(site):
     config = load(site / "parasite.toml")()
     assert config.pandoc_input_options(".md") == ["--citeproc", "--bibliography=c.yaml", "--csl=s.csl", "--default-image-extension=svg", "--metadata=a=b", "--metadata=c=d", "--metadata-file=m.yml"]
     assert config.pandoc_input_options(".ipynb")[-3:] == ["--ipynb-output=all", "--embed-resources", "--from=ipynb+raw_html-smart"]
-    assert "--template=t.html" in config.profiles["html"].options
+    # (a file by the path that was checked, the one pandoc is given)
+    assert f"--template={os.path.realpath(site / 't.html')}" in config.profiles["html"].options
 
 
 def test_a_flag_takes_no_value_and_pandocs_sandbox_is_not_the_configurations(site, tmp_path):
@@ -479,6 +545,39 @@ def test_a_watch_rebuild_reads_a_page_as_the_build_does(site, tmp_path, monkeypa
     made.make_page(page)
     assert seen and seen[0]["sandbox"] is True and any("_metadata.yml" in o for o in seen[0]["extra_options"])
     assert page.ast.get_metadata("subtitle") == "FROM-THE-FOLDER"
+
+
+def test_a_file_the_configuration_names_is_not_read_through_a_link(site, tmp_path, caplog):
+    # an ordinary file of the site's that its content made a link to a file outside
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    (site / "linked.txt").symlink_to(tmp_path / "outside/secret.txt")
+    (site / "root").symlink_to(site)
+    for table, key in (
+        ('[bundle.css]\n"all.css" = ["linked.txt"]\n', "[bundle.css]"),
+        ('[bundle.js]\n"all.js" = ["linked.txt"]\n', "[bundle.js]"),
+        ('[profiles.html]\ninclude-after-body = ["linked.txt"]\n', "[profiles.html] include-after-body"),
+        ('[profiles.html]\ntemplate = "linked.txt"\n', "[profiles.html] template"),
+        ('[mathjax]\nmacros-file = "linked.txt"\n', "[mathjax] macros-file"),
+        ('[navigation]\nsidebar = "linked.yml"\n', "[navigation] sidebar"),
+        ('[read]\noptions = ["--metadata-file=linked.txt"]\n', "[read] options"),
+        ('[profiles.html]\noptions = ["--include-in-header=linked.txt"]\n', "[profiles.html] options"),
+        ('[profiles.html]\noptions = ["--csl=root/../outside/secret.txt"]\n', "[profiles.html] options"),
+        ('[bundle.css]\n"all.css" = ["root/../outside/secret.txt"]\n', "[bundle.css]"),
+        ('[media.folders]\n"root/../outside" = "media"\n', "[media.folders]"),
+    ):
+        if "linked.yml" in table:
+            (site / "linked.yml").symlink_to(tmp_path / "outside/secret.txt")
+        refused(site, CONFIG + table, key, "symbolic link", "[site] roots")
+    refused(site, CONFIG.replace("[files]\n", '[files]\n"root/../outside" = "copied"\n'), "[files]", "symbolic link")
+    # a site that means it says so: the folder is one of its read roots
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    write(site / "parasite.toml", CONFIG.replace("[site]\n", '[site]\nroots = ["../outside"]\n') + '[bundle.css]\n"all.css" = ["linked.txt"]\n[profiles.html]\ninclude-after-body = ["linked.txt"]\n')
+    build(site)
+    assert leaked((site / "output/all.css").read_text()) and leaked((site / "output/a/index.html").read_text())
+    # and a path the configuration itself writes outside the site is its statement
+    write(site / "parasite.toml", CONFIG + f'[bundle.css]\n"all.css" = ["../outside/secret.txt"]\n[profiles.html]\ninclude-after-body = ["{tmp_path}/outside/secret.txt"]\n')
+    build(site, full=True)
+    assert leaked((site / "output/all.css").read_text()) and leaked((site / "output/a/index.html").read_text())
 
 
 def test_a_filter_program_is_an_installed_one_by_name(site, tmp_path, monkeypatch):
@@ -638,6 +737,16 @@ def test_a_category_or_tag_of_dots_is_its_pages_fault_alone(site, tmp_path, capl
     assert 'href="c/"' in (site / "output/index.html").read_text().replace("./c/", "c/") and (site / "output/categories/notes/2020/index.html").exists()
     assert (site / "output/tags/.net/index.html").exists() and not (site / "output/a/index.html").exists()
     assert warned(caplog, "posts/a.md", "category", "'..'") and warned(caplog, "posts/b.md", "tags")
+
+
+def test_an_output_folder_given_through_a_link_says_where_it_leads(site, tmp_path, caplog):
+    (tmp_path / "share").mkdir()
+    (site / "public").symlink_to(tmp_path / "share")
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    with caplog.at_level("INFO"):
+        build(site, output_dir=Path("public"))
+    assert (tmp_path / "share/a/index.html").exists()
+    assert any("public" in r.getMessage() and str(tmp_path / "share") in r.getMessage() for r in caplog.records)
 
 
 def test_a_category_cannot_make_a_folder_outside_the_output(site, tmp_path, caplog):

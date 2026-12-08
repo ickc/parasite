@@ -54,15 +54,15 @@ def bundle(inputs: List[str], output_path: str, output: Output) -> None:
     output.write(Path(output_path), data, "bundle")
 
 
-def page_resources(records: Iterable["Record"]) -> list[str]:
+def page_resources(records: Iterable["Record"]) -> dict[str, Path]:
     """The files of the pages' own (their ``resources``, paths or globs from their
-    folders, and their local ``image``), from the site's folder, in it. One outside the
-    site's folder, a glob with ``..``, or a file that a symbolic link leads out of the
-    site's read roots, is left out with a warning."""
+    folders, and their local ``image``): by its path from the site's folder, in it, the
+    file to copy there. One outside the site's folder, a glob with ``..``, or a file that
+    a symbolic link leads out of the site's read roots, is left out with a warning."""
     import posixpath
     from urllib.parse import urlsplit
 
-    res = []
+    res = {}
     for record in records:
         folder = Path(record.source).parent
         specs = [(spec, "resources") for spec in record.resources]
@@ -77,26 +77,26 @@ def page_resources(records: Iterable["Record"]) -> list[str]:
                 continue
             for src in sorted(folder.glob(spec)) if is_glob else [folder / spec]:
                 rel = posixpath.normpath(src.as_posix())
-                if not src.is_file():
+                if (file := trust.inside(src)) is None:
+                    if src.is_file():
+                        logger.warning("%s: %s: %s: a symbolic link leads outside the site's read roots, left out", record.source, key, spec)
                     continue
-                if not trust.is_readable(src):
-                    logger.warning("%s: %s: %s: a symbolic link leads outside the site's read roots, left out", record.source, key, spec)
-                    continue
-                res.append(rel)
+                if file.is_file():
+                    res[rel] = file
     return res
 
 
-def resource_files(globs: Iterable[str], skip: set[Path]) -> list[Path]:
+def resource_files(globs: Iterable[str], skip: set[Path]) -> dict[Path, Path]:
     """The files matching ``globs`` (from the working directory; ``!glob`` leaves out
-    what it matches), sorted; nothing under ``skip``, nor in a hidden folder that no glob
-    names."""
+    what it matches), sorted: by its path, the file to copy. Nothing under ``skip``, nor
+    in a hidden folder that no glob names."""
     import fnmatch
 
     keep = [g for g in globs if not g.startswith("!")]
     drop = [g[1:] for g in globs if g.startswith("!")]
     if not keep:
-        return []
-    res = []
+        return {}
+    res = {}
     def named(rel: str) -> bool:
         """A hidden folder is entered only if a glob names it (.github/workflows/x.yml)."""
         return any(g.startswith(rel + "/") for g in keep)
@@ -112,11 +112,11 @@ def resource_files(globs: Iterable[str], skip: set[Path]) -> list[Path]:
         for n in filenames:
             rel = (here / n).as_posix().removeprefix("./")
             if any(fnmatch.fnmatchcase(rel, g) for g in keep) and not any(fnmatch.fnmatchcase(rel, g) for g in drop):
-                if not trust.is_readable(rel):
+                if (file := trust.inside(rel)) is None:
                     logger.warning("[resources] %s: a symbolic link leads outside the site's read roots, left out", rel)
                     continue
-                res.append(Path(rel))
-    return sorted(res)
+                res[Path(rel)] = file
+    return dict(sorted(res.items()))
 
 
 def cites(doc: pf.Doc) -> bool:
@@ -385,8 +385,8 @@ class Config(LiveConfig):
                     # (there or not: one added later is read then)
                     deps.touch(os.path.relpath(candidate))
                     if candidate.is_file():
-                        if trust.is_readable(candidate, also=[top]):
-                            files.append(candidate)
+                        if (file := trust.inside(candidate, also=[top])) is not None:
+                            files.append(file)
                         else:
                             logger.warning("%s: %s: a symbolic link leads outside the site's read roots, left out", page.path, candidate)
                     if parent == top:
@@ -457,8 +457,8 @@ class Config(LiveConfig):
         ]
         # resources: files copied as they are, to the same path
         resources = resource_files(self.resources, skip={self.output_dir.resolve(), self.store_path.parent.resolve()})
-        for src in resources:
-            dest = self.output_dir / src
+        for rel, src in resources.items():
+            dest = self.output_dir / rel
             output.claim(dest, "resources")
             files.append((src, dest, "resources"))
         bundles = [
@@ -625,8 +625,8 @@ class Config(LiveConfig):
         ]
         # a page's own resources (front matter `resources`) and its local image, as Quarto
         # copies them: to the same paths
-        own = sorted(set(page_resources(all_records)) - sources - set(media))
-        media_copies += [pool.submit(output.copy, Path(rel), self.output_dir / rel, "page resources") for rel in own]
+        own = page_resources(all_records)
+        media_copies += [pool.submit(output.copy, own[rel], self.output_dir / rel, "page resources") for rel in sorted(set(own) - sources - set(media))]
         # listings, feeds and the graph show a page once: its primary version
         post_records = [page.record for page in posts.pages if not page.record.translation and not (unlinked and page.record.draft)]
         primaries = [record for record in all_records if not record.translation]

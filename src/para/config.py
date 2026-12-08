@@ -13,6 +13,7 @@ import tomllib
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from importlib import resources
+from logging import getLogger
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -262,8 +263,13 @@ class Config:
         s, strict = self.settings, self.sandbox
         try:
             self._check_output()
-            if strict:
-                self._check_inside()
+            self.settings = s = self._named_paths()
+            if "macros-file" in s["mathjax"]:
+                self.mathjax_config = mathjax_config(s["mathjax"])
+            for table in ("vars", "page-vars"):
+                for name in trust.RENDER_KEYS:
+                    if name in s["theme"].get(table, {}):
+                        raise trust.Refused(f"[theme.{table}] {name}: a render filter's to set, not the configuration's")
             if self.local_code:
                 return
             read = s["read"]
@@ -288,7 +294,7 @@ class Config:
                     raise trust.Refused(f"{key}: {e} (another runs only with [site] local-code = true)") from e
                 if p["template"] and p["template"] not in self.templates:
                     try:
-                        trust.readable(trust.config_path(p["template"], f"{key} template"), also=self.roots)
+                        trust.readable(p["template"], also=self.roots)
                     except trust.Outside as e:
                         raise trust.Refused(f"{key} template = {p['template']!r}: {e}") from e
             for name in trust.THEME_HOOKS:
@@ -312,34 +318,77 @@ class Config:
                 f"[site] output = {str(self.output_dir)!r} is outside the site's folder (its links resolved):"
                 " an output folder elsewhere is given on the command line (-o), not by the configuration"
             )
+        written = os.path.normpath(os.path.join(site, self.output_dir))
+        if not inside and written.startswith(site.rstrip(os.sep) + os.sep):
+            # (the person building named it: allowed, and told where it leads)
+            getLogger(__name__).info("the output folder %s is a symbolic link out of the site's folder: this build writes to %s", self.output_dir, out)
 
-    def _check_inside(self) -> None:
-        """``--sandbox``: every file and folder the configuration names is inside the
-        site's folder (or is para.site's own theme's)."""
-        s = self.settings
-        theme = [self.theme_dir]
-        if not self.theme_dir.is_relative_to(themes.HERE):
-            trust.config_path(self.theme_dir, "[site] theme", True)
+    def _named_paths(self) -> dict[str, Any]:
+        """The settings, every file and folder they name checked
+        (:func:`para.trust.config_path`): inside the site's read roots (or para.site's
+        own themes), its symbolic links followed, unless the configuration itself writes
+        a path outside them; under ``--sandbox``, inside the site's folder. A file is
+        named from here on by the path that was checked, the one to read; a folder keeps
+        its name (the output's paths come from it), and each file under it is checked
+        when it is read."""
+        s, strict = self.settings, self.sandbox
+        roots = self.roots[1:]
+
+        def path(value: Any, key: str, *more: Path) -> str:
+            if not isinstance(value, (str, Path)):
+                raise trust.Refused(f"{key}: {value!r}: a path")
+            return trust.config_path(value, key, strict, also=[*roots, *more])
+
+        def is_file(value: Any) -> bool:
+            # (a sidebar is its items, the word "auto", or a YAML file of them)
+            return isinstance(value, str) and value.endswith((".yml", ".yaml"))
+
+        theme = dict(s["theme"])
+        theme["dir"] = path(theme["dir"], "[site] theme", themes.HERE)
+        for folder in theme["files"]:
+            path(folder, "[theme.files]", themes.HERE)
+        theme["templates"] = {k: path(v, f"[theme.templates] {k}", themes.HERE) for k, v in theme["templates"].items()}
+        if "lua-api" in theme:
+            theme["lua-api"] = path(theme["lua-api"], "[theme] lua-api", themes.HERE)
         for folder in s["files"]:
-            trust.config_path(folder, "[files]", True)
+            path(folder, "[files]")
         for folder in s["media"].get("folders", {}):
-            trust.config_path(folder, "[media.folders]", True)
-        for kind in ("css", "js"):
-            for paths in s["bundle"].get(kind, {}).values():
-                for path in paths:
-                    trust.config_path(path, f"[bundle.{kind}]", True, also=theme)
-        if (macros := s["mathjax"].get("macros-file")) is not None:
-            trust.config_path(macros, "[mathjax] macros-file", True)
+            path(folder, "[media.folders]")
         for collection in s["sources"]:
-            trust.config_path(collection["dir"], "[[sources]] dir", True)
-        if isinstance(sidebar := s["navigation"].get("sidebar"), str) and sidebar != "auto":
-            trust.config_path(sidebar, "[navigation] sidebar", True)
+            path(collection["dir"], "[[sources]] dir")
+        # a style sheet or script to bundle: the site's own file, else the theme's
+        bundles = {
+            kind: {
+                out: [path(i if kind == "js" or Path(i).exists() else Path(theme["dir"]) / i, f"[bundle.{kind}]", themes.HERE) for i in inputs]
+                for out, inputs in s["bundle"].get(kind, {}).items()
+            }
+            for kind in ("css", "js")
+        }
+        mathjax = dict(s["mathjax"])
+        if "macros-file" in mathjax:
+            mathjax["macros-file"] = path(mathjax["macros-file"], "[mathjax] macros-file")
+        navigation = dict(s["navigation"])
+        if is_file(navigation.get("sidebar")):
+            navigation["sidebar"] = path(navigation["sidebar"], "[navigation] sidebar")
+        navigation["sidebars"] = [
+            {**one, "contents": path(one["contents"], "[navigation] sidebars")} if is_file(one.get("contents")) else one
+            for one in navigation.get("sidebars", [])
+        ]
+        profiles = {}
         for name, p in s["profiles"].items():
+            p = profiles[name] = dict(p)
             for key in INCLUDE_FILES:
-                for path in p.get(key, []):
-                    trust.config_path(path, f"[profiles.{name}] {key}", True)
-            if p["template"] and p["template"] not in self.templates:
-                trust.config_path(p["template"], f"[profiles.{name}] template", True)
+                if key in p:
+                    p[key] = [path(i, f"[profiles.{name}] {key}") for i in p[key]]
+            if p["template"] and p["template"] not in theme["templates"]:
+                p["template"] = path(p["template"], f"[profiles.{name}] template")
+        if strict:
+            # (what the theme's variables say citeproc reads: the configuration's own)
+            for key in trust.FILE_KEYS:
+                value = theme.get("vars", {}).get(key)
+                for item in value if isinstance(value, list) else [] if value is None else [value]:
+                    path(item, f"[theme.vars] {key}")
+        return {**s, "theme": theme, "bundle": {**s["bundle"], **bundles}, "mathjax": mathjax, "navigation": navigation, "profiles": profiles}
 
     # site ####################################################################
 
@@ -391,10 +440,7 @@ class Config:
     @property
     def bundle_css(self) -> Dict[str, List[str]]:  # output file, input files
         """Style sheets to bundle: a site's own file, else the theme's."""
-        return {
-            f"{self.output_dir}/{k}": [path if Path(path).exists() else str(self.theme_dir / path) for path in v]
-            for k, v in self.settings["bundle"].get("css", {}).items()
-        }
+        return {f"{self.output_dir}/{k}": v for k, v in self.settings["bundle"].get("css", {}).items()}
 
     @property
     def bundle_js(self) -> Dict[str, List[str]]:  # output file, input files

@@ -126,10 +126,11 @@ def write_media(
 
 
 def copy_media(
-    path: Path, out_dir: Path, convert_pdf: bool = True, claim: Optional[Callable[[Path], None]] = None
+    path: Path, out_dir: Path, convert_pdf: bool = True, claim: Optional[Callable[[Path], None]] = None, suffix: Optional[str] = None
 ) -> Path:
-    """Copy a local media file next to the page in ``out_dir`` (:func:`write_media`)."""
-    return write_media(path.read_bytes(), path.suffix, out_dir, convert_pdf=convert_pdf, claim=claim, src=path)
+    """Copy a local media file next to the page in ``out_dir`` (:func:`write_media`);
+    ``suffix``, its name's where ``path`` is the file a link leads to."""
+    return write_media(path.read_bytes(), path.suffix if suffix is None else suffix, out_dir, convert_pdf=convert_pdf, claim=claim, src=path)
 
 
 # The last Lua filter of a pandoc call that runs a page's Lua filters: pandoc's media bag
@@ -229,8 +230,9 @@ def rebase_relative_urls(
     folders = {Path(in_dir): output_dir / out_sub_dir for in_dir, out_sub_dir in files_folders.items()}
     refused: list[str] = []
 
-    def resolve(url_path: str, is_image: bool) -> Optional[tuple[Path, Path]]:
-        """Return (path as written, existing file) for the first base the URL resolves in."""
+    def resolve(url_path: str, is_image: bool) -> Optional[tuple[Path, Path, str]]:
+        """Return (path as written, the file to read, its name's suffix) for the first
+        base the URL resolves in."""
         outside = False
         for base in (source.parent.as_posix(), "."):
             path = Path(posixpath.normpath(posixpath.join(base, url_path)))
@@ -240,13 +242,13 @@ def rebase_relative_urls(
             for candidate in candidates:
                 # inside the site's read roots, or a folder the configuration names
                 # (as written, and by its symbolic links): else not read, nor copied
-                if not trust.is_readable(candidate, also=folders):
+                if (file := trust.inside(candidate, also=folders)) is None:
                     outside = outside or candidate.is_file()
                     continue
                 # the read depends on it, there or not (para.deps)
                 touch(candidate)
-                if candidate.is_file():
-                    return path, candidate
+                if file.is_file():
+                    return path, file, candidate.suffix
         # (said of an image that is a file there, which would have been copied beside
         # its page)
         if outside and is_image:
@@ -261,7 +263,7 @@ def rebase_relative_urls(
         resolved = resolve(url_path, is_image)
         if resolved is None:
             return None
-        path, file = resolved
+        path, file, suffix = resolved
         for in_dir, out_sub_dir in folders.items():
             if path.is_relative_to(in_dir):
                 new = Path(os.path.relpath(out_sub_dir / path.relative_to(in_dir), out_dir)).as_posix()
@@ -269,7 +271,7 @@ def rebase_relative_urls(
         else:
             if not is_image:
                 return None
-            new = copy_media(file, out_dir, convert_pdf=convert_pdf, claim=claim).name
+            new = copy_media(file, out_dir, convert_pdf=convert_pdf, claim=claim, suffix=suffix).name
         # (the URL as written if it names the same file: ./a.svg stays ./a.svg)
         if new in (url_path, posixpath.normpath(url_path)):
             return None
@@ -326,19 +328,20 @@ def _local(url: str) -> Optional[str]:
 
 def media_source(dest: str, folders: Dict[str, str]) -> Optional[Path]:
     """The source file of ``dest`` (relative to the output directory), if it is in one
-    of the media ``folders`` (source folder → output folder)."""
+    of the media ``folders`` (source folder → output folder): the file to read, its
+    symbolic links followed."""
     for src, out in folders.items():
         # "." is the root, as "" is
         prefix = f"{out}/" if out and out != "." else ""
         if dest.startswith(prefix):
             candidate = Path(src) / dest[len(prefix):]
             # (inside the folder the configuration names, or the read roots)
-            if not trust.is_readable(candidate, also=[src]):
+            if (file := trust.inside(candidate, also=[src])) is None:
                 logger.warning("%s: a symbolic link leads outside the site's read roots: not copied", candidate)
                 continue
             touch(candidate)
-            if candidate.is_file():
-                return candidate
+            if file.is_file():
+                return file
     return None
 
 
@@ -366,7 +369,7 @@ def referenced_media(doc: Doc, out_dir: Path, output_dir: Path, folders: Dict[st
         if src is None:
             return
         found[dest] = src
-        if src.suffix.lower() in _CONTAINERS:
+        if posixpath.splitext(dest)[1].lower() in _CONTAINERS:
             text = src.read_text(encoding="utf-8", errors="replace")
             for a, b in _RAW_REF.findall(text):
                 if (p := _local(a or b)) is not None:

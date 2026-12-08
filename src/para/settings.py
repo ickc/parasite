@@ -61,7 +61,8 @@ def load(path: Path = Path(FILE)) -> type[Config]:
         "logo_url": site["logo"],
         "output_dir": Path(site["output"]),
         "date_format": site["date-format"],
-        "mathjax_config": mathjax_config(s["mathjax"]),
+        # (with its macros-file once that path is checked: Config.check)
+        "mathjax_config": mathjax_config({k: v for k, v in s["mathjax"].items() if k != "macros-file"}),
         "default_lang": tag(site["lang"]),
         "timezone": site["timezone"],
         "convert_pdf_media": s["media"]["convert-pdf"],
