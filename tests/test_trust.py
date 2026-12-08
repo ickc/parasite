@@ -61,6 +61,12 @@ def output_text(site: Path, folder: str = "output") -> str:
     return "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted((site / folder).rglob("*")) if p.is_file())
 
 
+def leaked(text: str) -> bool:
+    """Whether the canary is in ``text``, in any case (a citation style changes a
+    title's)."""
+    return CANARY.lower() in text.lower()
+
+
 def lua_marker(path: Path, marker: Path) -> Path:
     """A Lua program (a reader, a filter) that would write ``marker``."""
     return write(
@@ -168,7 +174,7 @@ def test_a_pages_include_files_are_inside_the_roots(site, tmp_path, caplog):
     write(site / "pages/b.md", f"---\ntitle: B\ninclude-before-body: {tmp_path}/outside/secret.txt\n---\n\nText.\n")
     build(site)
     out = output_text(site)
-    assert CANARY not in out and "INSIDE-HEADER" in out
+    assert not leaked(out) and "INSIDE-HEADER" in out
     assert warned(caplog, "pages/a.md", "include-in-header", "../../outside/secret.txt", "outside")
     assert warned(caplog, "pages/a.md", "include-after-body", "link.html", "symbolic link")
     assert warned(caplog, "pages/b.md", "include-before-body")
@@ -269,7 +275,7 @@ def test_a_bibliography_is_inside_the_roots_and_never_fetched(site, tmp_path, ca
         build(site)
         assert server.paths == []
     out = output_text(site)
-    assert CANARY not in out and "INSIDE-TITLE" in (site / "output/in/index.html").read_text()
+    assert not leaked(out) and "INSIDE-TITLE" in (site / "output/in/index.html").read_text()
     for page, key in (("pages/out.md", "bibliography"), ("pages/link.md", "bibliography"), ("pages/body.md", "bibliography"), ("pages/url.md", "bibliography"), ("pages/url.md", "csl")):
         assert warned(caplog, page, key), (page, key)
 
@@ -292,10 +298,11 @@ def test_a_notebooks_remote_image_stays_a_url(site, tmp_path):
 def test_a_readers_own_includes_read_nothing(site, tmp_path):
     """pandoc's sandbox on a read: rst's include directive, of a source that is not Markdown."""
     write(site / "parasite.toml", CONFIG + '[[sources]]\ndir = "pages"\next = [".rst"]\nformat = ["html"]\n')
-    write(site / "pages/a.rst", "Title\n=====\n\nText of the page.\n\n.. include:: ../../outside/secret.txt\n")
+    # (pandoc reads the text from its standard input: an include is from the site's folder)
+    write(site / "pages/a.rst", f"Title\n=====\n\nText of the page.\n\n.. include:: ../outside/secret.txt\n\n.. include:: {tmp_path}/outside/secret.txt\n")
     build(site)
     out = output_text(site)
-    assert CANARY not in out and "Text of the page." in out
+    assert not leaked(out) and "Text of the page." in out
 
 
 @quarto_theme
@@ -317,7 +324,7 @@ def test_the_quarto_themes_reads_are_inside_the_roots(site, tmp_path, caplog):
     write(site / "docs/about.md", "---\ntitle: About\nabout:\n  template: trestles\n  image: photo.png\n---\n\nMe.\n")
     build(site)
     out = output_text(site)
-    assert CANARY not in out and "INSIDE-INCLUDE" in out
+    assert not leaked(out) and "INSIDE-INCLUDE" in out
     for words in (("docs/inc.md", "include", "../../outside/secret.txt"), ("docs/inc.md", "/../outside/secret.txt"), ("docs/inc.md", "_link.md", "symbolic link"),
                   ("docs/list.md", "listing", "items.yml"), ("docs/bib.md", "bibliography"), ("docs/about.md", "about", "photo.png")):
         assert warned(caplog, *words), words
