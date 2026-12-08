@@ -4,6 +4,10 @@ The look of a Quarto website, as Quarto 1.11.9 writes it, for sites moving from 
 a page built with it has the same document as Quarto's page (the same DOM, read by an
 HTML5 parser), with the same scripts and style sheets.
 
+It needs pandoc 3.10 or later (para.site itself: 3.1): it is written against the pandoc
+Quarto 1.11.9 runs, and an older pandoc writes other HTML where the theme depends on it
+(a table row's classes, an equation's tag). Its tests are skipped below that version.
+
 - `theme.toml`: its settings. The `html` profile writes `{stem}.html` and runs the
   `quarto-html` render filter; `[theme.vars]` are the page's variables: the site's
   compiled Bootstrap themes (`bootstrap-css`, `bootstrap-dark-css`, which a site sets),

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import panflute as pf
+from conftest import quarto_theme
 
 from para.themes.quarto import html_filter, postprocess
+
+pytestmark = quarto_theme
 
 
 def render(md: str, **meta) -> tuple[pf.Doc, str]:

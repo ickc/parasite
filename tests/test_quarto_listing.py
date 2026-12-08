@@ -4,7 +4,11 @@ import json
 import re
 from types import SimpleNamespace
 
+from conftest import quarto_theme
+
 from para.themes.quarto import listing
+
+pytestmark = quarto_theme
 
 
 def page(tmp_path, source, text):
