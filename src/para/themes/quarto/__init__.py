@@ -581,12 +581,64 @@ def _fence(text: str, char: str = "`") -> str:
     return char * max(3, longest + 1)
 
 
-def notebook_markdown(text: str) -> str:
+# a code cell's options (Quarto's): the comment lines "#| key: value" its code starts with
+CELL_OPTION = re.compile(r"#\|\s?(.*)")
+# an output's image, by type in Quarto's order of preference for a page, and its file's
+# extension (pandoc's, of a notebook's media)
+OUTPUT_IMAGES = {"image/svg+xml": ".svg", "image/png": ".png", "image/jpeg": ".jpg"}
+
+
+def _cell_options(body: str) -> tuple[dict, str]:
+    """A code cell's options and its code without their lines."""
+    lines = body.split("\n")
+    n = 0
+    while n < len(lines) and CELL_OPTION.match(lines[n]):
+        n += 1
+    if not n:
+        return {}, body
+    import yaml
+
+    try:
+        options = yaml.safe_load("\n".join(CELL_OPTION.match(line).group(1) for line in lines[:n]))
+    except yaml.YAMLError:
+        options = None
+    return (options if isinstance(options, dict) else {}), "\n".join(lines[n:])
+
+
+def _shown_as_image(data: dict) -> bool:
+    """Whether an output's ``data`` is shown as its image: it has one, and neither HTML
+    nor Markdown, which come first."""
+    return any(kind in data for kind in OUTPUT_IMAGES) and "text/html" not in data and "text/markdown" not in data
+
+
+def _output_image(data: dict) -> tuple[bytes, str] | None:
+    """The image of an output's ``data`` (its bytes, its extension), if it has one."""
+    import base64
+    import binascii
+
+    for kind, ext in OUTPUT_IMAGES.items():
+        if kind in data:
+            value = data[kind]
+            value = "".join(value) if isinstance(value, list) else str(value)
+            if kind == "image/svg+xml":
+                return value.encode("utf-8"), ext
+            try:
+                return base64.b64decode(value, validate=False), ext
+            except (binascii.Error, ValueError):
+                return None
+    return None
+
+
+def notebook_markdown(text: str, media: dict[str, bytes] | None = None) -> str:
     """A notebook as the Markdown Quarto makes of it (its jupyter engine, outputs kept):
     the first raw cell's YAML its front matter, Markdown cells as they are, a code cell
     a ``.cell`` div (its id, ``execution_count``) of its code (``.cell-code``) and its
-    outputs (``.cell-output-stdout``/``-stderr``, ``.cell-output-display`` for text,
-    ``.cell-output-markdown`` too for Markdown)."""
+    outputs (``.cell-output-stdout``/``-stderr``, ``.cell-output-display`` for HTML, raw,
+    for an image and for text, ``.cell-output-markdown`` too for Markdown). A cell's
+    options (``#| label:``, ``#| fig-cap:``) leave its code: its div is ``cell-LABEL``,
+    and its one image the figure LABEL with that caption. An image is named by its
+    content's hash, and ``media`` is given its bytes under that name."""
+    import hashlib
     import json
 
     nb = json.loads(text)
@@ -621,8 +673,14 @@ def notebook_markdown(text: str) -> str:
         elif kind == "raw":
             out.append(body)
         elif kind == "code":
+            options, body = _cell_options(body)
+            label = options.get("label") if isinstance(options.get("label"), str) else ""
+            # its one image is the figure the cell's label and caption name
+            n_images = sum(1 for o in cell.get("outputs", []) if _shown_as_image(o.get("data", {})))
             attrs = []
-            if cell.get("id"):
+            if label:
+                attrs.append(f"#cell-{label}")
+            elif cell.get("id"):
                 attrs.append(f"#{cell['id']}")
             attrs.append(".cell")
             if cell.get("execution_count") is not None:
@@ -652,6 +710,20 @@ def notebook_markdown(text: str) -> str:
                     stream = stream[:-1] if stream.endswith("\n") else stream
                     fence = _fence(stream)
                     parts.append(f"::: {{.cell-output .cell-output-{o.get('name', 'stdout')}}}\n{fence}\n{stream}\n{fence}\n:::")
+                elif "text/html" in o.get("data", {}):
+                    # HTML as it is (a data frame's table), which Quarto prefers to all else
+                    raw = o["data"]["text/html"]
+                    raw = ("".join(raw) if isinstance(raw, list) else str(raw)).rstrip("\n")
+                    fence = _fence(raw)
+                    parts.append(f"::: {{{display}}}\n{fence}{{=html}}\n{raw}\n{fence}\n:::")
+                elif _shown_as_image(o.get("data", {})) and (image := _output_image(o["data"])) is not None:
+                    data, ext = image
+                    name = hashlib.sha1(data, usedforsecurity=False).hexdigest() + ext
+                    if media is not None:
+                        media[name] = data
+                    figure = label.startswith("fig-") and n_images == 1
+                    caption = options.get("fig-cap") if figure and isinstance(options.get("fig-cap"), str) else ""
+                    parts.append(f"::: {{{display}}}\n![{caption}]({name}){'{#' + label + '}' if figure else ''}\n:::")
                 elif "text/markdown" in o.get("data", {}):
                     # Markdown, read as the page's (Quarto prefers it to the text)
                     md = o["data"]["text/markdown"]
@@ -675,13 +747,16 @@ def notebook_markdown(text: str) -> str:
     return "\n\n".join(out) + "\n"
 
 
-def preprocess(text: str, path: Path, depth: int = 0, main: Path | None = None) -> str | tuple[str, str]:
+def preprocess(text: str, path: Path, depth: int = 0, main: Path | None = None) -> str | tuple[str, str, dict[str, bytes]]:
     """Quarto's ``{{< include file >}}``: the file's text, from the including file's
     folder, else from the page's (``main``, as Quarto finds an included file's own
     includes), or ``/file`` from the site's; inside code blocks too but not inline code,
-    its own includes expanded; a notebook as Quarto's Markdown (:func:`notebook_markdown`)."""
+    its own includes expanded; a notebook as Quarto's Markdown (:func:`notebook_markdown`),
+    with its format and its outputs' images."""
     if path.suffix == ".ipynb":
-        return notebook_markdown(text), "markdown"
+        # (and its outputs' images, for the page's folder)
+        media: dict[str, bytes] = {}
+        return notebook_markdown(text, media), "markdown", media
     from para import deps
 
     def expand(match: re.Match[str]) -> str:
@@ -760,24 +835,51 @@ TR_TAG = re.compile(r"<tr\b([^>]*)>")
 RAW_TABLE_KEEP = " data-quarto-keep-table"
 
 
+# a raw table in a notebook's cell (Quarto's "computational" table: small and striped)
+RAW_TABLE_CELL = " data-quarto-cell-table"
+# a data frame's style sheet, before its table (pandas'), which Quarto drops
+DATAFRAME_STYLE = re.compile(r'<style\b[^>]*>(?:(?!</style>).)*</style>\s*(?=<table\b[^>]*\sclass="(?:[^"]*\s)?dataframe[\s"])', re.S)
+STYLE_ATTR = re.compile(r'\sstyle="[^"]*"')
+
+
 def _raw_table(m: re.Match[str], plain: bool = False) -> str:
     """A table of a source's raw HTML (pandoc's carry caption-top) as Quarto writes the
-    table it reads it as: Bootstrap's classes, the rows' classes, the header cells' role;
-    ``plain``, pandoc's classes alone (a slidy deck's)."""
+    table it reads it as: Bootstrap's classes (a notebook cell's and a data frame's small
+    and striped), the rows' classes, the header cells' role, the attributes HTML no longer
+    has as data (``border``, a cell's ``valign``), a data frame's rows without their
+    styles; ``plain``, pandoc's classes alone (a slidy deck's)."""
     attrs, inner = m.group(1), m.group(2)
     if RAW_TABLE_KEEP in attrs:
         return m.group(0).replace(RAW_TABLE_KEEP, "", 1)
+    in_cell = RAW_TABLE_CELL in attrs
+    attrs = attrs.replace(RAW_TABLE_CELL, "", 1)
     cls = CLASS_ATTR.search(attrs)
     classes = cls.group(1).split() if cls else []
     # a listing's table is placed after Quarto reads the page's tables
     if "caption-top" in classes or "quarto-listing-table" in classes:
-        return m.group(0)
+        return f"<table{attrs}>{inner}</table>"
+    dataframe = "dataframe" in classes and not plain
     new_classes = [*classes, "caption-top"] + ([] if plain else ["table"])
+    if not plain and (in_cell or dataframe):
+        new_classes += ["table-sm", "table-striped", "small"]
     attrs = attrs[: cls.start(1)] + " ".join(new_classes) + attrs[cls.end(1) :] if cls else f' class="{" ".join(new_classes)}"{attrs}'
-    head, sep, body = inner.partition("<tbody")
-    head = TR_TAG.sub(lambda t: t.group(0) if "class=" in t.group(1) else f'<tr class="header"{t.group(1)}>', head)
     if not plain:
-        head = re.sub(r"<th\b(?![^>]*data-quarto-table-cell-role)", '<th data-quarto-table-cell-role="th"', head)
+        attrs = re.sub(r"\sborder=", " data-border=", attrs)
+        inner = re.sub(r"(<t[hd]\b[^>]*?\s)valign=", r"\1data-valign=", inner)
+        if dataframe:
+            inner = TR_TAG.sub(lambda t: f"<tr{STYLE_ATTR.sub('', t.group(1))}>", inner)
+    head, sep, body = inner.partition("<tbody")
+    rows = [0]
+
+    def head_row(t: re.Match[str]) -> str:
+        if "class=" in t.group(1):
+            return t.group(0)
+        rows[0] += 1
+        # (the first is the header; pandoc counts on from it)
+        name = "header" if plain or rows[0] == 1 else "odd" if rows[0] % 2 else "even"
+        return f'<tr class="{name}"{t.group(1)}>'
+
+    head = TR_TAG.sub(head_row, head)
     count = [0]
 
     def row(t: re.Match[str]) -> str:
@@ -787,6 +889,9 @@ def _raw_table(m: re.Match[str], plain: bool = False) -> str:
         return f'<tr class="{"odd" if count[0] % 2 else "even"}"{t.group(1)}>'
 
     body = TR_TAG.sub(row, body)
+    if not plain:
+        # (a header cell of the body too: a data frame's index)
+        head, body = (re.sub(r"<th\b(?![^>]*data-quarto-table-cell-role)", '<th data-quarto-table-cell-role="th"', part) for part in (head, body))
     return f"<table{attrs}>{head}{sep}{body}</table>"
 
 
@@ -889,7 +994,7 @@ def postprocess(html: str) -> str:
     html = SLIDE_HEADING.sub(lambda m: m.group(1) + CLASS_ATTR.sub("", BACKGROUND_ATTR.sub("", m.group(2))) + ">", html)
     # a raw HTML table is a table to Quarto too (its html-table-processing), but in a
     # slidy deck, which Quarto writes as pandoc does
-    html = RAW_TABLE.sub(functools.partial(_raw_table, plain=slidy), html)
+    html = RAW_TABLE.sub(functools.partial(_raw_table, plain=slidy), html if slidy else DATAFRAME_STYLE.sub("", html))
     # every heading in the content is anchored (Quarto's anchors), raw HTML's too
     start, end = html.find("<main"), html.rfind("</main>")
     if 0 <= start < end:
@@ -1626,6 +1731,18 @@ def html_filter(doc: pf.Doc) -> pf.Doc:
                 elem.text = re.sub(r"<table\b", "<table" + RAW_TABLE_KEEP, elem.text, flags=re.I)
 
         doc.walk(keep)
+    else:
+        # a raw table in a notebook's cell is small and striped (Quarto's tables of a
+        # computation: in a .cell that is not .plain)
+        def in_cell(elem: pf.Element, doc: pf.Doc) -> None:
+            if isinstance(elem, pf.RawBlock) and elem.format == "html" and "<table" in elem.text.lower():
+                parent = elem.parent
+                while parent is not None and not (isinstance(parent, pf.Div) and "cell" in parent.classes and "plain" not in parent.classes):
+                    parent = parent.parent
+                if parent is not None:
+                    elem.text = re.sub(r"<table\b", "<table" + RAW_TABLE_CELL, elem.text, flags=re.I)
+
+        doc.walk(in_cell)
     if actions := _repo_actions(doc, footer=True):
         doc.metadata["quarto-repo-footer"] = pf.MetaBlocks(pf.RawBlock(actions, format="html"))
     doc.content = sections(list(doc.content))

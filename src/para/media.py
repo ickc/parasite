@@ -7,7 +7,9 @@ A source file refers to media in ways that need help to work from the output pag
 - relative paths to files outside the folders copied to the output, which are not
   in the output at all;
 - media embedded in the source (e.g. notebook outputs), which pandoc keeps in its media
-  bag and never writes out unless asked to.
+  bag and never writes out unless asked to;
+- media a Lua filter leaves in pandoc's media bag (a notebook's outputs that an include
+  read into the page), which are gone with the pandoc call that ran the filter.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import os
 import posixpath
 import re
 import subprocess  # nosec
+import threading
 from logging import getLogger
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -28,7 +31,7 @@ from .deps import touch
 from .output import place
 
 if TYPE_CHECKING:
-    from typing import Callable, Dict, List, Optional
+    from typing import Callable, Dict, List, Mapping, Optional
 
     from panflute.elements import Doc, Element
 
@@ -86,24 +89,108 @@ def localize_extracted_media(
     return doc.walk(action)
 
 
-def copy_media(
-    path: Path, out_dir: Path, convert_pdf: bool = True, claim: Optional[Callable[[Path], None]] = None
+def write_media(
+    data: bytes,
+    suffix: str,
+    out_dir: Path,
+    convert_pdf: bool = True,
+    claim: Optional[Callable[[Path], None]] = None,
+    src: Optional[Path] = None,
 ) -> Path:
-    """Copy a local media file next to the page in ``out_dir``, named by its content hash
-    as pandoc names extracted media, converting PDF to SVG if ``convert_pdf``. ``claim``
-    is told each file written."""
-    data = path.read_bytes()
-    dest = out_dir / (hashlib.sha1(data, usedforsecurity=False).hexdigest() + path.suffix)
+    """Put a media file of bytes ``data`` next to the page in ``out_dir``, named by its
+    content hash as pandoc names extracted media (so written once, whatever names it),
+    converting PDF to SVG if ``convert_pdf``. ``src``, a file with those bytes, is placed
+    there (:func:`para.output.place`) rather than written. ``claim`` is told each file
+    written."""
+    dest = out_dir / (hashlib.sha1(data, usedforsecurity=False).hexdigest() + suffix)
     if claim is not None:
         claim(dest)
     if not dest.exists():
         out_dir.mkdir(parents=True, exist_ok=True)
-        place(path, dest)
+        if src is not None:
+            place(src, dest)
+        else:
+            # a new file renamed over it, as every write of the output
+            tmp = dest.with_name(f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            try:
+                tmp.write_bytes(data)
+                os.replace(tmp, dest)
+            finally:
+                tmp.unlink(missing_ok=True)
     if convert_pdf and dest.suffix == ".pdf":
         dest = pdf_to_svg(dest)
         if claim is not None:
             claim(dest)
     return dest
+
+
+def copy_media(
+    path: Path, out_dir: Path, convert_pdf: bool = True, claim: Optional[Callable[[Path], None]] = None
+) -> Path:
+    """Copy a local media file next to the page in ``out_dir`` (:func:`write_media`)."""
+    return write_media(path.read_bytes(), path.suffix, out_dir, convert_pdf=convert_pdf, claim=claim, src=path)
+
+
+# The last Lua filter of a pandoc call that runs a page's Lua filters: pandoc's media bag
+# (a notebook's outputs an include read, a figure a filter drew) lives only in that call,
+# so each image the document still names from the bag is written into a folder, under its
+# content's hash, and named by that path. It reads the bag only: nothing is fetched.
+MEDIA_BAG_LUA = """local dir = {dir}
+return {{{{
+  Image = function(image)
+    local _, data = pandoc.mediabag.lookup(image.src)
+    if not data then return nil end
+    local path = dir .. '/' .. pandoc.utils.sha1(data) .. (image.src:match('%.%w+$') or '')
+    local file = assert(io.open(path, 'wb'))
+    file:write(data)
+    file:close()
+    image.src = path
+    return image
+  end,
+}}}}
+"""
+
+
+def media_bag_filter(bag_dir: Path, folder: Path) -> Path:
+    """A Lua filter in ``folder`` that writes the media-bag images a document names into
+    ``bag_dir``, and names them by those paths (:data:`MEDIA_BAG_LUA`)."""
+    literal = '"' + str(bag_dir).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    out = folder / "para-media-bag.lua"
+    out.write_text(MEDIA_BAG_LUA.format(dir=literal), encoding="utf-8")
+    return out
+
+
+def localize_bag_media(
+    doc: Doc, bag_dir: Path, out_dir: Path, convert_pdf: bool = True, claim: Optional[Callable[[Path], None]] = None
+) -> Doc:
+    """Put the images written into ``bag_dir`` (:func:`media_bag_filter`) next to the page
+    in ``out_dir`` (:func:`copy_media`): those the document names, so what a filter
+    brought into the media bag and the page does not use is not published."""
+    prefix = f"{bag_dir}/"
+
+    def action(elem: Element, doc: Doc) -> None:
+        if isinstance(elem, Image) and elem.url.startswith(prefix):
+            elem.url = copy_media(Path(elem.url), out_dir, convert_pdf=convert_pdf, claim=claim).name
+
+    return doc.walk(action)
+
+
+def place_source_media(
+    doc: Doc,
+    media: Mapping[str, bytes],
+    out_dir: Path,
+    convert_pdf: bool = True,
+    claim: Optional[Callable[[Path], None]] = None,
+) -> Doc:
+    """Put the media a theme's preprocess found in the source (``media``: an image's URL
+    in the text it gave, and its bytes: a notebook's image outputs) next to the page in
+    ``out_dir`` (:func:`write_media`): those the document names."""
+
+    def action(elem: Element, doc: Doc) -> None:
+        if isinstance(elem, Image) and (data := media.get(elem.url)) is not None:
+            elem.url = write_media(data, Path(elem.url).suffix, out_dir, convert_pdf=convert_pdf, claim=claim).name
+
+    return doc.walk(action)
 
 
 def rebase_relative_urls(

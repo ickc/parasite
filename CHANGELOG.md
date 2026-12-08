@@ -29,6 +29,14 @@
   of one.
 - **`.qmd` sources** are read as Markdown; a theme's preprocess may also read a notebook
   as Markdown (the quarto theme's: Quarto's cells and outputs).
+- **Media from a filter's media bag:** an image a Lua read filter leaves in pandoc's
+  media bag (a notebook's figure that an include read into a Markdown page) is written
+  beside the page, named by its content: only the images the page still names once its
+  filters have run, and nothing is fetched.
+- **A notebook's figures and tables** (the quarto theme): an image output is a file
+  beside the notebook's page, the figure of its cell's `#| label: fig-…` and
+  `#| fig-cap:`; an HTML output is shown as it is, a data frame's table as Quarto's.
+  `[theme] preprocess` may give the media of a source with its text.
 - **Citations where there is a bibliography:** `[read] citeproc = "auto"` runs citeproc
   on a source whose front matter names one, from the source's folder.
 - **Excludes from the folder:** an `exclude` starting with `/` matches from the

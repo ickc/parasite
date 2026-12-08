@@ -19,7 +19,9 @@ from .media import (
     EMBEDDED_MEDIA_EXTS,
     default_image_extension,
     extract_media_options,
+    localize_bag_media,
     localize_extracted_media,
+    place_source_media,
     rebase_relative_urls,
     relative_root_urls,
 )
@@ -175,8 +177,9 @@ def read_md_to_ast(
     """Read from markdown to panflute AST
 
     If ``out_dir``, the output directory of the page, is given, embedded media are
-    written there, and relative URLs to local files are made to work from the page,
-    see :mod:`para.media`; ``claim`` is told each media file written.
+    written there, as are the images the document names from pandoc's media bag once its
+    Lua read filters have run, and relative URLs to local files are made to work from the
+    page, see :mod:`para.media`; ``claim`` is told each media file written.
 
     With ``select``, the document is read as that profile's output sees it: its content
     per profile is selected before pandoc reads it (:func:`para.panflute_filters.select_text`:
@@ -184,7 +187,9 @@ def read_md_to_ast(
     output's own), or for a notebook after parsing and before pandoc's filters.
     ``pandoc_filters`` False leaves out pandoc's filters (crossref, citeproc, Lua).
     ``preprocess`` (the theme's) takes a Markdown source's or a notebook's text and path,
-    and gives the text pandoc reads (or the text and its format: a notebook as Markdown); ``lua_api`` (the theme's) is run before the site's own Lua filters;
+    and gives the text pandoc reads (or the text and its format: a notebook as Markdown;
+    and then the media in the source that the text names, an image's URL and its bytes,
+    written next to the page as embedded media are); ``lua_api`` (the theme's) is run before the site's own Lua filters;
     ``citeproc_auto`` runs citeproc on a source whose front matter names a bibliography.
     ``markdown_from`` reads a Markdown source (the site's ``[read] from``) unless its
     front matter names its own reader.
@@ -203,10 +208,13 @@ def read_md_to_ast(
     input_format = (markdown_from or "markdown") if ext in MARKDOWN_EXTS else ext[1:]
     # the front matter as written, before a theme's preprocess
     written = front_matter_text(text) if ext in MARKDOWN_EXTS else None
+    source_media: Mapping[str, bytes] = {}
     if preprocess is not None and (ext in MARKDOWN_EXTS or ext == ".ipynb"):
         # the theme's: Markdown, or a notebook made Markdown (text and its format)
         made = preprocess(text, path)
-        text, input_format = made if isinstance(made, tuple) else (made, input_format)
+        text, input_format, *more = made if isinstance(made, tuple) else (made, input_format)
+        # (and the media the text names that are in the source: a notebook's image outputs)
+        source_media = more[0] if more else {}
     front = front_matter_text(text) if input_format.startswith("markdown") else None
     if front is not None and re.search(r"^from\s*:", front, re.M):
         # the source's own reader, with its extensions (front matter `from`, as Quarto reads it)
@@ -266,6 +274,8 @@ def read_md_to_ast(
         doc.metadata["source-title"] = pf.MetaBool(True)
     if out_dir is not None:
         doc = localize_extracted_media(doc, out_dir, convert_pdf=convert_pdf_media, claim=claim)
+        if source_media:
+            doc = place_source_media(doc, source_media, out_dir, convert_pdf=convert_pdf_media, claim=claim)
         doc = rebase_relative_urls(
             doc,
             path,
@@ -278,7 +288,15 @@ def read_md_to_ast(
         )
 
     context = LuaContext(str(path.resolve()), str(Path.cwd()), lua_api)
-    doc = run(chosen(filters, "read", doc.get_metadata("filters"), str(path), ext=ext), doc, context)
+    chain = chosen(filters, "read", doc.get_metadata("filters"), str(path), ext=ext)
+    if out_dir is None or not any(f.lua for f in chain):
+        doc = run(chain, doc, context)
+    else:
+        # what its Lua filters leave in pandoc's media bag (a notebook's outputs that an
+        # include read): the images the document still names, next to the page
+        with tempfile.TemporaryDirectory() as bag:
+            doc = run(chain, doc, context, media_dir=Path(bag))
+            doc = localize_bag_media(doc, Path(bag), out_dir, convert_pdf=convert_pdf_media, claim=claim)
     if out_dir is not None:
         doc = relative_root_urls(doc, out_dir, output_dir)
     if conversion:

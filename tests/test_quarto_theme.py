@@ -141,6 +141,57 @@ def test_notebook_markdown():
     assert "::: {.cell-output .cell-output-stdout}\n```\n1\n2\n\n```\n:::" in md
 
 
+def test_notebook_figures_and_tables(tmp_path):
+    """A notebook's page: an image output is a file beside the page, the labelled cell's a
+    figure with its caption; an HTML output is raw, a data frame's table Quarto's."""
+    import hashlib
+    import json
+
+    from para.apps import read_md_to_ast
+    from para.themes.quarto import notebook_markdown, preprocess
+
+    svg = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+    frame = '<div>\n<style scoped>\n.dataframe th {}\n</style>\n<table border="1" class="dataframe">\n<thead>\n<tr style="text-align: right;">\n<th></th>\n<th>a</th>\n</tr>\n<tr>\n<th>i</th>\n<th></th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<th valign="top">1</th>\n<td>2</td>\n</tr>\n</tbody>\n</table>\n</div>'
+    nb = {
+        "metadata": {"kernelspec": {"language": "python"}},
+        "cells": [
+            {"cell_type": "raw", "source": ["---\n", "title: T\n", "---"]},
+            {"cell_type": "code", "id": "c1", "execution_count": 1, "source": ['#| label: fig-a\n', '#| fig-cap: "A $x$ \\\\ b"\n', "plot()"],
+             "outputs": [{"output_type": "display_data", "data": {"image/svg+xml": [svg], "text/plain": ["<Figure>"]}, "metadata": {}}]},
+            {"cell_type": "code", "id": "c2", "execution_count": 2, "source": ["df"],
+             "outputs": [{"output_type": "execute_result", "execution_count": 2, "data": {"text/html": [frame], "text/plain": ["a"]}, "metadata": {}}]},
+        ],
+    }
+    name = hashlib.sha1(svg.encode(), usedforsecurity=False).hexdigest() + ".svg"
+    media: dict[str, bytes] = {}
+    md = notebook_markdown(json.dumps(nb), media)
+    # the options leave the code; the cell is cell-LABEL, its image the figure LABEL
+    assert '::: {#cell-fig-a .cell execution_count="1"}\n\n``` {.python .cell-code}\nplot()\n```' in md
+    assert f"::: {{.cell-output .cell-output-display}}\n![A $x$ \\ b]({name}){{#fig-a}}\n:::" in md
+    assert '::: {.cell-output .cell-output-display execution_count="2"}\n```{=html}\n<div>' in md
+    assert media == {name: svg.encode()}
+
+    # read as a page: the image is written beside it, and claimed
+    path = tmp_path / "nb.ipynb"
+    path.write_text(json.dumps(nb))
+    claimed = []
+    out = tmp_path / "output" / "x"
+    doc = read_md_to_ast(lambda ext: [], {}, inputs=[path], out_dir=out, output_dir=tmp_path / "output", preprocess=preprocess, claim=claimed.append)
+    assert claimed == [out / name] and (out / name).read_text() == svg
+    images = []
+    doc.walk(lambda e, d: images.append(e.url) if isinstance(e, pf.Image) else None)
+    assert images == [name]
+
+    # the data frame's table as Quarto writes it, small and striped in its cell
+    doc.metadata["quarto-raw-tables"] = pf.MetaBool(True)
+    html = postprocess(pf.convert_text(html_filter(doc), input_format="panflute", output_format="html"))
+    assert '<table data-border="1" class="dataframe caption-top table table-sm table-striped small">' in html
+    assert "<style" not in html and 'style="text-align' not in html
+    assert '<tr class="header">\n<th data-quarto-table-cell-role="th"></th>' in html and '<tr class="even">\n<th data-quarto-table-cell-role="th">i</th>' in html
+    assert '<tr class="odd">\n<th data-quarto-table-cell-role="th" data-valign="top">1</th>' in html
+    assert 'id="fig-a"' in html and f'src="{name}"' in html
+
+
 def test_equations_and_layout():
     _, html = render("$$x$$ {#eq-a}\n\nSee @eq-a and (-@eq-a).\n\n:::: {layout-ncol=\"2\"}\n::: {}\n### H\n\nt\n:::\n::: {}\nu\n:::\n::::\n")
     # (MathML here: the test's render has no --mathjax)

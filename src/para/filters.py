@@ -243,9 +243,12 @@ def lua_filter_args(chain: Iterable[Filter], context: Optional[LuaContext], fold
     ]
 
 
-def run(chain: Iterable[Filter], doc: Doc, context: Optional[LuaContext] = None) -> Doc:
+def run(chain: Iterable[Filter], doc: Doc, context: Optional[LuaContext] = None, media_dir: Optional[Path] = None) -> Doc:
     """``doc`` through ``chain``: Python in process, consecutive Lua filters in one pandoc
-    call; a site's own Lua filters with ``context`` (:class:`LuaContext`)."""
+    call; a site's own Lua filters with ``context`` (:class:`LuaContext`). With
+    ``media_dir``, the images the document names from pandoc's media bag at the end of
+    such a call are written there, and named by those paths
+    (:func:`para.media.media_bag_filter`): the bag does not outlive the call."""
     import tempfile
 
     lua: list[Filter] = []
@@ -256,6 +259,10 @@ def run(chain: Iterable[Filter], doc: Doc, context: Optional[LuaContext] = None)
             if not lua:
                 return doc
             args = lua_filter_args(lua, context, Path(tmp))
+            if media_dir is not None:
+                from .media import media_bag_filter
+
+                args.append(f"--lua-filter={media_bag_filter(media_dir, Path(tmp))}")
             local = context is not None and any(f.local for f in lua)
             lua.clear()
             if not local:
