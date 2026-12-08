@@ -985,3 +985,40 @@ def test_a_profiles_options_name_no_unchecked_file_for_citeproc(site, tmp_path):
     write(site / "parasite.toml", CONFIG + '[read]\noptions = ["--citeproc", "--metadata-file=meta.yaml"]\n')
     build(site, full=True)
     assert not leaked(output_text(site)) and "Text." in (site / "output/a/index.html").read_text()
+
+
+def test_a_template_is_named_with_its_extension(site, tmp_path):
+    # (pandoc reads NAME.FORMAT for a NAME without one: a file no check saw)
+    write(tmp_path / "outside/secret.txt", CANARY)
+    (site / "t.html").symlink_to(tmp_path / "outside/secret.txt")
+    refused(site, CONFIG + '[profiles.html]\noptions = ["--template=t"]\n', "[profiles.html] options", "extension")
+    refused(site, CONFIG + '[profiles.html]\ntemplate = "t"\n', "[profiles.html] template", "extension")
+    refused(site, CONFIG + '[profiles.html]\ntemplate = "t.html"\n', "[profiles.html] template", "symbolic link")
+
+
+def test_a_nul_in_a_path_is_no_path(site, caplog):
+    write(site / "pages/a.md", '---\ntitle: A\nresources:\n  - "a\\0b"\n  - "*\\0"\n---\n\nText.\n')
+    write(site / "pages/b.md", "---\ntitle: B\n---\n\nOther text.\n")
+    build(site)
+    assert "Text." in (site / "output/a/index.html").read_text() and "Other text." in (site / "output/b/index.html").read_text()
+    assert warned(caplog, "pages/a.md", "resources")
+    assert trust.inside("a\0b") is None
+
+
+PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cfc00000030101009a60e1d50000000049454e44ae426082"
+)
+
+
+@pytest.mark.parametrize("writer", ["rtf", "fb2"])
+def test_a_writer_that_embeds_images_reads_none(site, tmp_path, writer):
+    # (the call that writes a page runs in the site's folder: an image's path that is
+    # inside the site from its page can be outside it from there)
+    (tmp_path / "outside").mkdir(exist_ok=True)
+    (tmp_path / "outside/secret.png").write_bytes(PNG)
+    write(site / "parasite.toml", CONFIG + f'[profiles.html]\noptions = ["--to={writer}"]\n')
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText ![x](../outside/secret.png) of the page.\n")
+    build(site)
+    out = (site / "output/a/index.html").read_text()
+    assert "of the page." in out
+    assert PNG.hex()[:32] not in out.lower() and "ivborw0kggo" not in out.lower()

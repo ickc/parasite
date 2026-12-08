@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess  # nosec
 import tomllib
 from dataclasses import dataclass, field
@@ -355,6 +356,15 @@ class Config:
                 raise trust.Refused(f"{key}: {value!r}: a path")
             return trust.config_path(value, key, strict, also=[*roots, *more])
 
+        def template(value: Any, key: str, *more: Path) -> str:
+            if not os.path.splitext(str(value))[1]:
+                # (pandoc would read another file: this name with the output format's extension)
+                raise trust.Refused(f"{key}: {value!r}: a template's file is named with its extension")
+            checked = path(value, key, *more)
+            if strict and not Path(checked).is_relative_to(os.path.realpath(themes.HERE)):
+                raise trust.Refused(f"{key}: {value!r}: {trust.OWN_TEMPLATE}")
+            return checked
+
         def is_file(value: Any) -> bool:
             # (a sidebar is its items, the word "auto", or a YAML file of them)
             return isinstance(value, str) and value.endswith((".yml", ".yaml"))
@@ -363,7 +373,7 @@ class Config:
         theme["dir"] = path(theme["dir"], "[site] theme", themes.HERE)
         for folder in theme["files"]:
             path(folder, "[theme.files]", themes.HERE)
-        theme["templates"] = {k: path(v, f"[theme.templates] {k}", themes.HERE) for k, v in theme["templates"].items()}
+        theme["templates"] = {k: template(v, f"[theme.templates] {k}", themes.HERE) for k, v in theme["templates"].items()}
         if "lua-api" in theme:
             theme["lua-api"] = path(theme["lua-api"], "[theme] lua-api", themes.HERE)
         for folder in s["files"]:
@@ -397,7 +407,7 @@ class Config:
                 if key in p:
                     p[key] = [path(i, f"[profiles.{name}] {key}") for i in p[key]]
             if p["template"] and p["template"] not in theme["templates"]:
-                p["template"] = path(p["template"], f"[profiles.{name}] template")
+                p["template"] = template(p["template"], f"[profiles.{name}] template")
         if strict:
             # (what the theme's variables say citeproc reads: the configuration's own)
             for key in trust.FILE_KEYS:

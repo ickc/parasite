@@ -71,7 +71,7 @@ def page_resources(records: Iterable["Record"]) -> dict[str, Path]:
         for spec, key in specs:
             is_glob = isinstance(spec, str) and any(c in spec for c in "*?[")
             outside = isinstance(spec, str) and posixpath.normpath((folder / spec).as_posix()).startswith("../")
-            if not isinstance(spec, str) or spec.startswith("/") or outside or (is_glob and ".." in spec.split("/")):
+            if not isinstance(spec, str) or "\0" in spec or spec.startswith("/") or outside or (is_glob and ".." in spec.split("/")):
                 # (before any glob: one with .. would walk the folders above the site)
                 logger.warning("%s: %s: %s: a path inside the site's folder, or a glob below the page's, left out", record.source, key, spec)
                 continue

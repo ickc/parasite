@@ -808,8 +808,11 @@ def post_to_html(
     # options a render filter adds for this output (a theme's: its highlighting style)
     extra_args += render_options(ast)
     extra_args += [f"--lua-filter={f.path}" for f in chain if f.lua]
-    if config.sandbox:
-        extra_args.append("--sandbox")
+    if not config.local_code:
+        # pandoc's own, last: a writer that embeds the files a document names (rtf, fb2,
+        # ipynb) reads none. (With local-code, the site's options are its own:
+        # --embed-resources. Under --sandbox no site has local-code.)
+        extra_args += SANDBOX
     html = convert_text(
         ast,
         input_format="panflute",

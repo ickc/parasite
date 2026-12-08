@@ -85,6 +85,9 @@ def readable(path: str | Path, base: str | Path = ".", also: Iterable[str | Path
     stands, so ``link/..`` is the folder above the link's target: this is the path
     returned); and as its text resolves once ``..`` is taken out first (what a caller that
     tidied the path before opening it would get)."""
+    if "\0" in str(path):
+        # (no file has such a name: the system would not even look)
+        raise Outside("no path: it has a NUL character")
     folders = [*roots(), *(os.path.realpath(f) for f in also)]
     joined = os.path.join(os.path.realpath(base), path)
     written = os.path.normpath(joined)
@@ -268,7 +271,17 @@ def _citation(key: str) -> Callable[[str, bool, bool], str]:
     return check
 
 
+# (pandoc reads whatever file a template names as a partial, by any path, its own sandbox
+# or not: a template is read for what it says, like the configuration that names it)
+OWN_TEMPLATE = "--sandbox: a template of the site's own is not read (a template names files for pandoc to read, as its partials, wherever they are)"
+
+
 def _template(value: str, strict: bool, reading: bool) -> str:
+    if strict:
+        raise Refused(OWN_TEMPLATE)
+    if not os.path.splitext(value)[1]:
+        # (pandoc would read the file of this name with the output format's extension)
+        raise Refused("a template is named with its extension")
     try:
         return str(readable(value))
     except Outside as e:

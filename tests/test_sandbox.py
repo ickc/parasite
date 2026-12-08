@@ -123,9 +123,12 @@ def test_sandbox_checks_the_paths_of_the_sites_theme_table(site, tmp_path):
         assert key in str(error.value) and "--sandbox" in str(error.value), (key, str(error.value))
         # without the flag, what a configuration names is the site owner's statement
         load(site / "parasite.toml")()
-    # inside the site's folder, and para.site's own themes: as they are
+    # inside the site's folder: read without the flag; under it, no template of the
+    # site's own is (test_sandbox_reads_no_template_of_the_sites_own), para.site's are
     config(site, more='[theme.templates]\nmine = "mine/post.html"\n[profiles.html]\ntemplate = "mine"\n')
-    made = build(site, sandbox=True)
+    with pytest.raises(SettingsError, match="--sandbox: a template of the site's own"):
+        load(site / "parasite.toml")(sandbox=True)
+    made = build(site)
     assert made.profiles["html"].template == site / "mine/post.html" and "Text of the page." in (site / "output/a/index.html").read_text()
 
 
@@ -198,3 +201,23 @@ def test_a_link_leading_out_of_a_folder_is_found(tmp_path):
     assert trust.link_outside(site) == site / "output"
     (site / "a/out.txt").symlink_to(tmp_path / "outside/x.txt")
     assert trust.link_outside(site, [site / "output"]) == site / "a/out.txt"
+
+
+def test_sandbox_reads_no_template_of_the_sites_own(site, tmp_path):
+    # a template names files for pandoc to read as its partials, by any path, and
+    # pandoc's own sandbox does not stop it
+    write(tmp_path / "outside/secret.txt", "CANARY-7f3a-outside-the-site")
+    write(site / "t/page.html", "<html><body>TEMPLATE ${ ../../outside/secret.txt() }\n$body$</body></html>\n")
+    for table in ('[profiles.html]\ntemplate = "t/page.html"\n', '[profiles.html]\noptions = ["--template=t/page.html"]\n', '[theme.templates]\npage = "t/page.html"\n'):
+        write(site / "parasite.toml", f'[site]\ntitle = "T"\n{table}[files]\n' + BASE)
+        write(site / "pages/a.md", "---\ntitle: A\n---\n\nText of the page.\n")
+        with pytest.raises(SettingsError, match="--sandbox: a template of the site's own"):
+            load(site / "parasite.toml")(sandbox=True)
+    # para.site's own themes' templates are read
+    write(site / "parasite.toml", '[site]\ntitle = "T"\n[files]\n' + BASE)
+    build(site, sandbox=True)
+    assert "Text of the page." in (site / "output/a/index.html").read_text()
+    # (without the flag, a template the configuration names is the site's statement)
+    write(site / "parasite.toml", '[site]\ntitle = "T"\n[profiles.html]\ntemplate = "t/page.html"\n[files]\n' + BASE)
+    build(site, full=True)
+    assert "TEMPLATE CANARY" in (site / "output/a/index.html").read_text()
