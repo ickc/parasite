@@ -82,15 +82,23 @@ person building can refuse even that.
 
 | | |
 |---|---|
-| **Content can never** (sources, front matter, the files they include, media) | run a program or a filter of its choosing; give pandoc options (`from` is a format's name with its extensions, a PDF engine one of `pdflatex`, `xelatex`, `lualatex`, `typst`; a page's `output-options` is not read); have a file outside the site's **read roots** read into a page (an include, an image, a bibliography, a style, a listing's file, a link that leads there); have anything fetched from the network; write outside the output folder |
-| **A configuration can** (`parasite.toml`, a theme's `theme.toml`) | name more read roots (`[site] roots`); name the files and folders the site is built from, wherever they are (`[files]`, `[media.folders]`, `[bundle.*]`, `[mathjax] macros-file`, a profile's includes); give pandoc the options that only read and format (see below); use installed filters by name; put the output in a folder inside the site |
+| **Content can never** (sources, front matter, the files they include, media) | run a program or a filter of its choosing; give pandoc options (`from` is a format's name with its extensions; a PDF engine one of `pdflatex`, `xelatex`, `typst`, and `lualatex` only where the profile's engine is LuaLaTeX already; `output-options` is not read, whatever put it in a page's metadata); have a file outside the site's **read roots** read into a page (an include, an image, a bibliography, a style, a listing's file, a gallery's folder, a link that leads there); have anything fetched from the network; write outside the output folder |
+| **A configuration can** (`parasite.toml`, a theme's `theme.toml`) | name more read roots (`[site] roots`); name the files and folders the site is built from, wherever it writes them (`[files]`, `[media.folders]`, `[bundle.*]`, `[mathjax] macros-file`, a profile's includes, a template, a bibliography); give pandoc the options that only read and format (see below); use installed filters by name; put the output in a folder inside the site |
 | **`[site] local-code = true` adds** | the site's own code: `[hooks]`, Lua and Python filters by a path in the site, a custom reader or writer, any option of pandoc's, a PDF engine by path, the hooks of a theme of the site's own, a listing's own template, and Python modules imported from the site's folder |
-| **`parasite --sandbox` takes away** | all the row above, whatever `local-code` says; `[site] roots`; every file or folder the configuration names outside the site's folder (an error that names the key); LuaLaTeX. And pandoc runs with its own `--sandbox` on every call |
+| **`parasite --sandbox` takes away** | all the row above, whatever `local-code` says; `[site] roots`; every file or folder the configuration names outside the site's folder, the `[theme]` table's included (an error that names the key); LuaLaTeX; a package that Typst would download; pruning a folder on the word of the store in the site's folder. And pandoc runs with its own `--sandbox`, last, on every call that converts |
 
 The **read roots** are the site's folder and the folders `[site] roots` lists (from the
 configuration's folder: `roots = [".."]` for a site in a folder of its repository). A
-path is judged as it is written and again with its symbolic links resolved; a read
-outside is a warning that names the page, and the content is left out.
+path is judged as it is written and as the system resolves it, each symbolic link
+followed where it stands (so `link/..` is the folder above the link's target, not the
+one the link is in); the file read is that resolved one. A read outside is a warning
+that names the page, and the content is left out.
+
+A file or folder the **configuration** names is the site's statement of what it is
+built from, wherever the configuration writes it: `/srv/assets`, `../shared/style.css`.
+But a path written inside the site that a symbolic link takes outside the read roots is
+an error naming the key: the link came with the content. A site that means it names the
+link's target in `[site] roots`.
 
 `local-code` is read from the site's own `parasite.toml`: a theme cannot turn it on. It
 says the site's author vouches for the code in it; whoever builds a site they did not
@@ -105,21 +113,38 @@ include files, a `--template` inside the read roots, and `--filter` for
 the start that names the key and the option: `--lua-filter`, any other `--filter`,
 `--defaults`, `--pdf-engine` and `--pdf-engine-opt`, `--extract-media`, `--output`,
 `--log`, `--data-dir`, `--resource-path`, a custom reader or writer; and so is any
-option not on the list, or written abridged.
+option not on the list, or written abridged. `--sandbox` is para.site's own to set, and
+a flag takes no value (`--toc=false`), but for a script's address (`--mathjax=URL`).
+Metadata that is para.site's own is not the configuration's to set either, by
+`--metadata` or in `[theme.vars]`: `output-options`.
+
+A page's metadata is checked as it finally is, whatever put a key there (front matter,
+a metadata block, a folder's metadata file, `format: NAME: metadata:`, the theme's
+variables, an option): before an output's filters run, `output-options` is taken out,
+and the files it names for citeproc (`bibliography`, `csl`, `citation-abbreviations`,
+pandoc-crossref's `crossrefYaml`) are those a page may read, or those the configuration
+itself names by a full path.
 
 The output folder is `[site] output`, which is inside the site's folder (its links
 resolved); a folder elsewhere is given on the command line (`parasite -o DIR`). It is
-never the site's folder, nor one that holds the sources. `--prune` removes files only
-from a folder that a build of this site made (the store records it) or found empty.
+never the site's folder, nor one that holds the sources. A folder given with `-o` that
+is a symbolic link out of the site's folder is used, and the build says where it leads.
+`--prune` removes files only from a folder that a build of this site made (the store
+records it) or found empty; under `--sandbox`, only from one found empty.
 
-What stays open: files the configuration names are read wherever they are (use
-`--sandbox`); an installed filter (`[filters.NAME] python`, `lua`) is trusted with
-whatever it does; and **a PDF by LaTeX of content you do not trust is not safe**. With
-pdfLaTeX and XeLaTeX para.site sets TeX's `openin_any` and `openout_any` to `p`, so TeX
-reads no absolute path and none through `..`, but it follows a symbolic link in the
-site's folder; LuaLaTeX cannot be held to that (its Lua reads any file) and is refused
-under `--sandbox`. Typst reads inside the site's folder, links followed likewise; under
-`--sandbox` a site with a link leading out of its folder gets no PDF.
+What stays open: files the configuration names are read wherever it writes them (use
+`--sandbox`); the options of a site with `local-code` are pandoc's as they are, the
+files they name unchecked; an installed filter (`[filters.NAME] python`, `lua`) is
+trusted with whatever it does, and a Python one is imported, so its module's own code
+runs, when the configuration is checked; and **a PDF of content you do not trust is
+safe only as far as its engine is confined**. pdfLaTeX and XeLaTeX are confined:
+para.site sets TeX's `openin_any` and `openout_any` to `p`, so TeX reads no absolute
+path and none through `..`, though it follows a symbolic link in the site's folder.
+**LuaLaTeX is not confined** (its Lua reads any file): only the configuration chooses
+it, a page cannot, and `--sandbox` refuses it. Typst reads inside the site's folder,
+links followed likewise, and downloads a package a document imports that is not on the
+machine, except under `--sandbox`; under `--sandbox` a site with a link leading out of
+its folder gets no PDF.
 
 # On the command line
 

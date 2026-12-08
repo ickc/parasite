@@ -73,6 +73,9 @@ format:
 para.site's defaults have a `pdf` profile: Typst, through pandoc. One engine per profile
 (`engine`: `typst`, `pdflatex`, `xelatex` or `lualatex`; another, or a path, only with
 `[site] local-code = true`): a document is not expected in both. Its template is pandoc's for that engine, unless `template` names a file.
+pdfLaTeX and XeLaTeX are kept from reading outside the site's folder and LuaLaTeX cannot
+be: a page that asks for LuaLaTeX itself gets it only where the profile's engine is
+LuaLaTeX already.
 
 ```yaml
 format:

@@ -22,9 +22,30 @@
     the four; a theme's hooks are those of para.site's own themes; nothing is imported
     from the site's folder. `local-code` is read from the site's own `parasite.toml`,
     not a theme's.
+  - *A path is judged as the system resolves it*, each symbolic link followed where
+    it stands (`link/..` is the folder above the link's target), as well as by its
+    text; a file is read, copied or given to pandoc by the resolved path that was
+    checked. A file the configuration names inside the site that a link takes
+    outside the read roots is an error naming the key (name the link's target in
+    `[site] roots`); a path the configuration itself writes outside is its statement.
+  - *A page's metadata is checked as it finally is*, before an output's filters run,
+    whatever put a key there: `output-options` is taken out (and is refused in
+    `[theme.vars]` and in `--metadata`), and the files named for citeproc are checked
+    on every read and again there (a profile's `--citeproc` runs it then).
+  - *pandoc's options:* `--sandbox` is para.site's own, set last on each call that
+    converts (the short ones for a title or a listing's text too); a flag takes no
+    value (`--toc=false`) but a script's address.
+  - *A page chooses LuaLaTeX only where the profile's engine is LuaLaTeX*: pdfLaTeX,
+    XeLaTeX and Typst are confined to the site's folder, and it is not.
+  - A page's includes are at most 100 000 files, as well as 64 MB; a category or a
+    tag with a `.` or `..` part is its page's error; a gallery's folder is inside the
+    read roots; a post that fails is left out of the feed and reported at the end;
+    a watch rebuild reads a page as the build does.
   - *`parasite --sandbox`* trusts neither: `local-code` counts as false, `roots` is
     ignored, every file the configuration names outside the site's folder is an
-    error, LuaLaTeX is refused, and pandoc runs with `--sandbox` on every call.
+    error (the site's `[theme]` table included), LuaLaTeX is refused, Typst
+    downloads no package, a folder is pruned only if it was found empty, and pandoc
+    runs with `--sandbox` on every call.
   - *The output folder* is inside the site's folder (its links resolved) unless it is
     given on the command line (`-o`); it is never the site's folder or one holding
     the sources; nothing is written through a link leading out of it. `--prune`
