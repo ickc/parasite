@@ -407,6 +407,7 @@ class Config(LiveConfig):
                 citeproc_auto=self.settings["read"].get("citeproc") == "auto",
                 markdown_from=str(self.settings["read"].get("from", "")),
                 sandbox=self.sandbox,
+                citation_files=self.named_citation_files,
             )
 
     def exec(self) -> None:

@@ -38,7 +38,7 @@ pf.elements.RAW_FORMATS.add("typst")
 if TYPE_CHECKING:
     from .config import Config, Profile
     from .output import Output
-    from typing import Callable, Dict, List, Mapping, Optional, Sequence
+    from typing import Callable, Collection, Dict, List, Mapping, Optional, Sequence
 
 
     from .filters import Filter
@@ -153,12 +153,12 @@ FILTER_FLAGS = ("--citeproc", "-C")
 # of those, the ones that only set metadata: a reader reads them as well
 METADATA_OPTIONS = ("--metadata", "-M", "--metadata-file")
 # metadata naming files that citeproc reads (or fetches) itself, whatever pandoc's sandbox
-CITATION_KEYS = ("bibliography", "csl", "citation-abbreviations")
+CITATION_KEYS = trust.FILE_KEYS
 # pandoc's own sandbox, on every call that converts a page's text: set last
 SANDBOX = ["--sandbox"]
 # metadata that only a render filter sets, for the call that writes its output (pandoc's
 # options): never a document's own
-RENDER_KEYS = ("output-options",)
+RENDER_KEYS = trust.RENDER_KEYS
 
 
 def split_filter_options(options: List[str], metadata: bool = True) -> tuple[List[str], List[str]]:
@@ -204,6 +204,7 @@ def read_md_to_ast(
     citeproc_auto: bool = False,
     markdown_from: str = "",
     sandbox: bool = False,
+    citation_files: Collection[str] = (),
 ) -> pf.elements.Doc:
     """Read from markdown to panflute AST
 
@@ -224,6 +225,8 @@ def read_md_to_ast(
     ``citeproc_auto`` runs citeproc on a source whose front matter names a bibliography.
     ``markdown_from`` reads a Markdown source (the site's ``[read] from``) unless its
     front matter names its own reader.
+    ``citation_files`` are the files the configuration itself names for citeproc
+    (:attr:`para.config.Config.named_citation_files`), which a page may name as well.
     ``sandbox`` runs the site's filters under pandoc's ``--sandbox`` too (the read itself
     always is: a reader's own includes, rst's or LaTeX's, read nothing, and nothing is
     fetched).
@@ -297,16 +300,28 @@ def read_md_to_ast(
     if notebook:
         # a notebook's cells are JSON: selected on its AST, before pandoc's filters
         doc = select_content(doc, select)
+        # (the options that set its metadata in a call of their own, so that what they
+        # say is checked below before a filter reads it)
+        own, after = split_filter_options(after, metadata=False)
+        if own:
+            doc = convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=[*own, *SANDBOX])
     for key in RENDER_KEYS:
         if key in doc.metadata.content:
             logger.warning("%s: %s is a render filter's to set, not a document's: left out", path, key)
             del doc.metadata[key]
+    # the files named for citeproc (whichever call runs it, this read's or an output's),
+    # by the metadata and by the options: those a page may read, by their resolved
+    # paths, from where pandoc finds a document's resources; and those the
+    # configuration names by a full path, checked when it was loaded
+    resource_path = [o for o in reader if o.startswith("--resource-path=")][-1:]
+    bases = [Path(b) for b in resource_path[0].partition("=")[2].split(os.pathsep)] if resource_path else [Path(".")]
+    after = _citation_options(after, path, bases, citation_files)
+    allowed = {*citation_files, *trust.named_files(after)}
+    _check_citation_files(doc, path, bases, allowed)
     if after:
-        # (citeproc finds a document's bibliography where pandoc finds its resources)
-        resource_path = [o for o in reader if o.startswith("--resource-path=")][-1:]
-        bases = [Path(b) for b in resource_path[0].partition("=")[2].split(os.pathsep)] if resource_path else [Path(".")]
-        _check_citation_files(doc, path, bases)
-        doc = convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=[*after, *resource_path])
+        doc = convert_text(doc, input_format="panflute", output_format="panflute", standalone=True, extra_args=[*after, *resource_path, *SANDBOX])
+        # (and what those options' own metadata added: a notebook's are read here)
+        _check_citation_files(doc, path, bases, allowed)
     shift_headings(doc)
     # the page's own include files (Quarto's keys), from its folder: kept apart, put after
     # the profile's when the page is rendered
@@ -381,18 +396,58 @@ def _page_file(name: str, page: Path, key: str, bases: Optional[Sequence[Path]] 
     return file
 
 
-def _check_citation_files(doc: pf.Doc, page: Path, bases: Sequence[Path]) -> None:
-    """Take out of ``doc``'s metadata the bibliography, citation style and abbreviations
-    that citeproc may not read for ``page`` (:func:`_page_file`; ``bases``, where pandoc
-    looks for them): citeproc reads, and fetches, outside pandoc's sandbox."""
+def _citation_file(name: str, page: Path, key: str, bases: Sequence[Path], allowed: Collection[str] = ()) -> Optional[str]:
+    """The file ``name`` as citeproc may read it for ``page``: one of ``allowed`` (the
+    configuration's, by a full path); else the resolved path of a file a page may read
+    (:func:`_page_file`; ``bases``, where pandoc looks for it), so that what was judged is
+    what is read. A bare name that is no file there stays as it is (a style of pandoc's
+    own). None, with a warning, for a URL or a file outside the read roots."""
+    if name in allowed:
+        return name
+    file = _page_file(name, page, key, bases)
+    if file is None:
+        return None
+    return str(file) if file.exists() or os.path.dirname(name) else name
+
+
+def _citation_options(options: Sequence[str], page: Path, bases: Sequence[Path], allowed: Collection[str] = ()) -> list[str]:
+    """``options`` (the filters' call's) with the files they name for citeproc as
+    ``page`` may read them (:func:`_citation_file`): a name the configuration gives
+    without a folder is a file of each page's folder, or of the site's."""
+    res = []
+    for option in options:
+        name, eq, value = option.partition("=")
+        if name in trust.CITATION_OPTIONS and eq and not os.path.isabs(value):
+            file = _citation_file(value, page, name[2:], bases, allowed)
+            if file is None:
+                continue
+            option = f"{name}={file}"
+        res.append(option)
+    return res
+
+
+def _check_citation_files(doc: pf.Doc, page: Path, bases: Sequence[Path], allowed: Collection[str] = ()) -> None:
+    """In ``doc``'s metadata, the bibliography, citation style and abbreviations (and
+    pandoc-crossref's settings file) as citeproc may read them for ``page``
+    (:func:`_citation_file`); one outside the read roots, or a URL, taken out. citeproc
+    and a filter read, and fetch, outside pandoc's sandbox."""
     for key in CITATION_KEYS:
         value = doc.metadata.content.get(key)
         if value is None:
             continue
-        items = list(value.content) if isinstance(value, pf.MetaList) else [value]
-        kept = [item for item in items if isinstance(item, (pf.MetaMap, pf.MetaList)) or _page_file(pf.stringify(item), page, key, bases) is not None]
-        if len(kept) == len(items):
-            continue
+        kept: list[pf.MetaValue] = []
+        for item in list(value.content) if isinstance(value, pf.MetaList) else [value]:
+            if isinstance(item, (pf.MetaMap, pf.MetaList)):
+                # (not a file's name: citeproc reads no such value)
+                kept.append(item)
+                continue
+            name = pf.stringify(item)
+            if not name.strip():
+                # (a key with no value names no file)
+                continue
+            file = _citation_file(name, page, key, bases, allowed)
+            if file is not None:
+                kept.append(item if file == name else pf.MetaString(file))
         if kept:
             doc.metadata[key] = pf.MetaList(*kept) if isinstance(value, pf.MetaList) else kept[0]
         else:
@@ -447,14 +502,20 @@ def render_options(ast: pf.Doc) -> List[str]:
     return [pf.stringify(o) for o in extra.content] if isinstance(extra, pf.MetaList) else []
 
 
-def own_metadata(ast: pf.Doc, where: Path) -> None:
-    """Before an output's filters run: ``ast`` without the metadata that is theirs to set
-    (:data:`RENDER_KEYS`). A document cannot set it by then, in its front matter, a
-    metadata block of its body, an included file or its ``format: NAME: metadata:``."""
+def final_metadata(ast: pf.Doc, where: Path, allowed: Collection[str] = ()) -> None:
+    """The one place, immediately before an output's render filters run, where ``ast``'s
+    metadata is made what the writer's call may trust, whatever put a key there (front
+    matter, a metadata block of the body, a folder's metadata file, ``format: NAME:
+    metadata:``, the theme's variables, the configuration's ``--metadata``, a notebook's
+    metadata, a pre-render filter): without the keys that are a render filter's to set
+    (:data:`RENDER_KEYS`), and with the files citeproc would read checked
+    (:func:`_check_citation_files`: an output's options may run it; ``allowed``, those the
+    configuration names)."""
     for key in RENDER_KEYS:
         if key in ast.metadata.content:
-            logger.warning("%s: %s is a render filter's to set, not a document's: left out", where, key)
+            logger.warning("%s: %s is a render filter's to set (at = \"render\"), no one else's: left out", where, key)
             del ast.metadata[key]
+    _check_citation_files(ast, where, [Path(".")], allowed)
 
 
 def pdf_images(ast: pf.Doc, out_path: Path, output_dir: Path) -> None:
@@ -576,7 +637,6 @@ def post_to_pdf(
         ast.metadata["page-lang"] = pf.MetaString(lang)
     # (the format a pre-render filter sees: the engine's)
     fmt = "typst" if profile.engine == "typst" else "latex"
-    own_metadata(ast, out_path)
     ast = pre_render(ast, profile, out_path, config, context, fmt)
     # the theme's variables a filter reads (its date-format), unless the page sets its own
     for name, value in config.theme_vars.items():
@@ -586,6 +646,7 @@ def post_to_pdf(
     if header := config.part(profile, "header_includes", lang):
         meta_append(ast.metadata, "header-includes", header, fmt)
     chain = chosen(config.filters, "render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
+    final_metadata(ast, out_path, config.named_citation_files)
     ast = run([f for f in chain if not f.lua], ast)
     # options a render filter adds for this output (Quarto's format: pdf: options)
     args = list(profile.options) + page_engine(render_options(ast), profile.engine, out_path) + variables(ast, profile.name)
@@ -652,7 +713,6 @@ def post_to_html(
         return config.part(profile, name, lang).replace("{root}", root).replace("{years}", years)
 
     profile_metadata(ast, profile.name, config.settings["theme"].get("format-options", {}).get(profile.name, ()))
-    own_metadata(ast, out_path)
     ast = pre_render(ast, profile, out_path, config, context, profile.to if profile.to in ("revealjs", "slidy") else "html")
     if "lang" not in ast.metadata.content:
         ast.metadata["lang"] = lang
@@ -728,6 +788,7 @@ def post_to_html(
 
     # the render filters: Python here, Lua in the call writing the output (its FORMAT)
     chain = chosen(config.filters, "render", ast.get_metadata("filters"), str(out_path), profile=profile.filters)
+    final_metadata(ast, out_path, config.named_citation_files)
     ast = run([f for f in chain if not f.lua], ast)
     # options a render filter adds for this output (a theme's: its highlighting style)
     extra_args += render_options(ast)

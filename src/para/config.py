@@ -257,6 +257,22 @@ class Config:
                 raise SettingsError(str(e)) from e
         return list(checked[key, tuple(given)])
 
+    @cached_property
+    def named_citation_files(self) -> frozenset[str]:
+        """The files the configuration names for citeproc (its options', by a full path,
+        checked when it was loaded; for a site with local-code, as it wrote them): a
+        page's metadata may name these, wherever they are."""
+        s = self.settings
+        given = self._options(s["read"]["options"], "[read] options", True)
+        for ext, table in s["read"].items():
+            if isinstance(table, dict):
+                given += self._options(table.get("options", []), f"[read.{ext}] options", True)
+        for name, p in s["profiles"].items():
+            given += self._options(p["options"], f"[profiles.{name}] options")
+        # (and its theme's variables', by a full path too: a bare name is each page's)
+        named = [str(v) for k, value in s["theme"].get("vars", {}).items() if k in trust.FILE_KEYS for v in (value if isinstance(value, list) else [value])]
+        return frozenset(trust.named_files(given, raw=self.local_code) | {v for v in named if Path(v).is_absolute()})
+
     def check(self) -> None:
         """That the configuration asks for nothing it may not (:mod:`para.trust`), before
         anything is built: a :class:`SettingsError` naming the key."""

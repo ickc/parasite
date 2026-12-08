@@ -194,6 +194,20 @@ def test_readable_resolves_a_path_as_the_system_does(tmp_path, monkeypatch):
         trust.readable("far/../name.txt")
 
 
+def test_a_bibliography_through_a_link_and_back_is_not_read(site, tmp_path, caplog):
+    write(site / "parasite.toml", CONFIG + '[read]\noptions = ["--citeproc"]\n')
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    write(site / "in.bib", BIB % "INSIDE-TITLE")
+    (site / "root").symlink_to(site)
+    write(site / "pages/out.md", "---\ntitle: Out\nbibliography: root/../outside/refs.bib\nnocite: '@*'\n---\n\nText of out.\n")
+    write(site / "pages/in.md", "---\ntitle: In\nbibliography: root/pages/../in.bib\nnocite: '@*'\n---\n\nText of in.\n")
+    build(site)
+    assert not leaked(output_text(site)) and "Text of out." in (site / "output/out/index.html").read_text()
+    assert warned(caplog, "pages/out.md", "bibliography", "root/../outside/refs.bib", "symbolic link")
+    # (one that stays inside is read, by the path that was checked)
+    assert "INSIDE-TITLE" in (site / "output/in/index.html").read_text()
+
+
 def test_a_pages_resource_through_a_link_and_back_is_left_out(site, tmp_path, caplog):
     (site / "root").symlink_to(site)
     write(site / "pages/data.txt", "INSIDE-DATA")
@@ -202,6 +216,24 @@ def test_a_pages_resource_through_a_link_and_back_is_left_out(site, tmp_path, ca
     assert not leaked(output_text(site)) and "Text." in (site / "output/a/index.html").read_text()
     assert warned(caplog, "pages/a.md", "resources", "symbolic link")
     assert (site / "output/pages/data.txt").read_text() == "INSIDE-DATA"
+
+
+@quarto_theme
+def test_the_quarto_themes_reads_through_a_link_and_back(site, tmp_path, caplog):
+    write(site / "parasite.toml", QUARTO)
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    write(tmp_path / "outside/items.yml", f"- title: {CANARY}\n  path: https://example.org/\n")
+    (site / "docs").mkdir()
+    (site / "docs/up").symlink_to(site / "docs")
+    write(site / "docs/index.md", "---\ntitle: Home\n---\n\nHello.\n")
+    write(site / "docs/bib.md", "---\ntitle: Bib\nbibliography: up/../../outside/refs.bib\ncsl: up/../../outside/secret.txt\nnocite: '@*'\n---\n\nText of bib.\n")
+    write(site / "docs/inc.md", "---\ntitle: Inc\n---\n\n{{< include up/../../outside/secret.txt >}}\n\nText of inc.\n")
+    write(site / "docs/list.md", "---\ntitle: List\nlisting:\n  contents: up/../../outside/items.yml\n---\n")
+    build(site)
+    out = output_text(site)
+    assert not leaked(out) and "Text of bib." in out and "Text of inc." in out
+    for words in (("docs/bib.md", "bibliography", "symbolic link"), ("docs/bib.md", "csl"), ("docs/inc.md", "include", "symbolic link"), ("docs/list.md", "listing", "symbolic link")):
+        assert warned(caplog, *words), words
 
 
 def test_a_pages_include_files_are_inside_the_roots(site, tmp_path, caplog):
@@ -522,6 +554,89 @@ def test_pandocs_sandbox_is_last_on_a_read(site, tmp_path):
     assert not leaked(output_text(site)) and "Text of the page." in (site / "output/a/index.html").read_text()
 
 
+def test_render_keys_are_not_the_configurations_to_set(site, tmp_path):
+    marker = tmp_path / "marker"
+    lua_marker(site / "f.lua", marker)
+    for table, key in (
+        ('[theme.vars]\noutput-options = ["--lua-filter=f.lua"]\n', "[theme.vars] output-options"),
+        ('[theme.page-vars]\noutput-options = ["--lua-filter=f.lua"]\n', "[theme.page-vars] output-options"),
+        ('[read]\noptions = ["--metadata=output-options:--lua-filter=f.lua"]\n', "[read] options"),
+        ('[profiles.html]\noptions = ["-M", "output-options=--lua-filter=f.lua"]\n', "[profiles.html] options"),
+        ('[profiles.html]\noptions = ["--variable=output-options:--lua-filter=f.lua"]\n', "[profiles.html] options"),
+    ):
+        for options in ({}, {"sandbox": True}):
+            refused(site, CONFIG + table, key, "output-options", **options)
+    refused(site, QUARTO + '[theme.vars]\noutput-options = ["--lua-filter=f.lua"]\n', "[theme.vars] output-options")
+    assert not marker.exists()
+
+
+def test_the_metadata_is_checked_as_it_finally_is(site, tmp_path, caplog):
+    import panflute as pf
+
+    from para.apps import final_metadata
+
+    # whatever put a key there, before the render filters run: no option of pandoc's,
+    # no file for citeproc that a page may not read
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    write(site / "in.bib", BIB % "INSIDE-TITLE")
+    doc = pf.Doc(metadata={"output-options": ["--lua-filter=f.lua"], "bibliography": [str(tmp_path / "outside/refs.bib"), "in.bib"], "csl": "https://example.org/s.csl", "crossrefYaml": "../outside/secret.txt"})
+    final_metadata(doc, Path("output/a/index.html"))
+    assert "output-options" not in doc.metadata.content and "csl" not in doc.metadata.content and "crossrefYaml" not in doc.metadata.content
+    assert doc.get_metadata("bibliography") == [str(site / "in.bib")]
+    for word in ("output-options", "bibliography", "csl", "crossrefYaml"):
+        assert warned(caplog, "output/a/index.html", word), word
+    # a file the configuration itself names, wherever it is, is the site's statement
+    doc = pf.Doc(metadata={"bibliography": str(tmp_path / "outside/refs.bib")})
+    final_metadata(doc, Path("output/a/index.html"), {str(tmp_path / "outside/refs.bib")})
+    assert doc.get_metadata("bibliography") == str(tmp_path / "outside/refs.bib")
+
+
+def test_a_profiles_citeproc_reads_what_a_page_may_read(site, tmp_path, caplog):
+    # citeproc run by an output's options, not by the read
+    write(site / "parasite.toml", CONFIG + '[profiles.html]\noptions = ["--wrap=none", "--citeproc"]\n[read]\ndirectory-metadata = "_metadata.yml"\n')
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    write(site / "in.bib", BIB % "INSIDE-TITLE")
+    (site / "link.bib").symlink_to(tmp_path / "outside/refs.bib")
+    write(site / "pages/in.md", "---\ntitle: In\nbibliography: in.bib\nnocite: '@*'\n---\n\nText of in.\n")
+    write(site / "pages/out.md", f"---\ntitle: Out\nbibliography: {tmp_path}/outside/refs.bib\nnocite: '@*'\n---\n\nText of out.\n")
+    write(site / "pages/link.md", "---\ntitle: Link\nbibliography: link.bib\nnocite: '@*'\n---\n\nText of link.\n")
+    write(site / "pages/format.md", f"---\ntitle: Format\nnocite: '@*'\nformat:\n  html:\n    metadata:\n      bibliography: {tmp_path}/outside/refs.bib\n---\n\nText of format.\n")
+    # (a folder's metadata file is content too)
+    write(site / "pages/sub/_metadata.yml", "bibliography: ../outside/refs.bib\n")
+    write(site / "pages/sub/dir.md", "---\ntitle: Dir\nnocite: '@*'\n---\n\nText of dir.\n")
+    with Server() as server:
+        write(site / "pages/url.md", f"---\ntitle: Url\nbibliography: {server.url}/refs.bib\ncsl: {server.url}/style.csl\nnocite: '@*'\n---\n\nText of url.\n")
+        build(site)
+        assert server.paths == []
+        # under --sandbox as well
+        build(site, sandbox=True, full=True)
+        assert server.paths == []
+    out = output_text(site)
+    assert not leaked(out) and "INSIDE-TITLE" in (site / "output/in/index.html").read_text()
+    for name in ("out", "link", "format", "url"):
+        assert f"Text of {name}." in (site / f"output/{name}/index.html").read_text()
+        assert warned(caplog, name, "bibliography"), name
+    assert "Text of dir." in (site / "output/sub/dir/index.html").read_text() and warned(caplog, "dir", "bibliography")
+
+
+def test_a_notebook_read_per_profile_has_its_metadata_checked_before_citeproc(site, tmp_path, caplog):
+    import panflute as pf
+
+    from para.apps import read_md_to_ast
+
+    # its options that set metadata (a folder's metadata file) are applied after the
+    # reader, for its cells are selected first: checked all the same before citeproc
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    write(site / "pages/_metadata.yml", f"bibliography: {tmp_path}/outside/refs.bib\nnocite: '@*'\noutput-options: ['--lua-filter=f.lua']\n")
+    cell = {"cell_type": "markdown", "metadata": {}, "source": ["Text of the notebook."]}
+    write(site / "pages/nb.ipynb", json.dumps({"cells": [cell], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}))
+    profile = load(site / "parasite.toml")().profiles["html"]
+    doc = read_md_to_ast(lambda ext: ["--citeproc"], {}, inputs=[site / "pages/nb.ipynb"], select=profile, extra_options=[f"--metadata-file={site}/pages/_metadata.yml"])
+    assert "Text of the notebook." in pf.stringify(doc) and not leaked(pf.stringify(doc))
+    assert "bibliography" not in doc.metadata.content and "output-options" not in doc.metadata.content
+    assert warned(caplog, "nb.ipynb", "bibliography")
+
+
 def test_a_watch_rebuild_reads_a_page_as_the_build_does(site, tmp_path, monkeypatch):
     from para import apps
 
@@ -545,6 +660,21 @@ def test_a_watch_rebuild_reads_a_page_as_the_build_does(site, tmp_path, monkeypa
     made.make_page(page)
     assert seen and seen[0]["sandbox"] is True and any("_metadata.yml" in o for o in seen[0]["extra_options"])
     assert page.ast.get_metadata("subtitle") == "FROM-THE-FOLDER"
+
+
+def test_the_configurations_own_citation_files(site, tmp_path, caplog):
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    table = f'[profiles.html]\noptions = ["--citeproc", "--metadata=bibliography:{tmp_path}/outside/refs.bib"]\n'
+    write(site / "pages/a.md", "---\ntitle: A\nnocite: '@*'\n---\n\nText.\n")
+    # what the configuration names is the site's statement of what it reads
+    write(site / "parasite.toml", CONFIG + table)
+    build(site)
+    assert leaked((site / "output/a/index.html").read_text())
+    # which --sandbox does not take: inside the site's folder
+    refused(site, CONFIG + table, "[profiles.html] options", "bibliography", "--sandbox", sandbox=True)
+    refused(site, CONFIG + f'[theme.vars]\nbibliography = "{tmp_path}/outside/refs.bib"\n', "[theme.vars] bibliography", "--sandbox", sandbox=True)
+    refused(site, CONFIG + f'[read]\noptions = ["--highlight-style={tmp_path}/outside/x.theme"]\n', "[read] options", "--sandbox", sandbox=True)
+    assert trust.options(["--highlight-style=tango", "--syntax-highlighting=none"], "k", True) == ["--highlight-style=tango", "--syntax-highlighting=none"]
 
 
 def test_a_file_the_configuration_names_is_not_read_through_a_link(site, tmp_path, caplog):
@@ -578,6 +708,22 @@ def test_a_file_the_configuration_names_is_not_read_through_a_link(site, tmp_pat
     write(site / "parasite.toml", CONFIG + f'[bundle.css]\n"all.css" = ["../outside/secret.txt"]\n[profiles.html]\ninclude-after-body = ["{tmp_path}/outside/secret.txt"]\n')
     build(site, full=True)
     assert leaked((site / "output/all.css").read_text()) and leaked((site / "output/a/index.html").read_text())
+
+
+def test_a_bibliography_the_configuration_names_without_a_folder_is_each_pages(site, tmp_path, caplog):
+    # the site's own or the page's folder's, checked for the page that reads it: here
+    # the content made it a link to a file outside
+    write(tmp_path / "outside/refs.bib", BIB % CANARY)
+    (site / "refs.bib").symlink_to(tmp_path / "outside/refs.bib")
+    write(site / "pages/a.md", "---\ntitle: A\nnocite: '@*'\n---\n\nText.\n")
+    write(site / "parasite.toml", CONFIG + '[read]\noptions = ["--citeproc", "--bibliography=refs.bib"]\n')
+    build(site)
+    assert not leaked(output_text(site)) and "Text." in (site / "output/a/index.html").read_text()
+    assert warned(caplog, "pages/a.md", "bibliography", "symbolic link")
+    # in a read root the site names, it is read
+    write(site / "parasite.toml", CONFIG.replace("[site]\n", '[site]\nroots = ["../outside"]\n') + '[read]\noptions = ["--citeproc", "--bibliography=refs.bib"]\n')
+    build(site, full=True)
+    assert leaked((site / "output/a/index.html").read_text())
 
 
 def test_a_filter_program_is_an_installed_one_by_name(site, tmp_path, monkeypatch):
