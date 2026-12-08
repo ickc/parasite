@@ -1024,7 +1024,13 @@ class Config(LiveConfig):
             from .check import check_links
 
             check = self.settings.get("check", {})
-            broken = check_links(self.output_dir, check.get("exclude", []), check.get("exclude-path", []))
+            try:
+                broken = check_links(self.output_dir, check.get("exclude", []), check.get("exclude-path", []))
+            except RuntimeError as e:
+                if not (self.watch or self.serve):
+                    raise SystemExit(f"the links were not checked: {e}") from None
+                logger.error("the links were not checked: %s", e)
+                broken = 0
             time_elapse.report("checked the links.")
             # a build that serves or watches goes on: the links are in its log
             if broken and not (self.watch or self.serve):

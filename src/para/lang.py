@@ -8,6 +8,7 @@ to the least: ``zh-Hant-HK``, then ``zh-Hant``, then ``zh``.
 
 from __future__ import annotations
 
+import os
 import re
 import threading
 from functools import lru_cache
@@ -88,7 +89,12 @@ def _opencc(conversion: str) -> Any:
         import opencc
     except ImportError:
         raise RuntimeError(f"[translations] convert = {conversion!r} needs OpenCC: install pandoc-para[opencc]") from None
-    return opencc.OpenCC(conversion if conversion.endswith(".json") else f"{conversion}.json")
+    name = conversion if conversion.endswith(".json") else f"{conversion}.json"
+    if os.path.basename(name) != name or os.path.exists(name):
+        # (OpenCC reads a file of this name in the working folder, the site's, before
+        # its own: a configuration that names any files as its dictionaries)
+        raise RuntimeError(f"[translations] convert = {conversion!r}: one of OpenCC's conversions by its name; a file {name} of the site's folder would be read in its place")
+    return opencc.OpenCC(name)
 
 
 def convert_text(text: str, conversion: str) -> str:

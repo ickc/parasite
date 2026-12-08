@@ -58,3 +58,26 @@ def test_translations(tmp_path, monkeypatch):
     assert index.count("a/index.") == 0 and "index.en.html" not in index
     tags = (out / "tags/simple/index.html").read_text()
     assert "簡易食譜" in tags and "Simple recipe" not in tags and "简易食谱" not in tags
+
+
+def test_a_conversion_is_openccs_own_not_a_file_of_the_sites(tmp_path, monkeypatch):
+    from para import lang
+
+    # (OpenCC would read hk2s.json of the working folder before its own: a
+    # configuration whose dictionaries are any files it names)
+    secret = tmp_path / "CANARY-outside.txt"
+    secret.write_text("CANARY-7f3a-outside-the-site\n")
+    (tmp_path / "hk2s.json").write_text(
+        '{"name": "x", "segmentation": {"type": "mmseg", "dict": {"type": "text", "file": "%s"}}, "conversion_chain": [{"dict": {"type": "text", "file": "%s"}}]}'
+        % (secret, secret)
+    )
+    monkeypatch.chdir(tmp_path)
+    lang._opencc.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="OpenCC's conversions by its name") as error:
+            lang.convert_text("裏面", "hk2s")
+        assert "CANARY" not in str(error.value)
+        with pytest.raises(RuntimeError, match="OpenCC's conversions by its name"):
+            lang.convert_text("裏面", "../hk2s")
+    finally:
+        lang._opencc.cache_clear()
