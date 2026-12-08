@@ -939,7 +939,10 @@ def _parse(path: Path) -> Any:
     namespace."""
     import xml.etree.ElementTree as ET
 
-    root = ET.fromstring(path.read_bytes())
+    try:
+        root = ET.fromstring(path.read_bytes())
+    except ET.ParseError as e:
+        raise ValueError(f"{path}: a listing reads this page, which is not well-formed ({e}): its source's raw HTML?") from e
     for el in root.iter():
         el.tag = _local(el.tag)
     return root

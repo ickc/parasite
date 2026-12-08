@@ -51,6 +51,10 @@ only when its bytes change, so an unchanged page keeps its modification time. Fi
 the output folder that no step produced (a deleted page's) are reported, and removed
 with `parasite --prune`.
 
+A page that fails (its source, its filters, its output) is reported with its source and
+the reason; the rest of the site is built, nothing is pruned, and the build fails at its
+end. The next build reads that page again.
+
 Copied files (`[files]` and media) take no extra space when the output is on the same
 filesystem as the sources: each shares its source's blocks, as a reflink (copy-on-write,
 on XFS or Btrfs) or else a hard link. On another filesystem it is a copy. A file is

@@ -19,11 +19,12 @@ from .data import Pages, Posts, format_years, front_matter, root_of
 from .filters import LuaContext
 from .helpers import report_urls, to_feed, to_sitemap
 from . import deps, navigation
+from .config import SettingsError
 from .lang import lookup, matches
 from .lang import name as lang_name
 from .live import Config as LiveConfig
 from .media import media_source, referenced_media
-from .output import MEDIA, Output
+from .output import MEDIA, Output, OutputClash
 from .record import Record, by_category, by_tag, by_year, site_years
 from .store import Store, hash_key, site_key, source_hash
 from .to_ast import (
@@ -362,6 +363,15 @@ class Config(LiveConfig):
     def _exec(self, pool: ThreadPoolExecutor) -> None:
         time_elapse = TimeElapse(logger)
         output = Output(self.output_dir)
+        # the pages and derived pages that failed: reported, and the build fails at its end
+        failures: list[str] = []
+
+        def failed(what: object, error: Exception) -> None:
+            if isinstance(error, SettingsError):
+                raise error
+            reason = str(error).strip() or type(error).__name__
+            failures.append(str(what))
+            logger.error("%s: not built: %s", what, reason if isinstance(error, (RuntimeError, ValueError)) else f"{type(error).__name__}: {reason}")
 
         # claimed now, so that a page writing one of these paths is the clash
         files = [
@@ -514,11 +524,20 @@ class Config(LiveConfig):
                 else:
                     read_futures.append((page, pool.submit(read, page, post)))
             for page, future in read_futures:
-                page.record = future.result()
+                try:
+                    page.record = future.result()
+                except Exception as e:
+                    # this page alone: the others are built
+                    failed(page.path, e)
+                    unread.add(id(page))
+                    continue
                 store.put_read(page.record.source, page.read_key, page.record, page.claims, page.deps)
             return len(read_futures)
 
+        unread: set[int] = set()
         n_read = read_all([*((p, False) for p in pages.pages), *((p, True) for p in posts.pages)])
+        pages.pages = [page for page in pages.pages if id(page) not in unread]
+        posts.pages = [page for page in posts.pages if id(page) not in unread]
         # translations made by OpenCC, of the pages in the language they convert from (known
         # once read) that have none written
         written = {(page.group, page.translation) for page in [*pages.pages, *posts.pages] if page.translation}
@@ -534,7 +553,9 @@ class Config(LiveConfig):
                     collection.pages.append(version)
                     converted.append((version, post))
         n_read += read_all(converted)
-        n_sources = len(pages.pages) + len(posts.pages)
+        pages.pages = [page for page in pages.pages if id(page) not in unread]
+        posts.pages = [page for page in posts.pages if id(page) not in unread]
+        n_sources = len(pages.pages) + len(posts.pages) + len(unread)
         store.keep_only(page.key for page in [*pages.pages, *posts.pages])
         logger.info("read %s of %s sources (the rest unchanged)", n_read, n_sources)
         time_elapse.report("got all ASTs and records.")
@@ -646,7 +667,11 @@ class Config(LiveConfig):
             # what the hook does to the output once every page is written
             hook_finish = made.get("finish")
             for rel, data in sorted(made.get("files", {}).items()):
-                output.write(self.output_dir / rel, data, "theme")
+                try:
+                    output.write(self.output_dir / rel, data, "theme")
+                except OutputClash as e:
+                    # (a page's alias above the site's root)
+                    failed(rel, e)
 
         def navigate(ast: pf.Doc, url: str, root: str) -> None:
             if not sidebar and not sidebars and not navbar:
@@ -683,7 +708,8 @@ class Config(LiveConfig):
             if store.renders.get(rel) == render_key and out_path.exists():
                 output.claim(out_path, owner)
                 return
-            output_futures.append(
+            output_futures.append((
+                rel,
                 pool.submit(
                     post_to_html,
                     ast,
@@ -696,8 +722,8 @@ class Config(LiveConfig):
                     output=output,
                     owner=owner,
                     years=years_str,
-                )
-            )
+                ),
+            ))
 
         # the listings of posts (none without posts)
         if self.write_listings and post_records:
@@ -893,7 +919,11 @@ class Config(LiveConfig):
         fragments = {}
         rendered = 0
         for page, future in zip(all_pages, page_futures):
-            fragment, done = future.result()
+            try:
+                fragment, done = future.result()
+            except Exception as e:
+                failed(page.path, e)
+                continue
             rendered += done
             if fragment is not None:
                 fragments[page.record.out_path] = fragment
@@ -920,8 +950,11 @@ class Config(LiveConfig):
             )
             time_elapse.report("wrote rss and/or atom feed.")
 
-        for future in output_futures:
-            future.result()
+        for rel, future in output_futures:
+            try:
+                future.result()
+            except Exception as e:
+                failed(self.output_dir / rel, e)
         for future in file_copies:
             future.result()
         for future in bundles:
@@ -931,11 +964,22 @@ class Config(LiveConfig):
         logger.info("rendered %s of %s derived pages (the rest unchanged)", len(output_futures), len(renders))
         time_elapse.report("collecting all futures.")
         if hook_finish is not None:
-            hook_finish(self.output_dir)
+            try:
+                hook_finish(self.output_dir)
+            except Exception as e:
+                failed("the theme's site hook", e)
             time_elapse.report("the theme's site hook finished.")
-        store.renders = renders
+        # (a derived page that failed is rendered again next time)
+        store.renders = {rel: key for rel, key in renders.items() if str(self.output_dir / rel) not in failures}
         store.save()
-        output.finish(prune=self.prune)
+        # (nothing is removed after a failure: a page that failed keeps its last output)
+        output.finish(prune=self.prune and not failures)
+        if failures:
+            message = f"{len(failures)} failed (see above): {', '.join(failures[:10])}{', …' if len(failures) > 10 else ''}"
+            # a build that serves or watches goes on: the failures are in its log
+            if not (self.watch or self.serve):
+                raise SystemExit(message)
+            logger.error(message)
         self.post_render()
         if self.check_links:
             from .check import check_links
@@ -955,8 +999,14 @@ def cli(Config: type[Config] | None = None) -> None:
     if Config is None:
         from .settings import FILE, load
 
-        Config = load() if Path(FILE).exists() else globals()["Config"]
-    config = defopt.run(Config, show_types=True, cli_options="has_default")
+        try:
+            Config = load() if Path(FILE).exists() else globals()["Config"]
+        except SettingsError as e:
+            raise SystemExit(f"{FILE}: {e}") from e
+    try:
+        config = defopt.run(Config, show_types=True, cli_options="has_default")
+    except SettingsError as e:
+        raise SystemExit(f"parasite.toml: {e}") from e
     config.exec()
 
 
