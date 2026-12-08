@@ -8,9 +8,13 @@ import zlib
 
 import pytest
 
+from para.config import pandoc_version
 from para.settings import load
 
-pytestmark = pytest.mark.skipif(shutil.which("typst") is None, reason="typst is not installed")
+pytestmark = [
+    pytest.mark.skipif(shutil.which("typst") is None, reason="typst is not installed"),
+    pytest.mark.skipif(pandoc_version() < (3, 1, 2), reason="pandoc below 3.1.2 refuses --pdf-engine=typst"),
+]
 
 
 def png() -> bytes:
@@ -44,3 +48,22 @@ def test_pdf(tmp_path, monkeypatch):
     pdf.unlink()
     config().exec()
     assert pdf.read_bytes() == first
+
+
+def test_sandbox_keeps_typst_from_downloading_a_package(tmp_path, monkeypatch, caplog):
+    # a page's raw Typst imports a package that is not on this machine: Typst would
+    # download it. Under --sandbox it is given a proxy that is not there
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TYPST_PACKAGE_CACHE_PATH", str(tmp_path / "cache"))
+    (tmp_path / "parasite.toml").write_text('[site]\nurl = "https://example.org/"\ntitle = "T"\n[files]\n[search]\nenabled = false\n[check]\nlinks = false\n')
+    (tmp_path / "posts").mkdir()
+    (tmp_path / "posts/a.md").write_text(
+        "---\ntitle: A\ndate: 2020-01-01\nformat:\n  html: default\n  pdf: default\n---\n\nText.\n\n"
+        '```{=typst}\n#import "@preview/canary-not-a-package:0.0.1": *\n```\n'
+    )
+    # (its page alone fails, and the build says so at its end: the feed is written without it)
+    with pytest.raises(SystemExit, match="posts/a.md"):
+        load(tmp_path / "parasite.toml")(sandbox=True).exec()
+    assert "failed to download package" in caplog.text and "127.0.0.1" not in caplog.text.replace("Proxy", "")
+    assert not (tmp_path / "cache").exists() or not list((tmp_path / "cache").rglob("*.typ"))
+

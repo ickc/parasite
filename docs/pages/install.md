@@ -7,7 +7,7 @@ On PyPI the distribution is `pandoc-para` for now (the name `para` is requested)
 installs the package `para` and the command `parasite`.
 :::
 
-para.site needs Python ≥ 3.12 and pandoc ≥ 3.1. pandoc is not on PyPI: install it from
+para.site needs Python ≥ 3.12 and pandoc ≥ 3.1 (the `quarto` theme: pandoc ≥ 3.10). pandoc is not on PyPI: install it from
 [pandoc.org](https://pandoc.org/installing.html) or conda-forge.
 
 # With pixi or conda

@@ -28,7 +28,7 @@ python = "texp.panflute_filter:main"
 |---|---|
 | `python` | the function, `module:function` |
 | `lua` | the Lua filter's name (`amsthm` is `amsthm.lua`) |
-| `at` | `"read"` (the default): after reading, for every output; `"render"`: for an output whose profile names it in its `filters`, or of a document that names it |
+| `at` | `"read"` (the default): after reading, for every output; `"render"`: for an output whose profile names it in its `filters`, or of a document that names it; `"pre-render"`: the same, but before the output's other render filters (the theme's), in a pandoc call of its own that tells a Lua filter the output's `FORMAT` (`html`, `latex`, `revealjs`), as Quarto runs a filter `at: pre-ast` |
 | `inputs` | a read filter for these input formats only (extensions without the dot) |
 | `default` | a read filter runs on every document |
 
@@ -39,9 +39,14 @@ filters: [texp, -pantable]
 ```
 
 turns `texp` on and `pantable` (a default) off. A name the site does not list fails that
-page, with a message saying where to add it; a path is refused. The filters run in the
-site's order, not the document's, so two documents with the same filters run them the
-same way.
+page, with a message saying where to add it. A Quarto document's path, alone or as
+`{path: …, at: …}`, is a name like any other: it runs only if the site lists it under
+that name (`[filters."../x.lua"]` with `lua = "./x.lua"`), when the site says (its `at`,
+not the document's). The filters run in the site's order, not the document's, so two
+documents with the same filters run them the same way.
+
+A site's own Lua filter (`lua = "./x.lua"`, with `[site] local-code = true`) runs in its
+source's folder, as Quarto runs filters, so a file it opens is the page's.
 
 Read filters run after pandoc's own (the `--filter` and `--citeproc` of
 `[read] options`), Lua ones in a pandoc call of their own. A Lua render filter runs in
@@ -53,7 +58,8 @@ para.site's own: `lightgallery-from-dir` (read: a gallery from a folder of photo
 `\mathbf{\ell}` is written `\pmb{\ell}` in HTML).
 
 pandoc's JSON filters (pandoc-crossref) and citeproc are pandoc options: put them in
-`[read] options`. WebAssembly filters are planned.
+`[read] options`. Without `[site] local-code = true`, `--filter` takes `pandoc-crossref`
+alone, by its name, as installed outside the site. WebAssembly filters are planned.
 
 # From other tools
 

@@ -57,9 +57,12 @@ def _nav(
 
 
 def nav(
-    data: Tuple[Union[Tuple[str, str], Tuple[Tuple[Tuple[str, str], ...], str]], ...]
+    data: Tuple[Union[Tuple[str, str], Tuple[Tuple[Tuple[str, str], ...], str]], ...],
+    **classes: str,
 ) -> str:
-    return "".join(_nav(data))
+    """The nav's HTML; ``classes`` (a theme's ``[theme.nav]``, keys as :func:`_nav`'s
+    arguments with ``-`` for ``_``) override the default classes."""
+    return "".join(_nav(data, **{k.replace("-", "_"): v for k, v in classes.items()}))
 
 
 def pretty_urls_present(parent: Path, stem: str) -> Path:

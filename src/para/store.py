@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
 logger = getLogger(__name__)
 
-SCHEMA = 4
+SCHEMA = 5
 
 
 def hash_key(*parts: Any) -> str:
@@ -110,6 +110,8 @@ class Store:
         self.path = path
         self.pages: dict[str, dict[str, Any]] = {}
         self.renders: dict[str, str] = {}
+        # the output folders this site's builds made (see :meth:`made`): kept by a full build too
+        self.made_folders: set[str] = self.made(path)
         if path is None or not load or not path.exists():
             return
         try:
@@ -123,6 +125,20 @@ class Store:
         except sqlite3.Error as e:
             logger.warning("store %s unreadable (%s): a full build", path, e)
             self.pages, self.renders = {}, {}
+
+    @staticmethod
+    def made(path: Optional[Path]) -> set[str]:
+        """The output folders (resolved) that the builds of the store at ``path`` made:
+        each was absent or empty when a build first wrote it. Only such a folder is
+        pruned."""
+        if path is None or not path.exists():
+            return set()
+        try:
+            with closing(sqlite3.connect(path)) as db:
+                row = db.execute("SELECT value FROM meta WHERE key = 'made'").fetchone()
+        except sqlite3.Error:
+            return set()
+        return set(json.loads(row[0])) if row else set()
 
     def record(self, source: str, read_key: str) -> Optional[Record]:
         """The source's record, if it was read under ``read_key``."""
@@ -169,6 +185,7 @@ class Store:
             db.execute("CREATE TABLE pages (source TEXT PRIMARY KEY, row TEXT)")
             db.execute("CREATE TABLE renders (out_path TEXT PRIMARY KEY, key TEXT)")
             db.execute("INSERT INTO meta VALUES ('schema', ?)", (str(SCHEMA),))
+            db.execute("INSERT INTO meta VALUES ('made', ?)", (json.dumps(sorted(self.made_folders)),))
             db.executemany("INSERT INTO pages VALUES (?, ?)", ((k, json.dumps(v)) for k, v in sorted(self.pages.items())))
             db.executemany("INSERT INTO renders VALUES (?, ?)", sorted(self.renders.items()))
         db.close()

@@ -48,3 +48,17 @@ def test_pagefind_stable(tmp_path):
     assert any(p.parts[1] == "filter" for p in built[0])
     # one index, in the site's language, for pages in any
     assert list(json.loads(built[0][Path("pagefind/pagefind-entry.json")])["languages"]) == ["zh-tw"]
+
+
+@pytest.mark.parametrize("name, text", [("pagefind.toml", 'logfile = "{}"\n'), ("pagefind.yml", 'logfile: "{}"\n'), ("pagefind.json", '{{"logfile": "{}"}}\n')])
+def test_pagefind_reads_no_configuration_of_the_sites_folder(tmp_path, monkeypatch, name, text):
+    # (the program obeys such a file of the folder it runs in: a log file to write over)
+    site = tmp_path / "site"
+    site.mkdir()
+    marker = tmp_path / "CANARY-written.log"
+    (site / name).write_text(text.format(marker))
+    monkeypatch.chdir(site)
+    out = Path("output")
+    write_pagefind(records(), out, Output(out), "en")
+    assert (out / "pagefind/pagefind-entry.json").exists()
+    assert not marker.exists()

@@ -1,10 +1,12 @@
 import os
+import sys
 import tempfile
 from pathlib import Path
 
 import pytest
 
 from para.output import Output, place
+from para.settings import load
 
 
 def test_place_shares_on_one_filesystem(tmp_path: Path) -> None:
@@ -65,3 +67,21 @@ def test_claim_tree_pairs(tmp_path: Path) -> None:
     output = Output(tmp_path / "output")
     pairs = output.claim_tree(tmp_path / "files", tmp_path / "output" / "x", "files")
     assert pairs == [(tmp_path / "files" / "sub" / "b.txt", tmp_path / "output" / "x" / "sub" / "b.txt")]
+
+
+def test_post_render_hook_lists_the_outputs_written(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    script = "import os, pathlib; pathlib.Path('written.txt').write_text(os.environ['PARASITE_OUTPUT_FILES'] + '|' + os.environ['QUARTO_PROJECT_OUTPUT_FILES'])"
+    (tmp_path / "parasite.toml").write_text(
+        '[site]\nurl = "https://example.org/"\ntitle = "T"\nlocal-code = true\n[files]\n[search]\nenabled = false\n[check]\nlinks = false\n'
+        f"[hooks]\npost-render = [[{sys.executable!r}, '-c', {script!r}]]\n"
+    )
+    (tmp_path / "posts").mkdir()
+    (tmp_path / "posts/a.md").write_text("---\ntitle: A\ndate: 2020-01-01\n---\n\ntext\n")
+    config = load(tmp_path / "parasite.toml")
+    config().exec()
+    page = str((tmp_path / "output/a/index.html").resolve())
+    assert (tmp_path / "written.txt").read_text() == f"{page}|{page}"
+    # nothing changed: the next build writes no page
+    config().exec()
+    assert (tmp_path / "written.txt").read_text() == "|"

@@ -1,0 +1,253 @@
+# quarto: the look of a Quarto website (Quarto 1.11.9's), for the sites moving from Quarto
+# (README.md). Merged over para.site's defaults.toml, and under a site's parasite.toml.
+
+[theme]
+templates = { post = "templates/page.html", index = "templates/page.html", slides = "templates/page.html", revealjs = "templates/revealjs.html", pdf = "latex/template.tex", slidy = "templates/slidy.html", typst = "typst/template.typ" }
+# Quarto's scripts and style sheets, as Quarto writes them into a site (MIT, README.md);
+# a site adds its own compiled Bootstrap themes (bootstrap-css, bootstrap-dark-css)
+files = { site_libs = "site_libs" }
+# what Quarto does to pandoc's HTML that a filter cannot (an installed module:function)
+postprocess = "para.themes.quarto:postprocess"
+# a page links to its other outputs (Quarto's format-links), unless it says otherwise
+format-links = true
+# the options of a page's format: NAME: the theme reads itself (its filters)
+format-options = { pdf = ["pdf-engine", "documentclass", "classoption", "papersize", "top-level-division", "toc", "toc-depth", "toc-title", "number-sections"], html = ["include-in-header", "toc", "toc-depth", "toc-title", "toc-expand", "search"], revealjs = ["include-in-header", "width", "height", "margin", "center", "hash", "slide-number", "transition", "slide-level", "theme", "toc", "suppress-bibliography", "title", "subtitle", "author", "date", "institute", "description"], slidy = ["include-in-header", "css", "html-math-method", "email-obfuscation", "slide-level", "title", "subtitle", "author", "date", "institute", "description"], typst = ["include-in-header", "toc", "toc-depth", "toc-title", "papersize", "fontsize", "margin", "mainfont", "mathfont", "codefont", "linkcolor", "section-numbering", "page-numbering", "columns", "pdf-standard", "citeproc", "keep-typ"] }
+# Quarto's Lua API (its `quarto` table), for a site's own Lua filters
+lua-api = "lua/quarto.lua"
+# Quarto's includes ({{< include file >}}), before pandoc reads a source
+preprocess = "para.themes.quarto:preprocess"
+# Quarto's listings: what a page's listing shows of the pages it lists
+site-hook = "para.themes.quarto.listing:site_hook"
+
+# the page's variables; a site sets its own in [theme.vars]
+[theme.vars]
+# a deck's: its compiled theme (in site_libs/revealjs/dist/theme/, the site's), and
+# Quarto's defaults of its options (a page's format: revealjs: sets its own)
+revealjs-theme-css = ""
+revealjs-width = "1050"
+revealjs-height = "700"
+revealjs-margin = "0.1"
+revealjs-center = "true"
+revealjs-hash = "true"
+revealjs-slide-number = "false"
+revealjs-transition = "none"
+# reveal.js's bounds of its scale (both, or none), and the URL of its MathJax (MathJax 2's
+# from jsDelivr when empty)
+revealjs-min-scale = ""
+revealjs-max-scale = ""
+revealjs-mathjax = ""
+# the site's Bootstrap themes, compiled by Quarto from its SCSS: paths from the root
+bootstrap-css = ""
+bootstrap-dark-css = ""
+# the syntax highlighting of Quarto's default style
+highlight-css = "site_libs/quarto-html/quarto-syntax-highlighting-bc803dcf3766b96f90cc7e438c0088c1.css"
+highlight-dark-css = "site_libs/quarto-html/quarto-syntax-highlighting-dark-1fa470c8ec07c2d1918ef51e9220e607.css"
+body-class = "nav-sidebar docked quarto-light"
+# in front of body-class on a page with a sidebar (a site of several sidebars, whose
+# body-class has none)
+sidebar-class = ""
+# no pandoc document style sheet (pandoc's default without --css)
+document-css = false
+# the title block's heading of the date (Quarto's language: title-block-published)
+published-label = "Published"
+# and of the date modified (title-block-modified)
+modified-label = "Modified"
+# and of the page's keywords (title-block's keywords)
+keywords-label = "Keywords"
+# and of its abstract (title-block's abstract)
+abstract-label = "Abstract"
+# raw HTML after the footer (Quarto's place of an include-after-body text)
+after-footer = ""
+# the page footer, raw HTML: page-footer true, and its left, center and right (each
+# a non-breaking space if empty)
+page-footer = false
+# Quarto's repo-actions (each page's "View source", "Report an issue", "Edit this page"
+# in its table of contents and footer): the repository's URL, the site's folder in it,
+# its branch, and the actions (space-separated: source, issue, edit); none if no URL
+repo-url = ""
+repo-subdir = ""
+repo-branch = "main"
+repo-actions = ""
+# the site's URL as its site-url is written (with or without the slash para.site's
+# [site] url ends with), where Quarto writes it: its links' filter; empty, without it
+site-url = ""
+# Quarto's announcement (Markdown) above or below the navbar: its type (an alert's: info,
+# warning, …), its icon (Bootstrap's), whether it can be dismissed
+announcement = ""
+announcement-type = "primary"
+announcement-icon = ""
+announcement-position = "above-navbar"
+announcement-dismissable = true
+# Quarto's open-graph: each page's og: meta tags (its title, description, image),
+# from the site's description (Markdown) when the page has none
+open-graph = false
+# Quarto's twitter-card: each page's twitter: meta tags (as its open-graph ones)
+twitter-card = false
+site-description = ""
+# where the search box is: the sidebar's (Quarto's sidebar search) and the navbar's
+search-sidebar = true
+search-navbar = false
+# Quarto's search box: true runs Quarto's search (which needs a search.json, that
+# para.site does not write); false, the default, searches with Pagefind's search page
+quarto-search = false
+# Quarto's search box's options (JSON)
+search-options = """{
+  "location": "sidebar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "start",
+  "type": "textbox",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": false,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}"""
+
+[navigation]
+titles = "markdown"
+text-markdown = true
+
+# a folder's metadata, Quarto's; an image without an extension is a PNG (Quarto's
+# default-image-extension of HTML)
+[read]
+options = ["--default-image-extension=png"]
+directory-metadata = "_metadata.yml"
+citeproc = "auto"
+
+[filters.quarto-revealjs]
+python = "para.themes.quarto:revealjs_filter"
+at = "render"
+
+[filters.quarto-html]
+python = "para.themes.quarto:html_filter"
+at = "render"
+
+[filters.quarto-pdf]
+python = "para.themes.quarto:pdf_filter"
+at = "render"
+
+[filters.quarto-slidy]
+python = "para.themes.quarto:slidy_filter"
+at = "render"
+
+[filters.quarto-typst]
+python = "para.themes.quarto:typst_filter"
+at = "render"
+
+# a reveal.js deck (a page's format: revealjs:), as Quarto writes it
+[profiles.revealjs]
+to = "revealjs"
+label = "RevealJS"
+template = "revealjs"
+url = "{stem}.html"
+options = ["--mathjax", "--wrap=none"]
+filters = ["quarto-revealjs"]
+header-includes = ""
+include-before = ""
+include-after = ""
+include-in-header = []
+include-before-body = []
+include-after-body = []
+css = []
+js = []
+script-include-after = ""
+search-form = ""
+show-image = false
+nav = []
+footer = ""
+
+# a PDF (a page's format: pdf:), as Quarto typesets one: its LaTeX template (latex/,
+# Quarto's) and options, by LuaLaTeX unless the page says otherwise
+[profiles.pdf]
+to = "pdf"
+engine = "lualatex"
+label = "PDF"
+template = "pdf"
+url = "{stem}.pdf"
+options = []
+filters = ["quarto-pdf"]
+header-includes = ""
+include-before = ""
+include-after = ""
+css = []
+js = []
+script-include-after = ""
+search-form = ""
+show-image = false
+nav = []
+footer = ""
+
+# a slidy deck (a page's format: slidy:), as Quarto writes one: pandoc's template, with
+# Quarto's open-graph and twitter-card tags
+[profiles.slidy]
+to = "slidy"
+label = "Slidy"
+template = "slidy"
+url = "{stem}.html"
+options = ["--mathjax", "--wrap=none"]
+filters = ["quarto-slidy"]
+header-includes = ""
+include-before = ""
+include-after = ""
+include-in-header = []
+include-before-body = []
+include-after-body = []
+css = []
+js = []
+script-include-after = ""
+search-form = ""
+show-image = false
+nav = []
+footer = ""
+
+# a PDF by Typst (a page's format: typst:), as Quarto typesets one: its Typst template
+# and the packages it imports (typst/, Quarto's), the page's options
+[profiles.typst]
+to = "pdf"
+engine = "typst"
+label = "Typst"
+template = "typst"
+url = "{stem}.pdf"
+# citations as citeproc made them (para.site's read), not Typst's own
+options = ["--to=typst-citations"]
+filters = ["quarto-typst"]
+header-includes = ""
+include-before = ""
+include-after = ""
+css = []
+js = []
+script-include-after = ""
+search-form = ""
+show-image = false
+nav = []
+footer = ""
+
+[bundle.css]
+
+[profiles.html]
+url = "{stem}.html"
+options = ["--mathjax", "--wrap=none"]
+filters = ["quarto-html"]
+css = []
+js = []
+script-include-after = ""
+search-form = ""
+show-image = false
+nav = []
+footer = ""

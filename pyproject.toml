@@ -29,6 +29,8 @@ dependencies = [
     "panflute>=2.3.1,<2.4",
     "defopt>=7",
     "feedgen>=1",
+    # front matter read directly (the quarto theme's listings); panflute needs it too
+    "pyyaml>=5",
 ]
 
 [project.optional-dependencies]

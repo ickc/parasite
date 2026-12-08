@@ -36,11 +36,32 @@ def _language(lang: str) -> str:
     return lang.replace("_", "-").lower()
 
 
-async def _index(records: Sequence[Record], out: Path, language: str) -> None:
-    from pagefind.index import IndexConfig, PagefindIndex
+async def _index(records: Sequence[Record], out: Path, language: str, empty: Path) -> None:
+    from pagefind.index import IndexConfig
+    from pagefind.service import PagefindService
 
-    # leaving the context writes the files, to the output path of the config
-    async with PagefindIndex(IndexConfig(write_playground=False, output_path=str(out))) as index:
+    class Service(PagefindService):
+        """Pagefind's service, started in the folder ``empty``. The program obeys a
+        ``pagefind.toml`` (``.yml``, ``.yaml``, ``.json``) of the folder it runs in, which
+        can name a log file for it to write over; the library starts it in the current
+        folder, the site's, and has no word for another: this is its ``launch`` but for
+        that (its own attributes; ``tests/test_search.py`` runs it)."""
+
+        async def launch(self) -> "Service":
+            self._backend = await asyncio.create_subprocess_exec(
+                self._bin,
+                "--service",
+                cwd=empty,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                limit=2**21,
+            )
+            self._poll_task = self._loop.create_task(self._wait_for_responses())
+            return self
+
+    async with Service() as service:
+        index = await service.create_index(IndexConfig(write_playground=False, output_path=str(out)))
         for record in records:
             filters = {"tag": sorted(record.tags)} if record.tags else {}
             if record.category:
@@ -56,6 +77,8 @@ async def _index(records: Sequence[Record], out: Path, language: str) -> None:
                 meta={"title": record.title or record.url},
                 filters=filters,
             )
+        # the files, to the output path of the config
+        await index.write_files()
 
 
 # Pagefind's files: gzipped, a signature, then CBOR (definite lengths, smallest heads)
@@ -161,8 +184,8 @@ def _stable(files: dict[str, bytes]) -> dict[str, bytes]:
 def write_pagefind(records: Sequence[Record], output_dir: Path, output: Output, lang: str = "en") -> None:
     """Pagefind's index of ``records`` and its UI, at ``output_dir``/pagefind/, in the
     site's language ``lang``, that of the search page."""
-    with tempfile.TemporaryDirectory() as tmp:
-        asyncio.run(_index(records, Path(tmp), _language(lang)))
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as empty:
+        asyncio.run(_index(records, Path(tmp), _language(lang), Path(empty)))
         files = {p.relative_to(tmp).as_posix(): p.read_bytes() for p in sorted(Path(tmp).rglob("*")) if p.is_file()}
     files = _stable(files)
     for path, data in sorted(files.items()):
@@ -171,8 +194,9 @@ def write_pagefind(records: Sequence[Record], output_dir: Path, output: Output, 
 
 
 def search_page_ast(root: str, lang: str = "en") -> pf.Doc:
-    """The search page: Pagefind's UI, searching for ``?q=`` on arrival. Results link
-    relative to the page, so the site works under any path."""
+    """The search page: Pagefind's UI, searching for ``?q=`` on arrival. Results link by
+    absolute path, from the site's root as the page finds it, so the site works under any
+    path."""
     return pf.Doc(
         pf.RawBlock('<div id="search"></div>', format="html"),
         metadata={
@@ -186,10 +210,11 @@ def search_page_ast(root: str, lang: str = "en") -> pf.Doc:
                     f'<script src="{root}/{BUNDLE}/pagefind-ui.js"></script>\n'
                     "<script>\n"
                     "window.addEventListener('DOMContentLoaded', function () {\n"
-                    # Pagefind resolves a relative bundlePath against its own script
+                    # Pagefind resolves a relative bundlePath against its own script; it
+                    # prefixes the records' URLs (from the root, /a/b.html) with baseUrl
                     f"  var bundle = new URL('{root}/{BUNDLE}/', document.baseURI).href;\n"
-                    "  var ui = new PagefindUI({element: '#search', bundlePath: bundle, showImages: false,\n"
-                    f"    processResult: function (result) {{ result.url = '{root}' + result.url; return result; }}}});\n"
+                    f"  var base = new URL('{root}/', document.baseURI).pathname;\n"
+                    "  var ui = new PagefindUI({element: '#search', bundlePath: bundle, baseUrl: base, showImages: false});\n"
                     "  var q = new URLSearchParams(window.location.search).get('q');\n"
                     "  if (q) { ui.triggerSearch(q); }\n"
                     "});\n"

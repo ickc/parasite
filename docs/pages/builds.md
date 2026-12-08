@@ -49,7 +49,12 @@ Every file has one producer: a page, a derived page, a copied folder, a bundle,
 a medium, a site-wide file. Two producers of one path is an error. A file is written
 only when its bytes change, so an unchanged page keeps its modification time. Files in
 the output folder that no step produced (a deleted page's) are reported, and removed
-with `parasite --prune`.
+with `parasite --prune`: only in a folder a build of this site made, or found empty (the
+store records it), so a folder with other things in it is never emptied.
+
+A page that fails (its source, its filters, its output) is reported with its source and
+the reason; the rest of the site is built, nothing is pruned, and the build fails at its
+end. The next build reads that page again.
 
 Copied files (`[files]` and media) take no extra space when the output is on the same
 filesystem as the sources: each shares its source's blocks, as a reflink (copy-on-write,
