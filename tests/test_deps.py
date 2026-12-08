@@ -38,4 +38,7 @@ def test_recording_and_stamps(tmp_path, monkeypatch):
 
 
 def test_touch_outside_a_read_does_nothing():
+    with deps.recording() as touched:
+        pass
+    # no read is recording any more: nothing is recorded, and nothing fails
     deps.touch("x")

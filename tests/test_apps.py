@@ -27,11 +27,12 @@ def pandoc_options(ext: str) -> List[str]:
     ],
 )
 def test_read_md_to_ast(filters):
-    """Test app.read_md_to_ast
+    """A source read as its AST: its front matter the metadata, its text the content."""
+    import panflute as pf
 
-    We only test it runs ok.
-    """
-    apps.read_md_to_ast(pandoc_options, filters, inputs=[example_path])
+    doc = apps.read_md_to_ast(pandoc_options, filters, inputs=[example_path])
+    assert pf.stringify(doc.metadata["title"]) and doc.get_metadata("source-title") is True
+    assert any(isinstance(block, pf.Header) for block in doc.content)
 
 
 

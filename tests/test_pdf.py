@@ -8,9 +8,13 @@ import zlib
 
 import pytest
 
+from para.config import pandoc_version
 from para.settings import load
 
-pytestmark = pytest.mark.skipif(shutil.which("typst") is None, reason="typst is not installed")
+pytestmark = [
+    pytest.mark.skipif(shutil.which("typst") is None, reason="typst is not installed"),
+    pytest.mark.skipif(pandoc_version() < (3, 1, 2), reason="pandoc below 3.1.2 refuses --pdf-engine=typst"),
+]
 
 
 def png() -> bytes:
