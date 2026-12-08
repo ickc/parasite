@@ -49,12 +49,14 @@ def warned(caplog, *words: str) -> bool:
     return any(all(w in r.getMessage() for w in words) for r in caplog.records if r.levelno >= logging.WARNING)
 
 
-def test_without_the_flag_the_site_is_built_as_its_configuration_says(site, tmp_path):
+def test_without_the_flag_the_site_is_built_as_its_configuration_says(site, tmp_path, caplog):
     marker = tmp_path / "marker"
     write(site / "parasite.toml", f'[site]\ntitle = "T"\nlocal-code = true\nroots = ["../shared"]\n[files]\n"{tmp_path}/assets" = ""\n[hooks]\npre-render = [["touch", "{marker}"]]\n' + BASE)
-    made = build(site)
+    with caplog.at_level("INFO"):
+        made = build(site)
     assert made.local_code and [r.name for r in made.roots] == ["site", "shared"]
-    assert marker.exists()
+    # the hook ran, logged under its own stage
+    assert marker.exists() and "pre-render: touch" in caplog.text and "post-render: touch" not in caplog.text
     assert "SHARED-HEAD" in (site / "output/a/index.html").read_text()
     assert (site / "output/robots.txt").read_text() == "ASSET"
 
