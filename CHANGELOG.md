@@ -1,6 +1,6 @@
 # Revision history for `para`
 
-## Unreleased
+## v0.4.2
 
 - **Requirements:** pandoc ≥ 3.1.2 (was 3.1): PDFs are typeset by Typst by default, and
   pandoc's `--pdf-engine=typst` came in 3.1.2.
