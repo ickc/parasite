@@ -18,7 +18,4 @@ $endif$
 $for(babelfonts/pairs)$
 \babelfont[$babelfonts.key$]{rm}{$babelfonts.value$}
 $endfor$
-\ifLuaTeX
-  \usepackage{selnolig} % disable illegal ligatures
-\fi
 $endif$

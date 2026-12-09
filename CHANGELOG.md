@@ -4,6 +4,9 @@
 
 - **Requirements:** pandoc ≥ 3.1.2 (was 3.1): PDFs are typeset by Typst by default, and
   pandoc's `--pdf-engine=typst` came in 3.1.2.
+- The quarto theme: a LuaLaTeX PDF in a language no longer loads `selnolig` (Quarto's
+  template does, pandoc's does not), which a TeX Live without it could not typeset; only
+  a few ligatures across word parts ("shelfful") differ.
 
 ## v0.4.1
 
