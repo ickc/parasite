@@ -1,5 +1,10 @@
 # Revision history for `para`
 
+## Unreleased
+
+- **Requirements:** pandoc ≥ 3.1.2 (was 3.1): PDFs are typeset by Typst by default, and
+  pandoc's `--pdf-engine=typst` came in 3.1.2.
+
 ## v0.4.1
 
 - The quarto theme: a page's `format: typst:` map (`margin: {left: …, top: …}`) reaches

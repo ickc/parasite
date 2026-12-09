@@ -12,7 +12,7 @@ jobs:
         # with the bare install, the newest with every optional tool
         include:
           - python-version: "3.12"
-            pandoc-version: "3.1.1"
+            pandoc-version: "3.1.2"
             extras: "extras,tests"
           - python-version: "3.14"
             # empty: the latest release

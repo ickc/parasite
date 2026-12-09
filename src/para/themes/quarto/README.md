@@ -4,7 +4,7 @@ The look of a Quarto website, as Quarto 1.11.9 writes it, for sites moving from 
 a page built with it has the same document as Quarto's page (the same DOM, read by an
 HTML5 parser), with the same scripts and style sheets.
 
-It needs pandoc 3.10 or later (para.site itself: 3.1): it is written against the pandoc
+It needs pandoc 3.10 or later (para.site itself: 3.1.2): it is written against the pandoc
 Quarto 1.11.9 runs, and an older pandoc writes other HTML where the theme depends on it
 (a table row's classes, an equation's tag). Its tests are skipped below that version.
 
