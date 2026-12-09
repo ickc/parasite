@@ -1,5 +1,11 @@
 # Revision history for `para`
 
+## Unreleased
+
+- The quarto theme: a page's `format: typst:` map (`margin: {left: …, top: …}`) reaches
+  Typst's template as a map (it was its text, which Typst refused); a deck's
+  `format: revealjs:` `min-scale`, `max-scale` and its own `css`.
+
 ## v0.4.0
 
 - **What a site can make a build do** (see the documentation's parasite.toml page):

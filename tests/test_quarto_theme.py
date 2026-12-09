@@ -4,7 +4,7 @@ import panflute as pf
 from conftest import quarto_theme
 
 import para.apps  # noqa: F401 (raw Typst, for panflute)
-from para.themes.quarto import html_filter, postprocess, typst_filter
+from para.themes.quarto import html_filter, postprocess, revealjs_filter, typst_filter
 
 pytestmark = quarto_theme
 
@@ -368,3 +368,22 @@ def test_reveal_js_is_in_the_package():
     for name in ("reveal.js", "reveal.css", "reset.css", "theme/fonts"):
         assert (dist / name).exists(), name
 
+
+
+def test_typst_options_maps_and_lists():
+    """A page's format: typst: map (margin) reaches the template as a map, its pairs."""
+    md = "---\nformat:\n  typst:\n    margin:\n      left: 0.75in\n      top: 1in\n    toc: true\n    fontsize: 10pt\n---\n\nText.\n"
+    doc = typst_filter(pf.convert_text(md, standalone=True))
+    margin = doc.metadata["margin"]
+    assert isinstance(margin, pf.MetaMap)
+    assert {k: pf.stringify(v) for k, v in margin.content.items()} == {"left": "0.75in", "top": "1in"}
+    assert doc.get_metadata("toc") is True and doc.get_metadata("fontsize") == "10pt"
+
+
+def test_revealjs_scale_and_css():
+    md = "---\nformat:\n  revealjs:\n    min-scale: 0.1\n    css: ../assets/theme.css\n---\n\n## A\n\nText.\n"
+    doc = pf.convert_text(md, standalone=True)
+    doc.metadata["css"] = pf.MetaList(pf.MetaString("profile.css"))
+    doc = revealjs_filter(doc)
+    assert doc.get_metadata("revealjs-min-scale") == "0.1" and doc.get_metadata("revealjs-max-scale") == "2.0"
+    assert doc.get_metadata("css") == ["profile.css", "../assets/theme.css"]
