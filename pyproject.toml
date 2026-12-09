@@ -23,7 +23,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: Implementation :: CPython",
 ]
-# pandoc >= 3.1 is required too, from conda-forge or pandoc.org: not on PyPI
+# pandoc >= 3.1.2 is required too, from conda-forge or pandoc.org: not on PyPI
 requires-python = ">=3.12"
 dependencies = [
     "panflute>=2.3.1,<2.4",

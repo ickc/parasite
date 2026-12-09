@@ -4,7 +4,7 @@ The look of a Quarto website, as Quarto 1.11.9 writes it, for sites moving from 
 a page built with it has the same document as Quarto's page (the same DOM, read by an
 HTML5 parser), with the same scripts and style sheets.
 
-It needs pandoc 3.10 or later (para.site itself: 3.1): it is written against the pandoc
+It needs pandoc 3.10 or later (para.site itself: 3.1.2): it is written against the pandoc
 Quarto 1.11.9 runs, and an older pandoc writes other HTML where the theme depends on it
 (a table row's classes, an equation's tag). Its tests are skipped below that version.
 
@@ -30,7 +30,9 @@ Quarto 1.11.9 runs, and an older pandoc writes other HTML where the theme depend
 - `latex/`: Quarto's LaTeX template and its partials (`formats/pdf/pandoc/`), for the
   `pdf` profile (a page's `format: pdf:`), and `quarto-header-includes.tex`, the LaTeX
   Quarto adds after a page's own header-includes; the `quarto-pdf` render filter sets
-  Quarto's defaults and maps the page's options.
+  Quarto's defaults and maps the page's options. One change: `babel-lang.tex` does not
+  load `selnolig` under LuaLaTeX (as pandoc's own template does not), so a PDF needs no
+  TeX package beyond what pandoc's template asks for.
 - `typst/`: Quarto's Typst template, its partials and the packages they import
   (`formats/typst/pandoc/`), for the `typst` profile (a page's `format: typst:`); the
   `quarto-typst` render filter maps the page's options and writes Quarto's callouts,

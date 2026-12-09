@@ -65,7 +65,7 @@ def test_math_method(monkeypatch):
         "--wrap=none",
         "--math-method=katex:https://k/",
     )
-    monkeypatch.setattr(config, "pandoc_version", lambda: (3, 1, 1))
+    monkeypatch.setattr(config, "pandoc_version", lambda: (3, 1, 2))
     assert config.math_method(("--mathjax",)) == ("--mathjax",)
 
 
