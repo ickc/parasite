@@ -155,6 +155,10 @@ The output folder is `[site] output`, which is inside the site's folder (its lin
 resolved); a folder elsewhere is given on the command line (`parasite -o DIR`). It is
 never the site's folder, nor one that holds the sources. A folder given with `-o` that
 is a symbolic link out of the site's folder is used, and the build says where it leads.
+So is `[site] output` when it is a symbolic link the person building made: the last part
+of its path, in a git work tree that does not track it (a publish script's link to where
+the site is served, git-ignored). A link the repository ships, or any of a site without
+git, is the site's, and refused; under `--sandbox`, every one.
 `--prune` removes files only from a folder that a build of this site made (the store
 records it) or found empty; under `--sandbox`, only from one found empty.
 

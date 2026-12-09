@@ -32,8 +32,8 @@ lang = "en"
 timezone = "America/Los_Angeles"
 logo = ""
 copyright = "Contents © {years} {author}"
-# the output folder, inside the site's folder (its links resolved); one elsewhere is
-# given on the command line (-o), not here
+# the output folder, inside the site's folder (its links resolved, but for a link
+# the builder made: configuration.md); one elsewhere is given on the command line (-o)
 output = "output"
 date-format = "%Y-%m-%d"
 drafts = false
