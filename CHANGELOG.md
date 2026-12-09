@@ -1,6 +1,6 @@
 # Revision history for `para`
 
-## Unreleased
+## v0.4.1
 
 - The quarto theme: a page's `format: typst:` map (`margin: {left: …, top: …}`) reaches
   Typst's template as a map (it was its text, which Typst refused); a deck's
