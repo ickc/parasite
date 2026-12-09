@@ -385,5 +385,5 @@ def test_revealjs_scale_and_css():
     doc = pf.convert_text(md, standalone=True)
     doc.metadata["css"] = pf.MetaList(pf.MetaString("profile.css"))
     doc = revealjs_filter(doc)
-    assert doc.get_metadata("revealjs-min-scale") == "0.1" and doc.get_metadata("revealjs-max-scale") == "2.0"
+    assert doc.get_metadata("revealjs-min-scale") == "0.1" and doc.get_metadata("revealjs-max-scale") == "2"
     assert doc.get_metadata("css") == ["profile.css", "../assets/theme.css"]

@@ -1952,9 +1952,11 @@ def revealjs_filter(doc: pf.Doc) -> pf.Doc:
     if "transition" in options:
         doc.metadata["revealjs-transition"] = pf.MetaString(str(options["transition"]))
     if "min-scale" in options or "max-scale" in options:
-        # reveal.js's bounds of the scale (both, or reveal.js's default for the other)
+        # reveal.js's bounds of the scale (both, or reveal.js's default for the other), as
+        # JavaScript writes a number (Quarto's: 2, not 2.0)
         for key, default in (("min-scale", 0.2), ("max-scale", 2.0)):
-            doc.metadata[f"revealjs-{key}"] = pf.MetaString(_haskell_double(float(options.get(key, default))))
+            value = float(options.get(key, default))
+            doc.metadata[f"revealjs-{key}"] = pf.MetaString(str(int(value)) if value.is_integer() else repr(value))
     if "css" in options:
         # the page's own stylesheets, after the profile's, as the page names them (from
         # its folder: the site copies the file, by its [resources])
