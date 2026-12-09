@@ -1,5 +1,16 @@
 # Revision history for `para`
 
+## Unreleased
+
+- The quarto theme: a page's `format: typst:` map (`margin: {left: …, top: …}`) reaches
+  Typst's template as a map (it was its text, which Typst refused); a deck's
+  `format: revealjs:` `min-scale`, `max-scale` and its own `css`.
+- `[site] output` may be a symbolic link out of the site's folder when the person
+  building made it: the link is the path's last part, in a git work tree that does not
+  track it (as a web root's publish script makes one). v0.4.0 refused it, so a site whose
+  output was linked to where it is served could not be built. A link the repository
+  ships, one of a site without git, and any under `--sandbox` are still refused.
+
 ## v0.4.0
 
 - **What a site can make a build do** (see the documentation's parasite.toml page):

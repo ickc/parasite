@@ -844,6 +844,26 @@ def test_the_output_folder_is_inside_the_site_unless_the_builder_names_it(site, 
         build(site, output_dir=tmp_path / "home", prune=True)
 
 
+def test_a_configured_output_may_be_a_link_the_builder_made(site, tmp_path, caplog):
+    """A link git does not track, as a web root's publish script makes: the builder's;
+    one the repository ships, or any under --sandbox, is the site's and refused."""
+    write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
+    (tmp_path / "www").mkdir()
+    write(site / "parasite.toml", CONFIG.replace("[site]\n", '[site]\noutput = "output"\n'))
+    (site / "output").symlink_to(tmp_path / "www")
+    run = lambda *args: subprocess.run(["git", *args], cwd=site, check=True, capture_output=True)
+    run("init", "-q")
+    with caplog.at_level("INFO"):
+        build(site)
+    assert (tmp_path / "www/a/index.html").exists()
+    assert any("symbolic link" in r.getMessage() and str(tmp_path / "www") in r.getMessage() for r in caplog.records)
+    with pytest.raises(SettingsError, match="command line"):
+        load(site / "parasite.toml")(sandbox=True)
+    run("add", "output")
+    with pytest.raises(SettingsError, match="command line"):
+        load(site / "parasite.toml")()
+
+
 def test_prune_removes_only_in_a_folder_the_sites_builds_made(site, tmp_path):
     write(site / "pages/a.md", "---\ntitle: A\n---\n\nText.\n")
     write(site / "pages/b.md", "---\ntitle: B\n---\n\nText.\n")

@@ -1951,6 +1951,19 @@ def revealjs_filter(doc: pf.Doc) -> pf.Doc:
         doc.metadata["revealjs-slide-number"] = pf.MetaString("'c/t'" if value in (True, "true") else "false" if value in (False, "false") else f"'{value}'")
     if "transition" in options:
         doc.metadata["revealjs-transition"] = pf.MetaString(str(options["transition"]))
+    if "min-scale" in options or "max-scale" in options:
+        # reveal.js's bounds of the scale (both, or reveal.js's default for the other), as
+        # JavaScript writes a number (Quarto's: 2, not 2.0)
+        for key, default in (("min-scale", 0.2), ("max-scale", 2.0)):
+            value = float(options.get(key, default))
+            doc.metadata[f"revealjs-{key}"] = pf.MetaString(str(int(value)) if value.is_integer() else repr(value))
+    if "css" in options:
+        # the page's own stylesheets, after the profile's, as the page names them (from
+        # its folder: the site copies the file, by its [resources])
+        own = options["css"] if isinstance(options["css"], list) else [options["css"]]
+        current = doc.metadata.content.get("css")
+        before = list(current.content) if isinstance(current, pf.MetaList) else [current] if current is not None else []
+        doc.metadata["css"] = pf.MetaList(*before, *(pf.MetaString(str(c)) for c in own))
     _format_document(doc, "revealjs")
     format_includes(doc, "revealjs")
     if "date" in doc.metadata.content:
@@ -2115,6 +2128,19 @@ def _typst_callout(elem: pf.Div) -> list[pf.Block] | None:
     ]
 
 
+def _meta_value(value) -> pf.MetaValue:
+    """A front-matter value as metadata a template reads: a map's keys and a list's items
+    as its own (``margin: {left: 1in}``, whose ``$for(margin/pairs)$`` the Typst template
+    reads), a boolean as one, anything else as its text."""
+    if isinstance(value, bool):
+        return pf.MetaBool(value)
+    if isinstance(value, dict):
+        return pf.MetaMap(*((str(k), _meta_value(v)) for k, v in value.items()))
+    if isinstance(value, list):
+        return pf.MetaList(*(_meta_value(v) for v in value))
+    return pf.MetaString(str(value))
+
+
 def typst_filter(doc: pf.Doc) -> pf.Doc:
     """A PDF as Quarto typesets it by Typst (the typst profile): the page's ``format:
     typst:`` options, its date as ``date-format``, its authors (and ``institute``) as
@@ -2125,8 +2151,7 @@ def typst_filter(doc: pf.Doc) -> pf.Doc:
     meta = doc.metadata
     for key in TYPST_OPTIONS:
         if key in options:
-            value = options[key]
-            meta[key] = pf.MetaBool(value) if isinstance(value, bool) else pf.MetaString(str(value))
+            meta[key] = _meta_value(options[key])
     format_includes(doc, "typst", "typst")
     if "date" in meta.content:
         date = str(doc.get_metadata("date"))

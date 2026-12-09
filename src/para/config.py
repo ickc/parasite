@@ -330,7 +330,7 @@ class Config:
         holds = [site, *(os.path.realpath(c["dir"]) for c in self.settings["sources"])]
         if any(folder == out or folder.startswith(out.rstrip(os.sep) + os.sep) for folder in holds):
             raise trust.Refused(f"the output folder {self.output_dir} is the site's folder, or holds it or its sources: a build would write over them")
-        if self.output_dir is self.configured_output and not inside:
+        if self.output_dir is self.configured_output and not inside and not self._own_link():
             raise trust.Refused(
                 f"[site] output = {str(self.output_dir)!r} is outside the site's folder (its links resolved):"
                 " an output folder elsewhere is given on the command line (-o), not by the configuration"
@@ -339,6 +339,30 @@ class Config:
         if not inside and written.startswith(site.rstrip(os.sep) + os.sep):
             # (the person building named it: allowed, and told where it leads)
             getLogger(__name__).info("the output folder %s is a symbolic link out of the site's folder: this build writes to %s", self.output_dir, out)
+
+    def _own_link(self) -> bool:
+        """Whether the configured output folder is a symbolic link the person building
+        made, not the site's: the last part of its path, in a git work tree that does not
+        track it (one a repository ships is the site's, and so is any link of a site
+        without git). Never under ``--sandbox``."""
+        import os
+        import subprocess  # nosec
+
+        path = os.path.normpath(self.output_dir)
+        site = os.path.realpath(".")
+        if self.sandbox or not os.path.islink(path) or os.path.isabs(path) or path.startswith(os.pardir):
+            return False
+        parent = os.path.realpath(os.path.dirname(path) or ".")
+        if parent != site and not parent.startswith(site.rstrip(os.sep) + os.sep):
+            return False
+
+        def git(*args: str) -> bool:
+            try:
+                return subprocess.run(["git", *args], capture_output=True, check=False).returncode == 0  # nosec
+            except OSError:
+                return False
+
+        return git("rev-parse", "--is-inside-work-tree") and not git("ls-files", "--error-unmatch", "--", path)
 
     def _named_paths(self) -> dict[str, Any]:
         """The settings, every file and folder they name checked
