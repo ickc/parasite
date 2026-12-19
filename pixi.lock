@@ -92,9 +92,9 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/fonts-conda-ecosystem-1-0.tar.bz2
       - conda: https://conda.anaconda.org/conda-forge/noarch/fonts-conda-forge-1-hc364b38_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/poppler-data-0.4.12-hd8ed1ab_0.conda
-      - conda: https://prefix.dev/pandoc-forge/linux-64/pandoc-3.14-pandoc_forge_1.conda
-      - conda: https://prefix.dev/pandoc-forge/linux-64/pandoc-crossref-0.3.26-pandoc3_14_pandoc_forge_2.conda
-      - conda: https://prefix.dev/pandoc-forge/noarch/pandoc-api-1.23-pandoc_forge_2.conda
+      - conda: https://prefix.dev/pandoc-forge/linux-64/pandoc-3.15-pandoc_forge_0.conda
+      - conda: https://prefix.dev/pandoc-forge/linux-64/pandoc-crossref-0.3.26-pandoc3_15_pandoc_forge_0.conda
+      - conda: https://prefix.dev/pandoc-forge/noarch/pandoc-api-1.24-pandoc_forge_2.conda
       osx-arm64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/font-ttf-dejavu-sans-mono-2.37-hab24e00_0.tar.bz2
@@ -149,9 +149,9 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/poppler-26.12.0-h2dedfc4_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/typst-0.15.1-hc2d82ec_1.conda
       - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda
-      - conda: https://prefix.dev/pandoc-forge/noarch/pandoc-api-1.23-pandoc_forge_2.conda
-      - conda: https://prefix.dev/pandoc-forge/osx-arm64/pandoc-3.14-pandoc_forge_1.conda
-      - conda: https://prefix.dev/pandoc-forge/osx-arm64/pandoc-crossref-0.3.26-pandoc3_14_pandoc_forge_2.conda
+      - conda: https://prefix.dev/pandoc-forge/noarch/pandoc-api-1.24-pandoc_forge_2.conda
+      - conda: https://prefix.dev/pandoc-forge/osx-arm64/pandoc-3.15-pandoc_forge_0.conda
+      - conda: https://prefix.dev/pandoc-forge/osx-arm64/pandoc-crossref-0.3.26-pandoc3_15_pandoc_forge_0.conda
 packages:
 - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
   build_number: 20
@@ -1838,49 +1838,54 @@ packages:
     - zstd >=1.6.0,<1.7.0a0
   size: 388749
   timestamp: 1795494333013
-- conda: https://prefix.dev/pandoc-forge/linux-64/pandoc-3.14-pandoc_forge_1.conda
-  sha256: c11678843234523bfca061a5edecf270b2b4fdce1685065c9247bfb423e92cc6
-  md5: 925f11e7d7395921e22ad7de5f8f53b6
+- conda: https://prefix.dev/pandoc-forge/linux-64/pandoc-3.15-pandoc_forge_0.conda
+  sha256: bd0ea28413917ac5d03e46c693588e7755a213931fe6b17dc8b8c755eeb6dbbc
+  md5: 37df42eca2c4056975cd3ce167c89615
+  attestations_sha256: b623fa48c3be3f4af2c374f20228713d6948a45448a18dabe0796932442edb49
   depends:
-  - pandoc-api 1.23.*
+  - pandoc-api 1.24.*
   license: GPL-2.0-or-later
   run_exports: {}
-  size: 26136459
-  timestamp: 1794573562629
-- conda: https://prefix.dev/pandoc-forge/linux-64/pandoc-crossref-0.3.26-pandoc3_14_pandoc_forge_2.conda
-  sha256: 7603322de8ba75c844a6555bd0239fcf58c5961839a67c1ab0bb6c395ff839c7
-  md5: 45d3f8a531a180b6bbb48543847744e1
+  size: 27411558
+  timestamp: 1797639751971
+- conda: https://prefix.dev/pandoc-forge/linux-64/pandoc-crossref-0.3.26-pandoc3_15_pandoc_forge_0.conda
+  sha256: 6639480d580a7ba7d7e7d6022e004d8c65a00a3178de845ddce5c4a3f39711e5
+  md5: a36a145f96d5a44b16b4b318138e30ea
+  attestations_sha256: 8e026870caeb8addc1f2c2b4f3924aa71fb826bd30671781d3779ca4d8adffdb
   depends:
-  - pandoc ==3.14 *pandoc_forge*
+  - pandoc ==3.15 *pandoc_forge*
   license: GPL-2.0-or-later
   run_exports: {}
-  size: 12494696
-  timestamp: 1794807253410
-- conda: https://prefix.dev/pandoc-forge/noarch/pandoc-api-1.23-pandoc_forge_2.conda
-  sha256: 94e3b5add25882d7c1800a48704c5660b7c072672634069b7e6a261243edecbb
-  md5: 8419867b483a34cebdd6d4b35b05d1fb
+  size: 12252551
+  timestamp: 1797639765395
+- conda: https://prefix.dev/pandoc-forge/noarch/pandoc-api-1.24-pandoc_forge_2.conda
+  sha256: a2d063b6c4b78a3774825866b70939c6f1ff001eb087f00619e64e7f235083df
+  md5: 97dd68423aea1e2830c8e9087a2f4c90
+  attestations_sha256: 538b0cb8b9a186cf4af8239bf18a9efaf52a2bd723020d46eb017ae185a63197
   constrains:
   - pandoc * *pandoc_forge*
   - pandoc-wasm * *pandoc_forge*
   license: BSD-3-Clause
   run_exports: {}
-  size: 6883
-  timestamp: 1794808126934
-- conda: https://prefix.dev/pandoc-forge/osx-arm64/pandoc-3.14-pandoc_forge_1.conda
-  sha256: 6860f09feb7afed51605674c246b66ecbfbe2ca16dcc7c1ad2e50c52b79596ec
-  md5: 984352043e1cee5573ad8dce579c9a0d
+  size: 6860
+  timestamp: 1797639414558
+- conda: https://prefix.dev/pandoc-forge/osx-arm64/pandoc-3.15-pandoc_forge_0.conda
+  sha256: f948ffaf3f5ef1e15d109d00e0ea9fffb22c38fed4a40538859ac2d7275e5428
+  md5: b4b1274e6d0d59fcecc74dfbc79a493e
+  attestations_sha256: f1be7d31b4680843195ac3fa877bae77f90e8b6739a58f5172a426b67d9f8386
   depends:
-  - pandoc-api 1.23.*
+  - pandoc-api 1.24.*
   license: GPL-2.0-or-later
   run_exports: {}
-  size: 32947660
-  timestamp: 1794570845175
-- conda: https://prefix.dev/pandoc-forge/osx-arm64/pandoc-crossref-0.3.26-pandoc3_14_pandoc_forge_2.conda
-  sha256: a2ab628330ec4a12874feae2900c4835acee036e3a70f00f4a9f11d01f7f6ac3
-  md5: f6727dfb9831a9889017ef243b9f7e3d
+  size: 34673538
+  timestamp: 1797640277580
+- conda: https://prefix.dev/pandoc-forge/osx-arm64/pandoc-crossref-0.3.26-pandoc3_15_pandoc_forge_0.conda
+  sha256: dfad35d716865d00be2b598e9aa04741b0d2e162cb546da6df7c90693d727008
+  md5: 18dc4df62498ed580b5394d63c662724
+  attestations_sha256: 459b58ddba8b6f74bce509642d07b2178c6cae2637b931cb19df2f7103836c0e
   depends:
-  - pandoc ==3.14 *pandoc_forge*
+  - pandoc ==3.15 *pandoc_forge*
   license: GPL-2.0-or-later
   run_exports: {}
-  size: 21034112
-  timestamp: 1794808302221
+  size: 21485584
+  timestamp: 1797640292164
