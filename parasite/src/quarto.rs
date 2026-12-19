@@ -525,7 +525,7 @@ mod tests {
     #[test]
     fn equation_references() {
         let mut doc: Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[
+            r#"{"pandoc-api-version":[1,24],"meta":{},"blocks":[
             {"t":"Para","c":[{"t":"Math","c":[{"t":"DisplayMath"},"x"]},{"t":"Space"},{"t":"Str","c":"{#eq-a}"}]},
             {"t":"Para","c":[{"t":"Cite","c":[[{"citationId":"eq-a","citationPrefix":[],"citationSuffix":[],"citationMode":{"t":"AuthorInText"},"citationNoteNum":1,"citationHash":0}],[{"t":"Str","c":"@eq-a"}]]},
             {"t":"Space"},{"t":"Cite","c":[[{"citationId":"knuth","citationPrefix":[],"citationSuffix":[],"citationMode":{"t":"AuthorInText"},"citationNoteNum":2,"citationHash":0}],[{"t":"Str","c":"@knuth"}]]}]}]}"#,
@@ -559,7 +559,7 @@ mod tests {
             b"ab\tc\n"
         );
         let mut doc: Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[
+            r#"{"pandoc-api-version":[1,24],"meta":{},"blocks":[
             {"t":"Para","c":[{"t":"Str","c":"{{<"},{"t":"Space"},{"t":"Str","c":"include"},{"t":"Space"},{"t":"Str","c":"../C.md"},{"t":"Space"},{"t":"Str","c":">}}"}]},
             {"t":"CodeBlock","c":[["",["mermaid"],[]],"a-->b"]}]}"#,
         )
@@ -567,7 +567,7 @@ mod tests {
         includes(&mut doc, Path::new("/s/d"), Path::new("/s"));
         render(&mut doc);
         let mut shifted: Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[{"t":"Div","c":[["",[],[]],[
+            r#"{"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Div","c":[["",[],[]],[
             {"t":"Header","c":[1,["",[],[]],[{"t":"Str","c":"T"}]]},{"t":"Header","c":[2,["a",[],[]],[{"t":"Str","c":"A"}]]},
             {"t":"Header","c":[1,["",[],[]],[{"t":"Str","c":"P"}]]}]]}]}"#,
         )
@@ -596,7 +596,7 @@ mod tests {
         assert_eq!(d.attr.attributes, [("include".into(), "../C.md".into())]);
         // a raw block that is one, and `include-after-body`: raw includes
         let mut doc: Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{"include-after-body":{"t":"MetaInlines","c":[{"t":"Str","c":"s.html"}]}},"blocks":[
+            r#"{"pandoc-api-version":[1,24],"meta":{"include-after-body":{"t":"MetaInlines","c":[{"t":"Str","c":"s.html"}]}},"blocks":[
             {"t":"RawBlock","c":["html","{{< include ../b.html >}}\n"]},
             {"t":"Para","c":[{"t":"Str","c":"{{<"},{"t":"Space"},{"t":"Str","c":"include"},{"t":"Space"},{"t":"Str","c":"/m/C.md"},{"t":"Space"},{"t":"Str","c":">}}"}]}]}"#,
         )
@@ -623,7 +623,7 @@ mod tests {
         // a shortcode's div, filled: its blocks in its place, its image's
         // path as the file wrote it, the file kept for `included`
         let mut doc: Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{"para-included":{"t":"MetaList","c":[{"t":"MetaString","c":"m/C.md"}]}},"blocks":[{"t":"Div","c":[["",["para-shortcode"],[["para-included","m/C.md"]]],[
+            r#"{"pandoc-api-version":[1,24],"meta":{"para-included":{"t":"MetaList","c":[{"t":"MetaString","c":"m/C.md"}]}},"blocks":[{"t":"Div","c":[["",["para-shortcode"],[["para-included","m/C.md"]]],[
             {"t":"Header","c":[1,["",[],[]],[{"t":"Str","c":"H"}]]},
             {"t":"Para","c":[{"t":"Image","c":[["",[],[]],[],["/s/d/m/i/x.png",""]]}]}]]}]}"#,
         )
@@ -640,7 +640,7 @@ mod tests {
         );
         // an included file's image, made absolute by the step: relative again
         let mut doc: Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[{"t":"Para","c":[
+            r#"{"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Para","c":[
             {"t":"Image","c":[["",[],[]],[],["/s/m/i/x.png",""]]},{"t":"Image","c":[["",[],[]],[],["/elsewhere/y.png",""]]}]}]}"#,
         )
         .unwrap();

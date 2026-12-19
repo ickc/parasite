@@ -13,8 +13,8 @@ platforms = ["linux-64", "osx-arm64"]
 # a PDF image shown as SVG (a tool para.site chooses and feeds one file)
 pdf2svg = "*"
 # the sites' cross-references, an external filter they name (trusted sites
-# only); its build for libpandoc's pandoc, 3.14
-pandoc-crossref = { version = "*", build = "pandoc3_14_*" }
+# only); its build for libpandoc's pandoc, 3.15
+pandoc-crossref = { version = "*", build = "pandoc3_15_*" }
 # a PDF profile's engine `typst` (a steered program: trusted sites only);
 # a note's PDF, made by Typst
 typst = "*"

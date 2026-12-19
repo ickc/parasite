@@ -163,9 +163,15 @@ pub(crate) fn record(path: &str, doc: &Document) -> Record {
             .collect(),
         _ => list("filters"),
     };
-    // `format: [html, slides]` or `format: {html: …, slides: …}`
+    // `format: [html, slides]` or `format: {html: …, slides: …}`; a map's
+    // names sorted, as pandoc gave them before 3.15 (pandoc-types 1.24
+    // keeps the order written): a page's first profile decides its URL
     let formats = match doc.meta.get("format") {
-        Some(MetaValue::MetaMap(m)) => m.keys().map(|k| k.to_string()).collect(),
+        Some(MetaValue::MetaMap(m)) => {
+            let mut names: Vec<String> = m.keys().map(|k| k.to_string()).collect();
+            names.sort();
+            names
+        }
         _ => list("format"),
     };
     // a profile's own `output-file`

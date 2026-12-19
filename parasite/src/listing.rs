@@ -548,7 +548,7 @@ mod tests {
     #[test]
     fn excerpts() {
         let doc: crate::Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[{"t":"Header","c":[1,["",[],[]],[{"t":"Str","c":"T"}]]},{"t":"Para","c":[{"t":"Str","c":"one"},{"t":"LineBreak"},{"t":"Str","c":"two"},{"t":"Space"},{"t":"Str","c":"three"}]}]}"#,
+            r#"{"pandoc-api-version":[1,24],"meta":{},"blocks":[{"t":"Header","c":[1,["",[],[]],[{"t":"Str","c":"T"}]]},{"t":"Para","c":[{"t":"Str","c":"one"},{"t":"LineBreak"},{"t":"Str","c":"two"},{"t":"Space"},{"t":"Str","c":"three"}]}]}"#,
         )
         .unwrap();
         assert_eq!(excerpt(&doc.blocks, 175), "one two three");

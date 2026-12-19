@@ -219,7 +219,7 @@ mod tests {
     #[test]
     fn content_per_profile() {
         let doc: Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{"format":{"t":"MetaMap","c":{"slides":{"t":"MetaMap","c":{"metadata":{"t":"MetaMap","c":{"author":{"t":"MetaString","c":"A"}}}}}}}},"blocks":[
+            r#"{"pandoc-api-version":[1,24],"meta":{"format":{"t":"MetaMap","c":{"slides":{"t":"MetaMap","c":{"metadata":{"t":"MetaMap","c":{"author":{"t":"MetaString","c":"A"}}}}}}}},"blocks":[
             {"t":"Div","c":[["",["content-visible"],[["when-format","html"]]],[{"t":"Para","c":[{"t":"Str","c":"h"}]}]]},
             {"t":"Div","c":[["",["content-visible"],[["when-format","slides"]]],[{"t":"Para","c":[{"t":"Str","c":"s"}]}]]},
             {"t":"Div","c":[["",["content-hidden"],[["unless-format","html"]]],[{"t":"Div","c":[["",["content-hidden"],[]],[]]},{"t":"Para","c":[{"t":"Str","c":"h2"}]}]]},
@@ -241,7 +241,7 @@ mod tests {
         assert!(!d.meta.contains_key("format"));
         // Quarto's `include-in-header` texts, after `header-includes`
         let mut doc: Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{"header-includes":{"t":"MetaInlines","c":[{"t":"Str","c":"h"}]},"format":{"t":"MetaMap","c":{"html":{"t":"MetaMap","c":{"include-in-header":{"t":"MetaList","c":[{"t":"MetaMap","c":{"text":{"t":"MetaBlocks","c":[{"t":"Para","c":[{"t":"RawInline","c":["html","<x/>"]}]}]}}}]}}}}}},"blocks":[]}"#,
+            r#"{"pandoc-api-version":[1,24],"meta":{"header-includes":{"t":"MetaInlines","c":[{"t":"Str","c":"h"}]},"format":{"t":"MetaMap","c":{"html":{"t":"MetaMap","c":{"include-in-header":{"t":"MetaList","c":[{"t":"MetaMap","c":{"text":{"t":"MetaBlocks","c":[{"t":"Para","c":[{"t":"RawInline","c":["html","<x/>"]}]}]}}}]}}}}}},"blocks":[]}"#,
         )
         .unwrap();
         for_profile(&mut doc, "html");
