@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn titled_and_folded() {
         let mut doc: Document = panir::from_str(
-            r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[
+            r#"{"pandoc-api-version":[1,24],"meta":{},"blocks":[
             {"t":"Div","c":[["a",["callout-tip"],[]],[{"t":"Header","c":[2,["",[],[]],[{"t":"Str","c":"T"}]]},{"t":"Para","c":[{"t":"Str","c":"x"}]}]]},
             {"t":"Div","c":[["",["callout-warning"],[["collapse","true"],["title","W"]]],[{"t":"Para","c":[{"t":"Str","c":"y"}]}]]},
             {"t":"Div","c":[["",["callout-other"],[]],[]]},
