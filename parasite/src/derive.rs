@@ -255,7 +255,7 @@ fn head(
             None if r.image.contains("://") => r.image.clone(),
             None => String::new(),
         };
-        let mut m = BTreeMap::new();
+        let mut m = panir::MetaFields::new();
         for (key, v) in [
             ("url", relative(url, &r.url)),
             ("title", r.title.clone()),
