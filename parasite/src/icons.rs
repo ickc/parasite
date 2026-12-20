@@ -69,57 +69,6 @@ const ICONS: &[(&str, bool, &str)] = &[
         false,
         r#"<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-4 3.5-6 7-6s6.2 2 7 6"/>"#,
     ),
-    (
-        "food",
-        false,
-        r#"<path d="M3 12h18a9 9 0 0 1-18 0z"/><path d="M9 3.5c-1 1.5 1 2.5 0 4.5M14 3.5c-1 1.5 1 2.5 0 4.5"/>"#,
-    ),
-    (
-        "knife",
-        false,
-        r#"<path d="M4 20l8-8"/><path d="M12 12l6-8c2.5 2.5 2.5 5.5 0 7.5L14.5 15z"/>"#,
-    ),
-    (
-        "book",
-        false,
-        r#"<path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>"#,
-    ),
-    (
-        "camera",
-        false,
-        r#"<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>"#,
-    ),
-    (
-        "info",
-        false,
-        r#"<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>"#,
-    ),
-    (
-        "archive",
-        false,
-        r#"<rect x="3" y="4" width="18" height="4"/><path d="M5 8v12h14V8M10 12h4"/>"#,
-    ),
-    ("more", false, r#"<path d="M5 12v.01M12 12v.01M19 12v.01"/>"#),
-    (
-        "globe",
-        false,
-        r#"<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>"#,
-    ),
-    (
-        "search",
-        false,
-        r#"<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>"#,
-    ),
-    (
-        "sun",
-        false,
-        r#"<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>"#,
-    ),
-    (
-        "moon",
-        false,
-        r#"<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>"#,
-    ),
 ];
 
 /// The icon `name` as an inline SVG (XHTML), hidden from screen readers:
