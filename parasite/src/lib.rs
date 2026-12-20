@@ -534,7 +534,18 @@ impl Site {
                 }
                 theme
             }
-            (None, t) => confined(&root, &root.join(t.as_ref().expect("a theme")), trust)?,
+            (None, t) => {
+                let t = t.as_ref().expect("a theme");
+                let dir = confined(&root, &root.join(t), trust)?;
+                // a site's own theme carries its style sheets, scripts and
+                // fonts in its `assets/`, written to the output's `assets/`
+                // as a `[files]` entry would
+                if dir.join("assets").is_dir() {
+                    let from = t.join("assets").to_string_lossy().into_owned();
+                    config.files.entry(from).or_insert_with(|| "assets".into());
+                }
+                dir
+            }
         };
         if root.starts_with(&theme) {
             return Err(Error(format!(
@@ -1280,8 +1291,9 @@ impl Site {
     fn assets(&self, galleries: bool) -> impl Iterator<Item = &(&'static str, &'static str)> {
         let decks = self.profiles.values().any(|p| p.writer == "revealjs");
         let reveal = (decks && self.para()).then_some(&REVEALJS[..]);
-        // the lightbox, in a site with a gallery and a built-in theme
-        let lightbox = (galleries && self.builtin.is_some()).then_some(&PHOTOSWIPE[..]);
+        // the lightbox, in a site with a gallery: a site's own theme links
+        // it as the built-in ones do (`assets/photoswipe/`)
+        let lightbox = galleries.then_some(&PHOTOSWIPE[..]);
         let own = self.builtin.map_or(&[][..], |t| t.assets).iter();
         own.chain(reveal.into_iter().flatten())
             .chain(lightbox.into_iter().flatten())
@@ -2687,6 +2699,12 @@ impl Site {
         // Python build gave every page a style sheet, which turns it off)
         if self.builtin.is_some() {
             doc.meta.insert("document-css".into(), MetaValue::MetaBool(false));
+        } else {
+            // a site's own theme is its own style too, unless a page or
+            // the site's metadata says otherwise
+            doc.meta
+                .entry("document-css".into())
+                .or_insert(MetaValue::MetaBool(false));
         }
         doc.meta.extend(nav.into_iter().map(|(k, v)| (k.into(), v)));
         let mut variables = BTreeMap::from([

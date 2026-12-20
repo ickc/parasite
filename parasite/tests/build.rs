@@ -2745,6 +2745,34 @@ mod links {
             assert!(f.out("index.html").contains("SECRET"));
         }
     }
+
+    /// The site's own theme carries its assets: its `assets/` is written
+    /// to the output's `assets/`, and a change to one is written again.
+    #[test]
+    fn a_theme_with_assets() {
+        let f = Fixture::new();
+        let theme = f.site().join("theme");
+        fs::create_dir_all(theme.join("assets/fonts")).unwrap();
+        fs::write(theme.join("assets/mine.css"), "body{color:red}").unwrap();
+        fs::write(theme.join("assets/fonts/a.txt"), "FONT").unwrap();
+        fs::write(
+            theme.join("page.html"),
+            "<html><head><link rel=\"stylesheet\" href=\"${root}assets/mine.css\" /></head><body>$body$</body></html>\n",
+        )
+        .unwrap();
+        fs::write(f.site().join("parasite.toml"), "[site]\ntheme = \"theme\"\n").unwrap();
+        f.open(Trust::Untrusted).unwrap().build().unwrap();
+        assert!(f.out("index.html").contains("assets/mine.css"));
+        // pandoc's own document style is off, as for the built-in themes
+        assert!(!f.out("index.html").contains("36em"));
+        assert_eq!(f.out("assets/mine.css"), "body{color:red}");
+        assert_eq!(f.out("assets/fonts/a.txt"), "FONT");
+        // the theme's files are not pages
+        assert!(!f.site().join("output/theme").exists());
+        fs::write(theme.join("assets/mine.css"), "body{color:blue}").unwrap();
+        f.open(Trust::Untrusted).unwrap().build().unwrap();
+        assert_eq!(f.out("assets/mine.css"), "body{color:blue}");
+    }
 }
 
 /// Folder metadata (Quarto's `_metadata.yml`): its folder's pages take its

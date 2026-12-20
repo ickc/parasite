@@ -305,7 +305,12 @@ pub struct SiteConfig {
     pub output: PathBuf,
     /// A built-in theme, `para` or `bootblog4` (the default), or a
     /// directory of the site's own (its `page.html`, a pandoc template, and
-    /// the partials it names; `./para` for one so named).
+    /// the partials it names; `./para` for one so named). Its `assets/`, if
+    /// it has one, is written to the output's `assets/`: style sheets,
+    /// scripts, fonts. Pandoc's own document style is off, as for the
+    /// built-in themes (`document-css: true` turns it on). The lightbox of a gallery is written to
+    /// `assets/photoswipe/` as for a built-in theme, for the template to
+    /// link.
     pub theme: Option<PathBuf>,
     /// Raw HTML in every page's head.
     #[serde(default)]
