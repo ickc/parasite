@@ -422,8 +422,17 @@ Themes are data (pandoc templates, CSS, a little script), embedded in the
 binary. A theme is one pandoc template, `page.html`, for pages and
 listings alike (a listing sets `listing` and gives its posts as `index`),
 and the partials it names. `[site] theme` names a built-in theme
-(`bootblog4`, the default; `para`) or a directory of the site's. The
-built-in themes turn pandoc's own document style off (`document-css`).
+(`bootblog4`, the default; `para`; `ink`) or a directory of the site's,
+committed with it. A site's own theme is `page.html` and the partials it
+names, and an `assets/` directory (style sheets, scripts, fonts) written to
+the output's `assets/` as a `[files]` entry would be, so it is a site input
+like any file (a change is written again). Every theme turns pandoc's own
+document style off (`document-css`); a site's own may turn it on again by
+`document-css: true`. The lightbox of a gallery is written to
+`assets/photoswipe/` for any theme, for its template to link. The built-in
+partials (`og.html`, `slidy.html`) are not shared with a site's theme: it
+copies the ones it uses. The theme is read inside the site like any file of
+an untrusted site (the directory sandbox sees the site and the theme only).
 
 - **bootblog4** (`theme/bootblog4/`, its README): the look of Nikola's
   bootblog4 (Bootstrap 4), as the Python generator carried it, for blogs.
