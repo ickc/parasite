@@ -87,7 +87,7 @@ $endif$
 $if(repo-links)$
 <nav class="repo" aria-label="Source"><ul>
 $for(repo-links)$
-<li><a href="$repo-links.href$">$repo-links.text$</a></li>
+<li><a class="icon-link" href="$repo-links.href$">$repo-links.icon$<span>$repo-links.text$</span></a></li>
 $endfor$
 </ul></nav>
 $endif$
@@ -123,7 +123,7 @@ $if(description)$
 <div class="description">$description$</div>
 $endif$
 $if(output-links)$
-<p class="outputs">$for(output-links)$<a href="$output-links.href$">$output-links.label$</a>$sep$ · $endfor$</p>
+<p class="outputs">$for(output-links)$<a class="icon-link" href="$output-links.href$">$output-links.icon$<span>$output-links.label$</span></a>$sep$ $endfor$</p>
 $endif$
 <div class="metas">
 $if(author)$

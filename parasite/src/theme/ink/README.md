@@ -104,3 +104,12 @@ in a column, then the title, the subtitle in italic and the description in
 the muted ink. Decks, the item partials and reveal.js are `para`'s. A giscus
 thread follows the toggle's mode (as in `para`): the script tells it the
 page's mode once it has drawn, and at each change.
+
+Icons (`src/icons.rs`, shared by the themes): a navigation entry may say
+`icon = "feed"` (`github`, `graph`, `tag`, `document`, `pdf`, `slides`,
+`source`, `edit`, `issue`, `external`, `home`, `person`; another name is an
+error), alone it stands for the entry, its `text` being the accessible name and
+the tooltip, with `label = true` the text shows beside it. The repository
+links and the page's other formats (`output-links`) carry an `icon` of
+their own, by the action and by the profile's writer. A theme draws them
+(`.i`, `.icon-link`); `para` draws one only where a site asked.

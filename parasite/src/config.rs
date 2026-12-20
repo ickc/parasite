@@ -438,6 +438,14 @@ pub struct NavItem {
     /// site's root, `""`: all), as Quarto's `auto` makes them (DESIGN,
     /// "The navigation").
     pub auto: Option<String>,
+    /// An icon (`icons.rs`: `feed`, `github`, `graph`, ...) drawn before the
+    /// text. Alone it stands for the entry, the text being its accessible
+    /// name and its tooltip; with `label` the text shows beside it.
+    #[serde(default, deserialize_with = "crate::icons::name")]
+    pub icon: Option<String>,
+    /// Show the text beside the icon.
+    #[serde(default)]
+    pub label: bool,
 }
 
 fn yes() -> bool {

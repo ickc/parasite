@@ -67,7 +67,15 @@ dt { font-weight: bold; }
 :lang(el) { font-family: "Gentium", var(--font-body); }
 sup, sub { line-height: 0; }
 /* an icon: drawn with the text's colour, a line 1.5 wide */
+.i.filled { fill: currentColor; stroke: none; }
 .i { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* a link with an icon (a bar's entry with `icon`, a repository or an output
+   link): the icon beside its text, or alone (the text is its name, and its
+   tooltip), a target 2.75rem wide */
+.icon-link { display: inline-flex !important; align-items: center; gap: 0.45rem; }
+.bar a.icon-link { min-height: 2.75rem; }
+.bar a.icon-link:not(:has(span)) { justify-content: center; min-width: 2.75rem; padding-left: 0.5rem; padding-right: 0.5rem; }
 
 /* the bar: the site's name, its links and menus, search, the mode */
 .bar {
@@ -82,7 +90,7 @@ sup, sub { line-height: 0; }
 .brand img { height: 2rem; vertical-align: middle; }
 .bar nav { flex: 1; min-width: 0; }
 @media (max-width: 40rem) { .bar nav { order: 3; flex-basis: 100%; } .brand { margin-right: auto; } }
-.bar nav > ul { display: flex; flex-wrap: wrap; gap: 0 0.25rem; font-size: 0.95rem; }
+.bar nav > ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.25rem; font-size: 0.95rem; }
 .bar ul, .side ul, .toc ul, .repo ul { list-style: none; margin: 0; padding: 0; }
 .bar nav > ul > li { white-space: nowrap; }
 .bar nav > ul > li > a, .bar nav > ul > li > span, .bar summary { display: block; padding: 0.6rem 0.7rem; }
@@ -199,7 +207,9 @@ main > article > .title-block:first-child { margin-top: 0; }
 .title-block + * > :is(h1, h2):first-child, .title-block + :is(h1, h2) { margin-top: 0; }
 .subtitle { font-size: 1.2rem; line-height: 1.35; font-style: italic; color: var(--muted); margin: 0.7rem 0 0; }
 .description { margin: 0.8rem 0; }
-.outputs { margin: 0.5rem 0; color: var(--muted); font-size: 0.9rem; }
+.outputs { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; margin: 0.6rem 0; font-size: 0.9rem; }
+.outputs a { color: var(--fg); text-decoration: none; min-height: 1.75rem; }
+.outputs a span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
 .metas { display: flex; flex-wrap: wrap; gap: 0.35rem 1.4rem; margin: 1.4rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); }
 .metas:not(:has(*)) { display: none; }
 .meta { display: flex; align-items: center; gap: 0.45rem; margin: 0; }
