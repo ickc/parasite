@@ -61,11 +61,24 @@
       var button = document.createElement("button");
       button.type = "button";
       button.className = "copy";
-      button.textContent = "Copy";
+      // an icon, its name for a screen reader: the sheets of two squares,
+      // a tick once copied
+      var icon = function (paths) {
+        return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>";
+      };
+      var SHEETS = '<rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"/>';
+      var TICK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>';
+      button.innerHTML = icon(SHEETS);
+      button.setAttribute("aria-label", "Copy");
+      button.title = "Copy";
       button.addEventListener("click", function () {
         navigator.clipboard.writeText(code.innerText).then(function () {
-          button.textContent = "Copied";
-          setTimeout(function () { button.textContent = "Copy"; }, 1500);
+          button.innerHTML = icon(TICK);
+          button.setAttribute("aria-label", "Copied");
+          setTimeout(function () {
+            button.innerHTML = icon(SHEETS);
+            button.setAttribute("aria-label", "Copy");
+          }, 1500);
         });
       });
       box.append(button);
@@ -122,9 +135,15 @@
     });
 
     // on a narrow screen the contents start folded (the sidebar always
-    // does)
-    if (!matchMedia("(min-width: 64rem)").matches) {
+    // does); on a wide one they and the sidebar are columns, open, their
+    // icons hidden by para.css (the sidebar's state is not remembered
+    // from them: the reader did not open it)
+    var wide = matchMedia("(min-width: 64rem)").matches;
+    if (!wide) {
       document.querySelectorAll("details.toc").forEach(function (d) { d.open = false; });
+    } else {
+      var col = document.querySelector("details.side");
+      if (col) col.open = true;
     }
 
     // the sidebar, and a menu of the bar that a directory fills: a file
@@ -172,6 +191,7 @@
     var side = document.querySelector("details.side");
     if (side) {
       side.addEventListener("toggle", function () {
+        if (wide) return;
         try { sessionStorage.setItem(SIDE, side.open ? "open" : "closed"); } catch (e) {}
       });
     }

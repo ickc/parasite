@@ -57,6 +57,14 @@ decks, in light and dark. No framework. Embedded in the binary.
   call each other would be expanded to its limit, 50 levels, each read
   and parsed again. Edit `item.html` and `item2.html` here; the levels
   follow. A navigation deeper than 8 levels is an error.
+- Design (2026-12-20): black and white, after Butterick's Practical
+  Typography: a 38rem measure, headings in the text face, letter-spaced
+  capitals for labels, rules only where they divide. Icons, not words:
+  search, the mode, copy, the sidebar and the contents (their folds, on a
+  narrow screen; wide, columns that `para.js` opens), previous and next,
+  the author and the date; each with its name for a screen reader. A
+  callout's kind is its icon and name, no colour. The title block shows the
+  author, the date and, in parentheses, "updated" and the modified date.
 - `para.css` (written to `assets/para.css`): the colours are custom
   properties, light and dark in one `light-dark()` each; a site's style
   sheet (`[profiles.html] css`) comes after it and may set them, and
