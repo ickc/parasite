@@ -36,11 +36,32 @@
     return matchMedia("(prefers-color-scheme: dark)").matches;
   }
 
+  // a giscus thread (a third-party comment box, if the page has one) reads
+  // the system's mode when it loads, not the toggle's: it is told the
+  // page's, once it speaks (it does when it has drawn) and at each change
+  function giscus() {
+    var frame = document.querySelector("iframe.giscus-frame");
+    if (!frame || !frame.contentWindow) return;
+    frame.contentWindow.postMessage(
+      { giscus: { setConfig: { theme: dark() ? "dark" : "light" } } },
+      "https://giscus.app"
+    );
+  }
+  var told = false;
+  window.addEventListener("message", function (e) {
+    if (told || e.origin !== "https://giscus.app" || !e.data || !e.data.giscus) return;
+    told = true;
+    giscus();
+  });
+
   document.addEventListener("DOMContentLoaded", function () {
     // the mode's toggle: the other mode, remembered
     var toggle = document.querySelector("button.mode");
     if (toggle) {
-      var show = function () { toggle.setAttribute("aria-pressed", String(dark())); };
+      var show = function () {
+        toggle.setAttribute("aria-pressed", String(dark()));
+        giscus();
+      };
       toggle.hidden = false;
       show();
       toggle.addEventListener("click", function () {
@@ -61,24 +82,11 @@
       var button = document.createElement("button");
       button.type = "button";
       button.className = "copy";
-      // an icon, its name for a screen reader: the sheets of two squares,
-      // a tick once copied
-      var icon = function (paths) {
-        return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + paths + "</svg>";
-      };
-      var SHEETS = '<rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V6.5A1.5 1.5 0 0 1 6.5 5H15"/>';
-      var TICK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>';
-      button.innerHTML = icon(SHEETS);
-      button.setAttribute("aria-label", "Copy");
-      button.title = "Copy";
+      button.textContent = "Copy";
       button.addEventListener("click", function () {
         navigator.clipboard.writeText(code.innerText).then(function () {
-          button.innerHTML = icon(TICK);
-          button.setAttribute("aria-label", "Copied");
-          setTimeout(function () {
-            button.innerHTML = icon(SHEETS);
-            button.setAttribute("aria-label", "Copy");
-          }, 1500);
+          button.textContent = "Copied";
+          setTimeout(function () { button.textContent = "Copy"; }, 1500);
         });
       });
       box.append(button);
@@ -135,15 +143,9 @@
     });
 
     // on a narrow screen the contents start folded (the sidebar always
-    // does); on a wide one they and the sidebar are columns, open, their
-    // icons hidden by para.css (the sidebar's state is not remembered
-    // from them: the reader did not open it)
-    var wide = matchMedia("(min-width: 64rem)").matches;
-    if (!wide) {
+    // does)
+    if (!matchMedia("(min-width: 64rem)").matches) {
       document.querySelectorAll("details.toc").forEach(function (d) { d.open = false; });
-    } else {
-      var col = document.querySelector("details.side");
-      if (col) col.open = true;
     }
 
     // the sidebar, and a menu of the bar that a directory fills: a file
@@ -191,7 +193,6 @@
     var side = document.querySelector("details.side");
     if (side) {
       side.addEventListener("toggle", function () {
-        if (wide) return;
         try { sessionStorage.setItem(SIDE, side.open ? "open" : "closed"); } catch (e) {}
       });
     }

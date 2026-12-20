@@ -1779,7 +1779,7 @@ fn a_sidebar_is_a_file_of_its_own() {
         let one = f.out("p1/index.html");
         assert!(
             one.contains(
-                r#"<details class="side" data-src="../assets/sidebar.html"><summary aria-label="Pages" title="Pages">"#
+                r#"<details class="side" data-src="../assets/sidebar.html"><summary>Pages</summary>"#
             ) && one.contains(r#"<a href="../assets/sidebar.html">All pages</a>"#),
             "{one}"
         );
@@ -1820,11 +1820,11 @@ fn a_sidebar_is_a_file_of_its_own() {
         assert_eq!(build(), stats(1, 4, 4));
         assert!(
             f.out("notes/n0004/index.html")
-                .contains("<span>Note 3</span></a>")
+                .contains(r#"rel="prev">← Note 3</a>"#)
         );
         assert!(
             f.out("notes/n0002/index.html")
-                .contains(r#"rel="next"><span>Note 3</span>"#)
+                .contains(r#"rel="next">Note 3 →</a>"#)
         );
         // retitled: the same four
         page("notes/n0003.md", "Note three");

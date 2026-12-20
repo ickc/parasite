@@ -161,6 +161,22 @@ const PARA: Theme = Theme {
         ("assets/para.js", include_str!("theme/para/para.js")),
     ],
 };
+/// ink, para's page in black and white (`theme/ink/README.md`): the same
+/// markup, menus, sidebar and decks, another style, icons for words.
+const INK: Theme = Theme {
+    name: "ink",
+    templates: &[
+        ("page.html", include_str!("theme/ink/page.html")),
+        ("sidebar.html", include_str!("theme/ink/sidebar.html")),
+        ("revealjs.html", include_str!("theme/para/revealjs.html")),
+        SLIDY,
+        OG,
+    ],
+    assets: &[
+        ("assets/ink.css", include_str!("theme/ink/ink.css")),
+        ("assets/ink.js", include_str!("theme/ink/ink.js")),
+    ],
+};
 /// What a deck needs (a profile whose writer is `revealjs`), written into
 /// a site that has one: reveal.js itself, a copy pinned
 /// (`theme/revealjs/README.md`), and the `para` theme's style of a deck.
@@ -499,6 +515,7 @@ impl Site {
         let builtin = match config.site.theme.as_ref().map(|t| t.to_str()) {
             None | Some(Some("bootblog4")) => Some(&BOOTBLOG4),
             Some(Some("para")) => Some(&PARA),
+            Some(Some("ink")) => Some(&INK),
             _ => None,
         };
         let theme = match (builtin, &config.site.theme) {
@@ -509,7 +526,7 @@ impl Site {
                 for (name, text) in t.templates {
                     write_file(&theme.join(name), text.as_bytes())?;
                 }
-                if t.name == PARA.name {
+                if t.name == PARA.name || t.name == INK.name {
                     for (name, text) in nav_levels() {
                         write_file(&theme.join(name), text.as_bytes())?;
                     }
@@ -1279,9 +1296,10 @@ impl Site {
         Ok(Some(format!("window.MathJax = {json};\n").into_bytes()))
     }
 
-    /// Whether the theme is `para`.
+    /// Whether the theme is `para` or `ink` (the same markup).
     fn para(&self) -> bool {
-        self.builtin.is_some_and(|t| t.name == PARA.name)
+        self.builtin
+            .is_some_and(|t| t.name == PARA.name || t.name == INK.name)
     }
 
     /// Whether the profile `name` makes a page the file `{stem}.html`.

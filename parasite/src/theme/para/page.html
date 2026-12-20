@@ -66,19 +66,19 @@ ${ nav:item() }
 </ul></nav>
 $endif$
 $if(search)$
-<form class="search" role="search" action="${root}$search$"><label><svg class="i" viewBox="0 0 24 24" role="img" aria-label="Search"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input type="search" name="q" aria-label="Search" /></label></form>
+<form class="search" role="search" action="${root}$search$"><input type="search" name="q" aria-label="Search" placeholder="Search" /></form>
 $endif$
-<button type="button" class="mode" aria-label="Dark mode" aria-pressed="false" hidden="hidden"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+<button type="button" class="mode" aria-label="Dark mode" aria-pressed="false" hidden="hidden">◐</button>
 </header>
 <div class="page">
 $if(sidebar)$
-<details class="side" data-src="$sidebar$"><summary aria-label="Pages" title="Pages"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M9.5 5v14"/></svg></summary>
+<details class="side" data-src="$sidebar$"><summary>Pages</summary>
 <nav aria-label="Pages"><p><a href="$sidebar$">All pages</a></p></nav>
 </details>
 $endif$
 <aside class="aside">
 $if(table-of-contents)$
-<details class="toc" open="open"><summary aria-label="$if(toc-title)$$toc-title$$else$On this page$endif$" title="$if(toc-title)$$toc-title$$else$On this page$endif$"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10M4.5 6v.01M4.5 12v.01M4.5 18v.01"/></svg></summary>
+<details class="toc" open="open"><summary>$if(toc-title)$$toc-title$$else$On this page$endif$</summary>
 <nav id="TOC" role="doc-toc" aria-label="Contents">
 $table-of-contents$
 </nav>
@@ -125,19 +125,18 @@ $endif$
 $if(output-links)$
 <p class="outputs">$for(output-links)$<a href="$output-links.href$">$output-links.label$</a>$sep$ · $endfor$</p>
 $endif$
-<div class="metas">
 $if(author)$
-<p class="meta who"><svg class="i" viewBox="0 0 24 24" role="img" aria-label="Author"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-4 3.5-6 7-6s6.2 2 7 6"/></svg><span>$for(author)$$author$$sep$, $endfor$</span></p>
+<p class="meta"><span>By</span> $for(author)$$author$$sep$, $endfor$</p>
 $endif$
 $if(institute)$
-<p class="meta"><span class="label">$if(language.title-block-affiliation)$$language.title-block-affiliation$$else$Affiliation$endif$</span> <span>$for(institute)$$institute$$sep$, $endfor$</span></p>
+<p class="meta"><span>Affiliation</span> $for(institute)$$institute$$sep$, $endfor$</p>
 $endif$
 $if(date)$
-<p class="meta"><svg class="i" viewBox="0 0 24 24" role="img" aria-label="Published"><rect x="4" y="5" width="16" height="15" rx="1.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span><time>$date$</time>$if(date-modified)$ ($if(language.title-block-modified)$$language.title-block-modified$$else$updated$endif$ <time>$date-modified$</time>)$endif$</span></p>
-$elseif(date-modified)$
-<p class="meta"><svg class="i" viewBox="0 0 24 24" role="img" aria-label="Modified"><path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/></svg><span><time>$date-modified$</time></span></p>
+<p class="meta"><span>$if(language.title-block-published)$$language.title-block-published$$else$Date$endif$</span> <time>$date$</time></p>
 $endif$
-</div>
+$if(date-modified)$
+<p class="meta"><span>$if(language.title-block-modified)$$language.title-block-modified$$else$Modified$endif$</span> <time>$date-modified$</time></p>
+$endif$
 $if(abstract)$
 <section class="abstract" aria-labelledby="abstract-title">
 <h2 id="abstract-title" class="abstract-title">$if(abstract-title)$$abstract-title$$else$Abstract$endif$</h2>
@@ -152,9 +151,9 @@ $if(tag-links)$
 $endif$
 </article>
 $if(prev)$
-<nav class="pager" aria-label="Previous and next"><a href="$prev.href$" rel="prev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg><span>$prev.text$</span></a>$if(next)$<a href="$next.href$" rel="next"><span>$next.text$</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>$endif$</nav>
+<nav class="pager" aria-label="Previous and next"><a href="$prev.href$" rel="prev">← $prev.text$</a>$if(next)$<a href="$next.href$" rel="next">$next.text$ →</a>$endif$</nav>
 $elseif(next)$
-<nav class="pager" aria-label="Previous and next"><span></span><a href="$next.href$" rel="next"><span>$next.text$</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></nav>
+<nav class="pager" aria-label="Previous and next"><span></span><a href="$next.href$" rel="next">$next.text$ →</a></nav>
 $endif$
 </main>
 </div>
