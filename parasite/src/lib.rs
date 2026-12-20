@@ -2217,10 +2217,29 @@ impl Site {
                 pages.push((p, s, url));
             }
         }
+        // a page is found by the text of every version of it: the ones
+        // written (`x.en.md`) and the ones converted (`hk2s`), each under
+        // the page's own URL, so that a search in one language finds a page
+        // written in another, once
+        let mut written: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+        for (p, s) in &self.index.sources {
+            let r = &s.record;
+            if r.draft || r.unlisted || r.translation.is_empty() {
+                continue;
+            }
+            if let Some((primary, _)) = lang::split(p, self.config.translations.keys()) {
+                written.entry(primary).or_default().push(p);
+            }
+        }
         let mut k = vec![self.settings.clone(), self.config.site.lang.clone()];
-        for (_, s, url) in &pages {
+        for (p, s, url) in &pages {
             let r = &s.record;
             k.extend([url, &s.read, &r.title, &r.tags.join("\n"), &r.category].map(String::from));
+            k.extend(r.converted.iter().cloned());
+            for v in written.get(*p).into_iter().flatten() {
+                let v = &self.index.sources[*v];
+                k.extend([v.read.clone(), v.record.title.clone()]);
+            }
         }
         let k = key(&k);
         let (old, names) = &self.index.search;
@@ -2230,11 +2249,29 @@ impl Site {
         }
         let entry = |(p, s, url): &(&String, &Source, String)| {
             let doc = self.document(p, docs.get(*p))?;
-            let text: Vec<String> = doc.blocks.iter().map(panir::stringify).collect();
+            let text = |d: &Document| -> String {
+                let t: Vec<String> = d.blocks.iter().map(panir::stringify).collect();
+                t.join("\n")
+            };
+            let mut all = vec![text(&doc)];
+            // the converted versions: their title and text, where they differ
+            for l in &s.record.converted {
+                if let Some(c) = self.converters.get(l) {
+                    let mut d = doc.clone();
+                    c.doc(&mut d);
+                    let t = format!("{}\n{}", c.text(&s.record.title), text(&d));
+                    all.push(t);
+                }
+            }
+            // the written versions: their title and text
+            for v in written.get(*p).into_iter().flatten() {
+                let d = self.document(v, docs.get(*v))?;
+                all.push(format!("{}\n{}", self.index.sources[*v].record.title, text(&d)));
+            }
             Ok(search::Entry {
                 url: url.clone(),
                 title: s.record.title.clone(),
-                text: text.join("\n"),
+                text: all.join("\n\n"),
                 tags: s.record.tags.clone(),
                 category: s.record.category.clone(),
             })

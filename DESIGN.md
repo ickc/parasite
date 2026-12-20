@@ -963,7 +963,11 @@ matter is in the listing page's render key
   indexing API returns the files in memory, which go through the write
   node): its title, its text (pandoc's `stringify`, a line a block) and its
   tags as words, its tags and category as filters, one index in the site's
-  language. Pagefind's files, its UI's among them, are in `pagefind/`. The
+  language. A page's text is that of all its versions, the written ones
+  (`x.en.md`) and the converted ones, so that a search in any of them finds
+  the page, once, at its own URL. Pagefind's `extended` build (ICU's word
+  segmentation) is linked: without it Chinese and Japanese text is not split
+  into words, and a word of a sentence is not found. Pagefind's files, its UI's among them, are in `pagefind/`. The
   search page and the form in every page's header are the themes'. Chosen
   over running the `pagefind` program: no program gate, no file of the
   site's reaches it. Its cost: about 50 crates more and about 45 s more of
@@ -1149,7 +1153,7 @@ What is not built yet, one line each, with why it waits.
 - Files in the output that para.site did not write, or wrote in a build into another directory, stay: there is no clean step (delete the output for a clean build).
 - Trust is recorded per directory, exactly: no parent trusting the sites below it until someone asks.
 - Search after any change indexes all pages again: measure an editor's saves on a big site before doing more.
-- `search: false` in a page's front matter; search in each language of a multilingual site (one index, in the site's language).
+- `search: false` in a page's front matter; a search index of its own for each language of a multilingual site (one index, in the site's language, holding every version's text).
 - A written translation is made in its first profile only; the `para` theme shows no links between a page's versions.
 - OpenCC's dictionaries are `ferrous-opencc`'s, a little older than the C library's (3 characters in 141,000 differ on one site's text).
 - The `para` theme: a listing's grid and its images, its sort and filter controls, `max-items`, a category box; `auto` by glob; collapse levels; breadcrumbs; a margin column (shown inline); callouts' `icon`; the bar's right side; a page's own date format.
