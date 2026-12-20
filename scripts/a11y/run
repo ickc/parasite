@@ -30,7 +30,7 @@ fi
 cargo build -q -p para
 
 pages=()
-for theme in para ink bootblog4; do
+for theme in para ink; do
     mkdir -p "$OUT/$theme"
     sed "s/^theme = \"para\"/theme = \"$theme\"/" scripts/a11y/site/parasite.toml > "$OUT/$theme.toml"
     XDG_CACHE_HOME="$PWD/$OUT/cache-$theme" target/debug/para build scripts/a11y/site \

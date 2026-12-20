@@ -17,6 +17,9 @@ $elseif(page-description)$
 $endif$
 ${ og.html() }
 <title>$pagetitle$$if(listing)$$elseif(site-titled)$$elseif(site-title)$ – $site-title$$endif$</title>
+$for(translations)$
+<link rel="alternate" hreflang="$translations.lang$" href="$translations.url$" />
+$endfor$
 <script src="${root}assets/para.js"></script>
 <link rel="preconnect" href="https://font.kolen.dev" />
 <link rel="preconnect" href="https://font.kolen.dev" crossorigin="" />
@@ -124,6 +127,9 @@ $if(description)$
 $endif$
 $if(output-links)$
 <p class="outputs">$for(output-links)$<a href="$output-links.href$">$output-links.label$</a>$sep$ · $endfor$</p>
+$endif$
+$if(translations)$
+<p class="outputs translations">$for(translations)$$if(translations.current)$<span lang="$translations.lang$" aria-current="true">$translations.name$</span>$else$<a href="$translations.href$" hreflang="$translations.lang$" lang="$translations.lang$">$translations.name$</a>$endif$$sep$ · $endfor$</p>
 $endif$
 $if(author)$
 <p class="meta"><span>By</span> $for(author)$$author$$sep$, $endfor$</p>

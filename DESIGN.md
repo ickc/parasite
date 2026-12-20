@@ -422,7 +422,7 @@ Themes are data (pandoc templates, CSS, a little script), embedded in the
 binary. A theme is one pandoc template, `page.html`, for pages and
 listings alike (a listing sets `listing` and gives its posts as `index`),
 and the partials it names. `[site] theme` names a built-in theme
-(`bootblog4`, the default; `para`; `ink`) or a directory of the site's,
+(`para`, the default; `ink`) or a directory of the site's,
 committed with it. A site's own theme is `page.html` and the partials it
 names, and an `assets/` directory (style sheets, scripts, fonts) written to
 the output's `assets/` as a `[files]` entry would be, so it is a site input
@@ -434,16 +434,6 @@ partials (`og.html`, `slidy.html`) are not shared with a site's theme: it
 copies the ones it uses. The theme is read inside the site like any file of
 an untrusted site (the directory sandbox sees the site and the theme only).
 
-- **bootblog4** (`theme/bootblog4/`, its README): the look of Nikola's
-  bootblog4 (Bootstrap 4), as the Python generator carried it, for blogs.
-  Its style sheets are bundled into `assets/css/all-nocdn.css`. `[site]
-  grid = n` shows the first `n` of a listing's newest posts as cards (title,
-  subtitle, description, the front matter's `image` as preview) before the
-  rest as a list (each a title, its subtitle under it); the `para` theme's
-  front page is a list of title, date, subtitle and description; a profile's `show-image` shows the image at the top of the post.
-  `slidy.html` is pandoc's slidy template with a bar; slidy's output is
-  XHTML 1.0 and passes the check. A block that scrolls sideways is made
-  focusable by a few lines of script.
 - **para** (`theme/para/`, its README): a small theme with no framework.
   One template and its partials, one hand-written style sheet with custom
   properties (light and dark by `light-dark()`, the system's mode or a
@@ -576,9 +566,9 @@ own.
 
 ### Decks
 
-- **slidy**: pandoc's writer and template, in bootblog4 (`slidy.html`).
+- **slidy**: pandoc's writer and template (`theme/slides/slidy.html`, with a bar linking home and the page's other outputs), whichever the theme.
 - **reveal.js**: a profile whose writer is `revealjs` is pandoc's writer
-  with the `para` theme's `revealjs.html`, pandoc's own template with its
+  with `theme/slides/revealjs.html`, pandoc's own template with its
   void elements closed (so a deck is XHTML), reveal.js from the site
   (`assets/revealjs/`), and in place of a reveal.js theme one small style
   sheet, `assets/para-reveal.css` (the `para` theme's type and colours,
@@ -653,8 +643,7 @@ shadow; more built pages may be given as arguments.
   lightbox opens on Enter, goes to the next picture by the arrow key,
   passes axe while open, and closes on Escape with the focus back in the
   gallery.
-- bootblog4 has no dark mode, so its dark run is its light one. A deck is
-  not in the fixture; it is checked as a built page given to the run.
+- A deck is not in the fixture; it is checked as a built page given to the run.
 - Not in `scripts/ci-local` nor in CI: it needs podman, Playwright's image
   and the network once.
 
@@ -1191,7 +1180,7 @@ Not built, or built one way, by decision; each a rule with its reason.
 - **OpenCC is a pure-Rust library** behind a feature: no C dependency, a
   lite build without it.
 - **RSS only**: one feed format.
-- **No jumbotron**: the grid is the one way a listing shows a picture.
+- **No jumbotron**: the grid (`[site] grid = n`, for a template that shows it: a site's own theme; `para` and `ink` do not) is the one way a listing shows a picture.
 - **No Twitter cards**: Open Graph covers them.
 - **A page without a description of its own has none**, not the site's
   (only the front page has the site's): "I'd rather it have no
