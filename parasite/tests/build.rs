@@ -1746,6 +1746,42 @@ fn both_themes_build_the_a11y_fixture() {
     }
 }
 
+/// The theme is a site input twice over: its name is in the config and its
+/// templates are read into the pages' keys, so a site that switches theme
+/// has every page rendered again, in the other theme, and one that does not
+/// has none.
+#[test]
+fn a_theme_change_renders_every_page() {
+    let tmp = tempfile::tempdir().unwrap();
+    let f = Fixture { tmp };
+    let config = |theme: &str| format!("[site]\ntheme = \"{theme}\"\n");
+    let build = || f.open(Trust::Untrusted).unwrap().build().unwrap();
+    fs::create_dir_all(f.site()).unwrap();
+    fs::write(f.site().join("parasite.toml"), config("para")).unwrap();
+    for i in 0..5 {
+        fs::write(
+            f.site().join(format!("p{i}.md")),
+            format!("---\ntitle: P{i}\n---\n\nText.\n"),
+        )
+        .unwrap();
+    }
+    let first = build();
+    assert!(first.render >= 5, "{first:?}");
+    assert!(f.out("p1/index.html").contains("assets/para.css"));
+    assert_eq!(build(), stats(0, 0, 0));
+    fs::write(f.site().join("parasite.toml"), config("ink")).unwrap();
+    let second = build();
+    assert_eq!(second.render, first.render, "{second:?}");
+    let page = f.out("p1/index.html");
+    assert!(
+        page.contains("assets/ink.css") && !page.contains("assets/para.css"),
+        "{page}"
+    );
+    fs::write(f.site().join("parasite.toml"), config("para")).unwrap();
+    assert_eq!(build().render, first.render);
+    assert!(f.out("p1/index.html").contains("assets/para.css"));
+}
+
 /// The sidebar (the `para` theme's) is a file of its own,
 /// `assets/sidebar.html`, that each page showing it names (and its script
 /// fetches): a page added to an `auto` sidebar costs itself and the file,
