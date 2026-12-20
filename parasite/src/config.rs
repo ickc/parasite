@@ -237,7 +237,7 @@ pub struct Profile {
     #[serde(default)]
     pub email_obfuscation: EmailObfuscation,
     /// A page's `image` (its preview) at the top of its content, as
-    /// bootblog4's posts showed it in the Python build (kcic.github.io).
+    /// the old bootblog4 theme showed it in a post (kcic.github.io).
     #[serde(default)]
     pub show_image: bool,
     /// For `writer = "pdf"`: the program that typesets it (a page's
@@ -329,7 +329,7 @@ pub struct SiteConfig {
     #[serde(default = "newest")]
     pub newest: usize,
     /// How many of the newest posts a listing's front page shows as cards,
-    /// with their `image` (bootblog4's grid), before the rest.
+    /// with their `image` (a template that has a `grid`: a site's own theme), before the rest.
     #[serde(default)]
     pub grid: usize,
     /// An RSS feed (`rss.xml`) of the newest posts; needs `url`.

@@ -43,6 +43,5 @@ asset() {
     asset "reveal.js (MIT), a reveal.js deck's scripts and style sheets" revealjs
     asset "PhotoSwipe (MIT), a gallery's lightbox" photoswipe
     asset "paragraphic's viewer (BSD-3-Clause), the post graph's" paragraphic
-    asset "the bootblog4 theme's style sheets (MIT; BSD-2-Clause)" bootblog4
 } > "$out"
 echo "notices: $out" >&2

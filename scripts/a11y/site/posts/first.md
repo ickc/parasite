@@ -9,4 +9,4 @@ kind: note
 provenance: "Written here, with `code` and [a link](https://example.org/)"
 ---
 
-A post shown as a card on bootblog4's front page.
+A post shown in the front page's listing.

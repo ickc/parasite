@@ -151,16 +151,13 @@ fn the_fixture_builds_valid_xhtml() {
         assert!(index.contains(r#"href="https://pandoc.org""#), "{index}");
         assert!(index.contains("Fixture &amp; friends"), "{index}");
         assert!(
-            index.contains("<title>1 &lt; 2 &amp; 3 | Fixture &amp; friends</title>"),
+            index.contains("<title>1 &lt; 2 &amp; 3 – Fixture &amp; friends</title>"),
             "{index}"
         );
         let b = f.out("sub/b/index.html");
         assert!(b.contains(r#"href="../../a/""#), "{b}");
         assert!(b.contains(r#"href="missing.md""#), "{b}");
-        assert!(
-            b.contains("<title>sub/b.md | Fixture &amp; friends</title>"),
-            "{b}"
-        );
+        assert!(b.contains("<title>b – Fixture &amp; friends</title>"), "{b}");
         assert!(b.contains(r#"href="../../assets/para.css""#), "{b}");
         assert!(f.site().join("output/assets/para.css").is_file());
         // no posts, no listings
@@ -675,10 +672,7 @@ fn notebooks_media_and_drafts() {
     assert!(m.contains(&format!(r#"src="{c}""#)), "{m}");
     assert_eq!(f.out(&format!("c/m/{c}")), "C");
     assert!(m.contains(r#"id="TOC""#), "{m}");
-    assert!(
-        m.contains(r#"<img src="../../logo.svg" alt="A blog" />"#),
-        "{m}"
-    );
+    assert!(m.contains(r#"<img src="../../logo.svg" alt="A blog" />"#), "{m}");
     assert!(
         m.contains(r#"<script src="https://example.org/a.js"></script>"#),
         "{m}"
@@ -686,7 +680,7 @@ fn notebooks_media_and_drafts() {
     // the notebook: jupytext's front matter, the result read as HTML, the
     // code dropped, the image beside the page
     let nb = f.out("c/nb/index.html");
-    assert!(nb.contains("<title>Notebook | A blog</title>"), "{nb}");
+    assert!(nb.contains("<title>Notebook – A blog</title>"), "{nb}");
     assert!(
         nb.contains("<td>cellvalue</td>") && !nb.contains("print(1)"),
         "{nb}"
@@ -812,7 +806,7 @@ fn a_gallery_from_a_folder() {
             page.find(r#"alt="b 2""#),
         );
         assert!(a.is_some_and(|a| said < a) && a < b, "{page}");
-        assert!(!page.contains("notes.txt") && !page.contains("hidden"), "{page}");
+        assert!(!page.contains("notes.txt") && !page.contains(".hidden"), "{page}");
         assert_eq!(
             fs::read(site.join("output/media/photos/b_2.png")).unwrap(),
             png(40, 30)
@@ -1208,10 +1202,7 @@ fn a_blog() {
     );
     // `404.html` links from the site's path, its `url`'s
     let missing = f.out("404.html");
-    assert!(
-        missing.contains(r#"href="/blog/assets/para.css""#),
-        "{missing}"
-    );
+    assert!(missing.contains(r#"href="/blog/assets/para.css""#), "{missing}");
     // again: nothing, the search step included
     assert_eq!(
         f.open(Trust::Untrusted).unwrap().build().unwrap(),
@@ -1302,13 +1293,10 @@ fn a_blog() {
         "archive/2000/index.html",
         "graph.json",
     ] {
-        assert!(!f.out(o).contains("hidden"), "{o}: {}", f.out(o));
+        assert!(!f.out(o).contains("hidden/"), "{o}: {}", f.out(o));
     }
     let front = f.out("index.html");
-    assert!(
-        front.contains(r#"<a href="c/p11/" class="u-url">Post 11</a>"#),
-        "{front}"
-    );
+    assert!(front.contains(r#"<a href="c/p11/">Post 11</a>"#), "{front}");
     assert!(!front.contains("Post 6<"), "{front}");
     assert!(
         front.contains(r#"<a href="archive/" rel="next">Older posts</a>"#),
@@ -1317,7 +1305,7 @@ fn a_blog() {
     assert!(front.contains("<title>A blog</title>"), "{front}");
     assert!(front.contains(r#"<script src="./paragraphic-local.js" data-src="./graph.json""#));
     if searched {
-        assert!(front.contains(r#"action="./search/" role="search""#), "{front}");
+        assert!(front.contains(r#"role="search" action="./search/""#), "{front}");
         let search = f.out("search/index.html");
         assert!(search.contains(r#"<link rel="stylesheet" href="../pagefind/pagefind-ui.css" />"#));
         // Traditional Chinese pages get the UI's Traditional strings (`zh-TW`)
@@ -1346,17 +1334,14 @@ fn a_blog() {
     let post = f.out("c/p3/index.html");
     assert!(post.contains(r#"href="../../tags/t/" rel="tag">t</a>"#), "{post}");
     assert!(
-        post.contains(r#"<a href="../../archive/" class="dropdown-item">Archive</a>"#),
+        post.contains(r#"<li><a href="../../archive/">Archive</a></li>"#),
         "{post}"
     );
     assert!(
-        post.contains(r#"<a href="https://example.org" class="dropdown-item">"#),
+        post.contains(r#"<li><a href="https://example.org">Elsewhere</a></li>"#),
         "{post}"
     );
-    assert!(
-        post.contains(r#"<a href="../../" class="nav-link">Home</a>"#),
-        "{post}"
-    );
+    assert!(post.contains(r#"<li><a href="../../">Home</a></li>"#), "{post}");
     let year = f.out("tags/t/2000/index.html");
     assert!(year.contains("<h2>January</h2>"), "{year}");
     assert!(
@@ -1667,7 +1652,7 @@ fn both_themes_build_the_a11y_fixture() {
         assert_eq!(site.check().unwrap().faults, vec![]);
         let home = f.out("content/index.html");
         let index = f.out("index.html");
-        // the front page's two posts, as cards in bootblog4, the preview
+        // the front page's two posts, the preview
         // copied by reference
         assert_eq!(f.out("img/card.svg").len(), 184);
         // a gallery, its pictures copied by reference, its lightbox loaded
@@ -1733,18 +1718,9 @@ fn both_themes_build_the_a11y_fixture() {
                 "{index}"
             );
         } else {
-            assert_eq!(index.matches(r#"<div class="card "#).count(), 2, "{index}");
-            assert!(
-                index.contains(r#"src="img/card.svg" alt="A first post with code""#),
-                "{index}"
-            );
-            assert!(!index.contains("postindex"), "{index}");
-            // and at the top of its own page (`show-image`)
-            let first = f.out("first/index.html");
-            assert!(
-                first.contains(r#"<img src="../img/card.svg" alt="A first post with code" />"#),
-                "{first}"
-            );
+            // ink: its own style sheet and script, the same markup
+            assert!(f.site().join("output/assets/ink.css").is_file());
+            assert!(f.site().join("output/assets/ink.js").is_file());
         }
     }
 }
@@ -2581,29 +2557,32 @@ fn translations() {
     );
     let en = f.out("c/x/index.en.html");
     assert!(
-        en.contains(r#"lang="en""#) && en.contains("<title>Chinese | A blog</title>"),
+        en.contains(r#"lang="en""#) && en.contains("<title>Chinese – A blog</title>"),
         "{en}"
     );
     assert!(
         en.contains(r#"<a href="./" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>"#),
         "{en}"
     );
-    assert!(en.contains(r#"<a href="index.en.html" class="u-url">"#), "{en}");
     assert!(
-        en.contains(r#"class="nav-link">Home</a>"#) && !en.contains(">More<"),
+        en.contains(r#"<span lang="en" aria-current="true">English</span>"#),
+        "{en}"
+    );
+    assert!(
+        en.contains(r#"<li><a href="../../">Home</a></li>"#) && !en.contains(">More<"),
         "{en}"
     );
     // a page in English alone: at its name's place, in its language
     let us = f.out("us/index.html");
     assert!(
-        us.contains(r#"lang="en""#) && us.contains("<title>Us | A blog</title>"),
+        us.contains(r#"lang="en""#) && us.contains("<title>Us – A blog</title>"),
         "{us}"
     );
     assert!(!us.contains("hreflang"), "{us}");
     // the post in English by its front matter: not converted
     assert!(!f.site().join("output/c/y/index.zh-hans.html").exists());
     let front = f.out("index.html");
-    assert_eq!(front.matches("class=\"u-url\"").count(), 2, "{front}");
+    assert_eq!(front.matches("<time>").count(), 2, "{front}");
     let map = f.out("sitemap-2001.xml");
     assert!(map.contains("c/x/index.en.html") && map.contains("c/y/"), "{map}");
     if cfg!(feature = "opencc") {
@@ -2613,8 +2592,11 @@ fn translations() {
             hans.contains("开放中文转换") && hans.contains("汉字。<code>漢字</code>"),
             "{hans}"
         );
-        assert!(hans.contains("<title>开放中文转换 | 网志</title>"), "{hans}");
-        assert!(hans.contains(r#"<span lang="zh-Hans">简体中文</span>"#), "{hans}");
+        assert!(hans.contains("<title>开放中文转换 – 网志</title>"), "{hans}");
+        assert!(
+            hans.contains(r#"<span lang="zh-Hans" aria-current="true">简体中文</span>"#),
+            "{hans}"
+        );
         assert!(
             x.contains(r#"<a href="index.zh-hans.html" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>"#),
             "{x}"

@@ -37,9 +37,9 @@ site. It succeeds the Python generator
   viewer.
 - **Filters**: wasm filters, Lua filters and external JSON filters (the
   last two for trusted sites), and citeproc.
-- **Two built-in themes**: `bootblog4` (the look of Nikola's bootblog4) and
-  `para` (small, no framework, light and dark), both tested for
-  accessibility (WCAG 2 AA).
+- **Two built-in themes**: `para` (small, no framework, light and dark; the
+  default) and `ink` (para's page in black and white), both tested for
+  accessibility (WCAG 2 AA), and a site may carry its own.
 
 ## Install
 
@@ -204,9 +204,8 @@ kept as data and written into the sites that use them:
 - PhotoSwipe 5.4.4 (`parasite/src/theme/photoswipe/`, written into a site
   with a gallery) is MIT, as its `LICENSE` and its files' headers state.
 
-The built-in themes' templates derive from pandoc's (BSD-3-Clause), and
-bootblog4's style sheets from Bootstrap, Nikola (MIT) and docutils
-(BSD-2-Clause): see each theme's README. A released binary also links
+The built-in themes' templates derive from pandoc's (BSD-3-Clause): see
+each theme's README. A released binary also links
 crates under the Apache License 2.0, which combines with version 3 of the
 GPL and not with version 2: the binary as a whole is distributed under
 version 3 or later.
