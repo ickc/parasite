@@ -36,11 +36,32 @@
     return matchMedia("(prefers-color-scheme: dark)").matches;
   }
 
+  // a giscus thread (a third-party comment box, if the page has one) reads
+  // the system's mode when it loads, not the toggle's: it is told the
+  // page's, once it speaks (it does when it has drawn) and at each change
+  function giscus() {
+    var frame = document.querySelector("iframe.giscus-frame");
+    if (!frame || !frame.contentWindow) return;
+    frame.contentWindow.postMessage(
+      { giscus: { setConfig: { theme: dark() ? "dark" : "light" } } },
+      "https://giscus.app"
+    );
+  }
+  var told = false;
+  window.addEventListener("message", function (e) {
+    if (told || e.origin !== "https://giscus.app" || !e.data || !e.data.giscus) return;
+    told = true;
+    giscus();
+  });
+
   document.addEventListener("DOMContentLoaded", function () {
     // the mode's toggle: the other mode, remembered
     var toggle = document.querySelector("button.mode");
     if (toggle) {
-      var show = function () { toggle.setAttribute("aria-pressed", String(dark())); };
+      var show = function () {
+        toggle.setAttribute("aria-pressed", String(dark()));
+        giscus();
+      };
       toggle.hidden = false;
       show();
       toggle.addEventListener("click", function () {

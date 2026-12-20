@@ -117,6 +117,11 @@ button {
 .mode { padding: 0.1rem 0.45rem; }
 [aria-current="page"] { font-weight: bold; color: var(--fg); }
 
+/* an icon a site asked for on an entry of the bar (`icon = ...`) */
+.i { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; vertical-align: -0.2em; }
+.i.filled { fill: currentColor; stroke: none; }
+.icon-link { display: inline-flex; align-items: center; gap: 0.4rem; }
+
 /* the layout: the sidebar, the content, the contents; one column when
    narrow, the folds first */
 .page { padding: 0 1rem; max-width: 80rem; margin: 0 auto; }

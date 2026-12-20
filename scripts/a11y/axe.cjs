@@ -77,7 +77,8 @@ function serve() {
 // anything (`name`-not-fetched, `name`-focus-lost)
 async function fold(page, sel, release, name) {
   if (!(await page.$(sel))) return release(), null;
-  await page.click(`${sel} > summary`);
+  // (a wide page has the sidebar open already, its summary hidden)
+  if (await page.isVisible(`${sel} > summary`)) await page.click(`${sel} > summary`);
   await page.focus(`${sel} > :last-child a`);
   release();
   try {
@@ -155,7 +156,8 @@ async function gallery(page) {
 // before each frame until the page has loaded), and closed there, closed
 // on `a`
 async function remembered(browser, origin, a, b) {
-  const page = await browser.newPage();
+  // (a narrow page: wide, the sidebar is a column, open, and not remembered)
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   await page.addInitScript(() => {
     const frame = () => {
       const d = document.querySelector("details.side");

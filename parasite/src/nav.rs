@@ -29,6 +29,9 @@ struct Item {
     menu: Vec<Item>,
     /// A fetched menu's file, from the root (its entries are there).
     src: Option<String>,
+    /// An icon of `icons.rs`, and whether the text shows beside it.
+    icon: Option<String>,
+    label: bool,
 }
 
 /// A sidebar: its entries, and its pages in order (URL from the root,
@@ -235,6 +238,8 @@ fn item(i: &NavItem, pages: &Pages) -> Item {
         href,
         menu,
         src: None,
+        icon: i.icon.clone(),
+        label: i.label,
     }
 }
 
@@ -361,6 +366,10 @@ fn list(items: &[Item], url: &str, open: bool, key: &str) -> MetaValue {
         }
         if let Some(src) = &i.src {
             m.insert("src".into(), s(&relative(url, src)));
+        }
+        if let Some(icon) = i.icon.as_deref().and_then(crate::icons::meta) {
+            m.insert("icon".into(), icon);
+            m.insert("label".into(), MetaValue::MetaBool(i.label));
         }
         if !i.menu.is_empty() {
             m.insert(key.into(), list(&i.menu, url, open, next));

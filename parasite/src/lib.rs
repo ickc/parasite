@@ -24,6 +24,7 @@ pub mod engine;
 mod files;
 mod gallery;
 mod graph;
+mod icons;
 mod lang;
 mod listing;
 mod media;
@@ -159,6 +160,22 @@ const PARA: Theme = Theme {
     assets: &[
         ("assets/para.css", include_str!("theme/para/para.css")),
         ("assets/para.js", include_str!("theme/para/para.js")),
+    ],
+};
+/// ink, para's page in black and white (`theme/ink/README.md`): the same
+/// markup, menus, sidebar and decks, another style, icons for words.
+const INK: Theme = Theme {
+    name: "ink",
+    templates: &[
+        ("page.html", include_str!("theme/ink/page.html")),
+        ("sidebar.html", include_str!("theme/ink/sidebar.html")),
+        ("revealjs.html", include_str!("theme/para/revealjs.html")),
+        SLIDY,
+        OG,
+    ],
+    assets: &[
+        ("assets/ink.css", include_str!("theme/ink/ink.css")),
+        ("assets/ink.js", include_str!("theme/ink/ink.js")),
     ],
 };
 /// What a deck needs (a profile whose writer is `revealjs`), written into
@@ -499,6 +516,7 @@ impl Site {
         let builtin = match config.site.theme.as_ref().map(|t| t.to_str()) {
             None | Some(Some("bootblog4")) => Some(&BOOTBLOG4),
             Some(Some("para")) => Some(&PARA),
+            Some(Some("ink")) => Some(&INK),
             _ => None,
         };
         let theme = match (builtin, &config.site.theme) {
@@ -509,7 +527,7 @@ impl Site {
                 for (name, text) in t.templates {
                     write_file(&theme.join(name), text.as_bytes())?;
                 }
-                if t.name == PARA.name {
+                if t.name == PARA.name || t.name == INK.name {
                     for (name, text) in nav_levels() {
                         write_file(&theme.join(name), text.as_bytes())?;
                     }
@@ -1279,9 +1297,10 @@ impl Site {
         Ok(Some(format!("window.MathJax = {json};\n").into_bytes()))
     }
 
-    /// Whether the theme is `para`.
+    /// Whether the theme is `para` or `ink` (the same markup).
     fn para(&self) -> bool {
-        self.builtin.is_some_and(|t| t.name == PARA.name)
+        self.builtin
+            .is_some_and(|t| t.name == PARA.name || t.name == INK.name)
     }
 
     /// Whether the profile `name` makes a page the file `{stem}.html`.
@@ -2420,8 +2439,17 @@ impl Site {
             } else {
                 href(out.rsplit('/').next().unwrap_or_default())
             };
-            let m = [("href", meta(&href)), ("label", meta(&p.label))];
-            MetaValue::MetaMap(m.into_iter().map(|(k, v)| (k.into(), v)).collect())
+            let mut m: Vec<_> = [("href", meta(&href)), ("label", meta(&p.label))]
+                .into_iter()
+                .map(|(k, v)| (k.into(), v))
+                .collect();
+            let icon = match p.writer.as_str() {
+                "revealjs" | "slidy" | "beamer" | "pptx" => "slides",
+                "typst" | "latex" | "pdf" | "context" => "pdf",
+                _ => "document",
+            };
+            m.extend(icons::meta(icon).map(|v| ("icon".into(), v)));
+            MetaValue::MetaMap(m.into_iter().collect())
         };
         let others: Vec<_> = outputs.iter().filter(|o| o.0 != name).map(link).collect();
         if !others.is_empty() {
@@ -2434,15 +2462,25 @@ impl Site {
             let file = [r.subdir.trim_matches('/'), path].join("/");
             let file = file.trim_start_matches('/');
             let link = |a: &config::RepoAction| {
-                let (href, text) = match a {
-                    config::RepoAction::Source => (format!("{base}/blob/{}/{file}", r.branch), "View source"),
-                    config::RepoAction::Edit => {
-                        (format!("{base}/edit/{}/{file}", r.branch), "Edit this page")
-                    }
-                    config::RepoAction::Issue => (format!("{base}/issues/new"), "Report an issue"),
+                let (href, text, icon) = match a {
+                    config::RepoAction::Source => (
+                        format!("{base}/blob/{}/{file}", r.branch),
+                        "View source",
+                        "source",
+                    ),
+                    config::RepoAction::Edit => (
+                        format!("{base}/edit/{}/{file}", r.branch),
+                        "Edit this page",
+                        "edit",
+                    ),
+                    config::RepoAction::Issue => (format!("{base}/issues/new"), "Report an issue", "issue"),
                 };
-                let m = [("href", meta(&href)), ("text", meta(text))];
-                MetaValue::MetaMap(m.into_iter().map(|(k, v)| (k.into(), v)).collect())
+                let mut m: Vec<_> = [("href", meta(&href)), ("text", meta(text))]
+                    .into_iter()
+                    .map(|(k, v)| (k.into(), v))
+                    .collect();
+                m.extend(icons::meta(icon).map(|v| ("icon".into(), v)));
+                MetaValue::MetaMap(m.into_iter().collect())
             };
             let links = r.actions.iter().map(link).collect();
             doc.meta.insert("repo-links".into(), MetaValue::MetaList(links));

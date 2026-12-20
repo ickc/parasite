@@ -30,7 +30,7 @@ fi
 cargo build -q -p para
 
 pages=()
-for theme in para bootblog4; do
+for theme in para ink bootblog4; do
     mkdir -p "$OUT/$theme"
     sed "s/^theme = \"para\"/theme = \"$theme\"/" scripts/a11y/site/parasite.toml > "$OUT/$theme.toml"
     XDG_CACHE_HOME="$PWD/$OUT/cache-$theme" target/debug/para build scripts/a11y/site \
@@ -39,7 +39,7 @@ for theme in para bootblog4; do
 done
 # the sidebar's own file and a fetched menu's, as a reader without script
 # is sent to them
-pages+=("/t/a11y/para/assets/sidebar.html" "/t/a11y/para/assets/menu-1.html")
+pages+=("/t/a11y/para/assets/sidebar.html" "/t/a11y/para/assets/menu-1.html" "/t/a11y/ink/assets/sidebar.html" "/t/a11y/ink/assets/menu-1.html")
 for page in "$@"; do
     case "$page" in
         target/*) pages+=("/t/${page#target/}") ;;
