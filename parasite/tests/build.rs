@@ -1319,6 +1319,8 @@ fn a_blog() {
         assert!(front.contains(r#"action="./search/" role="search""#), "{front}");
         let search = f.out("search/index.html");
         assert!(search.contains(r#"<link rel="stylesheet" href="../pagefind/pagefind-ui.css" />"#));
+        // Traditional Chinese pages get the UI's Traditional strings (`zh-TW`)
+        assert!(search.contains("zh-TW"), "{search}");
         assert!(
             search.contains("new URL('../pagefind/', document.baseURI)"),
             "{search}"

@@ -19,7 +19,12 @@ pub(crate) fn page(root: &str) -> String {
 window.addEventListener('DOMContentLoaded', function () {{
   var bundle = new URL('{root}pagefind/', document.baseURI).href;
   var base = new URL('{root}', document.baseURI).pathname;
+  // Pagefind's UI has Traditional Chinese only as `zh-TW`: `zh-Hant`, `zh-HK`
+  // and `zh-MO` fall to its Simplified `zh`, so it is told `zh-TW` while it starts
+  var el = document.documentElement, was = el.lang;
+  if (/^zh-(hant|hk|mo)\b/i.test(was)) {{ el.lang = 'zh-TW'; }}
   var ui = new PagefindUI({{element: '#search', bundlePath: bundle, baseUrl: base, showImages: false}});
+  el.lang = was;
   var q = new URLSearchParams(window.location.search).get('q');
   if (q) {{ ui.triggerSearch(q); }}
 }});
