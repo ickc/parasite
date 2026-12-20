@@ -280,9 +280,10 @@ code span.al, code span.er, code span.wa { color: light-dark(#ad1f17, #ff9c8a); 
 
 /* callouts: a rule above, a thinner below, the kind's icon and name (not
    by colour); collapse is a fold */
-.callout { margin: 1.6rem 0; padding: 0.9rem 1.1rem; border-top: 1px solid var(--fg); border-bottom: 1px solid var(--line); }
+.callout { margin: 1.3rem 0; padding: 0.9rem 1.1rem; border-top: 1px solid var(--fg); border-bottom: 1px solid var(--line); }
 .callout-caution { border-top-width: 2px; }
-.callout-title { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.4rem; font-size: 0.72rem; letter-spacing: 0.09em; text-transform: uppercase; }
+/* (the title is the kind's name or a title the author wrote: set as text, not in capitals) */
+.callout-title { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.4rem; font-weight: bold; }
 .callout-title::before { content: ""; width: 1.15rem; height: 1.15rem; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; flex: none; }
 .callout-title > p { margin: 0; }
 .callout > :last-child { margin-bottom: 0; }
