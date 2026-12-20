@@ -142,8 +142,8 @@ fn the_fixture_builds_valid_xhtml() {
     for trust in [Trust::Untrusted, Trust::Trusted] {
         let f = Fixture::new();
         let mut site = f.open(trust).unwrap();
-        // three pages and the theme's style sheets
-        assert_eq!(site.build().unwrap(), stats(3, 4, 4));
+        // three pages, the theme's style sheet and its script
+        assert_eq!(site.build().unwrap(), stats(3, 5, 5));
         assert_eq!(site.check().unwrap().faults, vec![]);
         let index = f.out("index.html");
         assert!(index.contains(r#"href="a/""#), "{index}");
@@ -161,8 +161,8 @@ fn the_fixture_builds_valid_xhtml() {
             b.contains("<title>sub/b.md | Fixture &amp; friends</title>"),
             "{b}"
         );
-        assert!(b.contains(r#"href="../../assets/css/all-nocdn.css""#), "{b}");
-        assert!(f.site().join("output/assets/css/all-nocdn.css").is_file());
+        assert!(b.contains(r#"href="../../assets/para.css""#), "{b}");
+        assert!(f.site().join("output/assets/para.css").is_file());
         // no posts, no listings
         assert!(!f.site().join("output/archive").exists());
     }
@@ -676,7 +676,7 @@ fn notebooks_media_and_drafts() {
     assert_eq!(f.out(&format!("c/m/{c}")), "C");
     assert!(m.contains(r#"id="TOC""#), "{m}");
     assert!(
-        m.contains(r#"<img alt="A blog" class="d-inline-block align-top" id="logo" src="../../logo.svg" />"#),
+        m.contains(r#"<img src="../../logo.svg" alt="A blog" />"#),
         "{m}"
     );
     assert!(
@@ -878,7 +878,7 @@ fn sha1(bytes: &[u8]) -> String {
 /// themes, and a listing in a page; absent when it has none.
 #[test]
 fn a_subtitle_in_listings() {
-    for theme in ["bootblog4", "para"] {
+    for theme in ["ink", "para"] {
         let f = Fixture::blog(3);
         let config = fs::read_to_string(f.site().join("parasite.toml")).unwrap();
         let with = format!("feed = true\ntheme = \"{theme}\"\ngrid = 1");
@@ -926,7 +926,7 @@ fn feed_file() {
     let post = f.out("c/p1/index.html");
     assert!(post.contains(r#"href="../../index.xml""#), "{post}");
     // in both themes, and never to a feed not written (a site of no posts)
-    for theme in ["bootblog4", "para"] {
+    for theme in ["ink", "para"] {
         let f = Fixture::blog(2);
         let config = fs::read_to_string(f.site().join("parasite.toml")).unwrap();
         let named = format!("feed = true\nfeed-file = \"index.xml\"\ntheme = \"{theme}\"");
@@ -979,7 +979,7 @@ fn a_profile_metadata_file() {
 /// a deck's the same tags as the page's, in both themes.
 #[test]
 fn open_graph_image() {
-    for theme in ["bootblog4", "para"] {
+    for theme in ["ink", "para"] {
         open_graph(theme);
     }
 }
@@ -1209,7 +1209,7 @@ fn a_blog() {
     // `404.html` links from the site's path, its `url`'s
     let missing = f.out("404.html");
     assert!(
-        missing.contains(r#"href="/blog/assets/css/all-nocdn.css""#),
+        missing.contains(r#"href="/blog/assets/para.css""#),
         "{missing}"
     );
     // again: nothing, the search step included
@@ -1262,7 +1262,8 @@ fn a_blog() {
         "about/index.html",
         "archive/2000/index.html",
         "archive/index.html",
-        "assets/css/all-nocdn.css",
+        "assets/para.css",
+        "assets/para.js",
         "categories/c/2000/index.html",
         "categories/c/index.html",
         "categories/index.html",
@@ -1643,14 +1644,14 @@ fn a_change_stops_where_its_value_does() {
     assert!(!f.site().join("output/a/index.html").exists());
     // the output removed: written again, nothing read
     fs::remove_dir_all(f.site().join("output")).unwrap();
-    assert_eq!(f.open(Trust::Untrusted).unwrap().build().unwrap(), stats(0, 3, 3));
+    assert_eq!(f.open(Trust::Untrusted).unwrap().build().unwrap(), stats(0, 4, 4));
 }
 
 /// The accessibility test's fixture (`scripts/a11y/site`: callouts, a
 /// sidebar, menus, search) builds valid XHTML in both built-in themes.
 #[test]
 fn both_themes_build_the_a11y_fixture() {
-    for theme in ["para", "bootblog4"] {
+    for theme in ["para", "ink"] {
         let tmp = tempfile::tempdir().unwrap();
         let f = Fixture { tmp };
         copy(
@@ -1682,7 +1683,7 @@ fn both_themes_build_the_a11y_fixture() {
         let css = if theme == "para" {
             "assets/para.css"
         } else {
-            "assets/css/all-nocdn.css"
+            "assets/ink.css"
         };
         for href in [css, "content/"] {
             assert!(missing.contains(&format!(r#"href="/{href}""#)), "{missing}");

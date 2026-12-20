@@ -303,7 +303,7 @@ pub struct SiteConfig {
     /// inside it and not through a symbolic link (DESIGN, "Trust").
     #[serde(default = "output")]
     pub output: PathBuf,
-    /// A built-in theme, `para` or `bootblog4` (the default), or a
+    /// A built-in theme, `para` (the default) or `ink`, or a
     /// directory of the site's own (its `page.html`, a pandoc template, and
     /// the partials it names; `./para` for one so named). Its `assets/`, if
     /// it has one, is written to the output's `assets/`: style sheets,

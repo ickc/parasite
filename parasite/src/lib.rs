@@ -89,9 +89,9 @@ struct Theme {
     templates: &'static [(&'static str, &'static str)],
     assets: &'static [(&'static str, &'static str)],
 }
-const SLIDY: (&str, &str) = ("slidy.html", include_str!("theme/bootblog4/slidy.html"));
-/// Open Graph's tags, a partial of every page and deck of both themes.
-const OG: (&str, &str) = ("og.html", include_str!("theme/para/og.html"));
+const SLIDY: (&str, &str) = ("slidy.html", include_str!("theme/slides/slidy.html"));
+/// Open Graph's tags, a partial of every page and deck of the built-in themes.
+const OG: (&str, &str) = ("og.html", include_str!("theme/shared/og.html"));
 /// How deep the `para` theme's navigation may go (a bar's, a menu's, a
 /// sidebar's sections in sections): one partial a level, as pandoc's
 /// templates expand a partial when the template is compiled, at every
@@ -126,34 +126,13 @@ fn nav_levels() -> Vec<(String, String)> {
         .collect()
 }
 
-/// bootblog4, the default: its style sheets in one file.
-const BOOTBLOG4: Theme = Theme {
-    name: "bootblog4",
-    templates: &[
-        ("page.html", include_str!("theme/bootblog4/page.html")),
-        SLIDY,
-        OG,
-    ],
-    assets: &[(
-        "assets/css/all-nocdn.css",
-        concat!(
-            include_str!("theme/bootblog4/bootstrap.css"),
-            include_str!("theme/bootblog4/rst_base.css"),
-            include_str!("theme/bootblog4/nikola_rst.css"),
-            include_str!("theme/bootblog4/code.css"),
-            include_str!("theme/bootblog4/theme.css"),
-            include_str!("theme/bootblog4/bootblog.css"),
-            include_str!("theme/bootblog4/custom.css"),
-        ),
-    )],
-};
 /// para, the small theme (`theme/para/README.md`).
 const PARA: Theme = Theme {
     name: "para",
     templates: &[
         ("page.html", include_str!("theme/para/page.html")),
         ("sidebar.html", include_str!("theme/para/sidebar.html")),
-        ("revealjs.html", include_str!("theme/para/revealjs.html")),
+        ("revealjs.html", include_str!("theme/slides/revealjs.html")),
         SLIDY,
         OG,
     ],
@@ -169,7 +148,7 @@ const INK: Theme = Theme {
     templates: &[
         ("page.html", include_str!("theme/ink/page.html")),
         ("sidebar.html", include_str!("theme/ink/sidebar.html")),
-        ("revealjs.html", include_str!("theme/para/revealjs.html")),
+        ("revealjs.html", include_str!("theme/slides/revealjs.html")),
         SLIDY,
         OG,
     ],
@@ -184,7 +163,7 @@ const INK: Theme = Theme {
 const REVEALJS: [(&str, &str); 8] = [
     (
         "assets/para-reveal.css",
-        include_str!("theme/para/para-reveal.css"),
+        include_str!("theme/slides/para-reveal.css"),
     ),
     (
         "assets/revealjs/dist/reset.css",
@@ -514,8 +493,7 @@ impl Site {
         let output = output_dir(&root, &config.site.output, options.output, trust)?;
 
         let builtin = match config.site.theme.as_ref().map(|t| t.to_str()) {
-            None | Some(Some("bootblog4")) => Some(&BOOTBLOG4),
-            Some(Some("para")) => Some(&PARA),
+            None | Some(Some("para")) => Some(&PARA),
             Some(Some("ink")) => Some(&INK),
             _ => None,
         };
@@ -536,6 +514,11 @@ impl Site {
             }
             (None, t) => {
                 let t = t.as_ref().expect("a theme");
+                if t.as_os_str() == "bootblog4" && !root.join(t).is_dir() {
+                    return Err(Error(
+                        "theme: bootblog4 is no longer built in: use `para` (the default) or `ink`, or a directory of the site's own".into(),
+                    ));
+                }
                 let dir = confined(&root, &root.join(t), trust)?;
                 // a site's own theme carries its style sheets, scripts and
                 // fonts in its `assets/`, written to the output's `assets/`
@@ -1290,7 +1273,7 @@ impl Site {
     /// with a gallery (`galleries`).
     fn assets(&self, galleries: bool) -> impl Iterator<Item = &(&'static str, &'static str)> {
         let decks = self.profiles.values().any(|p| p.writer == "revealjs");
-        let reveal = (decks && self.para()).then_some(&REVEALJS[..]);
+        let reveal = decks.then_some(&REVEALJS[..]);
         // the lightbox, in a site with a gallery: a site's own theme links
         // it as the built-in ones do (`assets/photoswipe/`)
         let lightbox = galleries.then_some(&PHOTOSWIPE[..]);
