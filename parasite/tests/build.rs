@@ -2631,6 +2631,14 @@ fn translations() {
     let converted = if cfg!(feature = "opencc") { 2 } else { 1 };
     let s = f.open(Trust::Untrusted).unwrap().build().unwrap();
     assert_eq!(Stats { search: 0, ..s }, stats(1, converted, converted));
+    // a page is searched by the text of its written versions too: a change
+    // to one makes the index again (and only the index)
+    post(
+        "posts/c/x.EN.md",
+        "---\ntitle: Chinese\ndate: 2001-01-01\n---\n\nHan, changed.\n",
+    );
+    let s = f.open(Trust::Untrusted).unwrap().build().unwrap();
+    assert_eq!(s.search > 0, cfg!(feature = "search"), "{s:?}");
 }
 
 #[test]
