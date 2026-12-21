@@ -909,6 +909,22 @@ widths and the image's own size in AVIF last. A page's preview image
 (`image:`: listings, Open Graph) is its 1200 px rung where there is one,
 never AVIF.
 
+**A listing's cards.** A listing's `grid` item carries, besides its
+`image` (the preview), the card's `image-srcset` (the rungs up to 1200 px,
+the preview on top; or, for an image narrower than that, its rungs and
+itself), `image-avif` (the same widths in AVIF, made with the page's),
+`image-sizes` (`[images.sizes] card`) and `image-width`/`image-height`
+(as shown), for a site's own template to write its card's `<img>` and
+`<picture>` with (README has the markup). Variables, not a finished
+`<img>`: the template keeps its class, `alt` and wrapping, and pandoc
+escapes them as any other. `para` and `ink` show no cards ("Decisions":
+no jumbotron); their `card` default is their column's `sizes` (a card in
+the column is no wider), a site's own theme's `100vw`. A page in no HTML
+profile has its card's set made for the listings (no more of its image).
+Open Graph's image and the feed's keep the one URL. In an editor's
+`update`, a card names a set only where all of it is made, as a page
+does.
+
 **Names.** A derivative is beside its image in the output,
 `photo.800w.1a2b3c4d5e.jpg`: the width and ten hex digits of its cache
 key, so a new image or setting is a new URL (no stale browser cache).
@@ -949,11 +965,19 @@ image's share (one larger image takes it all, alone).
 system's library path, then `$CONDA_PREFIX/lib`, then (macOS)
 `/opt/homebrew/lib`; never from the site. Version 1.x is required, and
 the AOM encoder is asked for by name (conda-forge's libavif also links
-rav1e and SVT-AV1). Missing either library: one warning, JPEG alone. No
-`-sys` crate (nothing to build) and no program started. libavif sees only
-pixels para.site decoded, never a site's bytes. Only a JPEG gets AVIF
-copies: a PNG is a screenshot or a drawing, and stays lossless. 8-bit
-YUV 4:2:0, full range, BT.709 primaries, sRGB transfer, BT.601 matrix.
+rav1e and SVT-AV1). Missing either library: one warning, JPEG and PNG
+alone. No `-sys` crate (nothing to build) and no program started. libavif
+sees only pixels para.site decoded, never a site's bytes. 8-bit, full
+range, BT.709 primaries, sRGB transfer, BT.601 matrix. A JPEG's AVIF is
+YUV 4:2:0 at `avif-quality` (60). A PNG's (a plot, a screenshot, a
+drawing) keeps its PNG rungs as the fallback, lossless, and has AVIF too:
+YUV 4:4:4, as a subsampled chroma blurs thin coloured
+lines and coloured text, at its own `avif-png-quality` (80, measured
+below), and its alpha, where any pixel is not opaque, in libavif's alpha
+plane (RGBA given to `avifImageRGBToYUV`, straight alpha:
+`alphaPremultiplied` false on both images; an alpha all opaque is
+dropped first), at the same quality. The cache key and name of a PNG's
+AVIF hold its quality and `444`, so a JPEG's AVIFs were not made again.
 
 **Trust.** An image is read inside the site only (as any media file) and
 decoded in-process by safe Rust crates (`image`, `zune-jpeg`, `png`)
@@ -1008,6 +1032,47 @@ Sizes: a 6 MB photo's rungs are 12, 37, 103 and 224 KB as JPEG, and 5,
 noise makes these larger than a camera's). PNG compression was measured
 on a screenshot: `Fast` 17 to 50% larger than `Default`, `Best` 1 to 2%
 larger and slower, so `Default`.
+
+**A PNG's AVIF** (measured 2026-12-21, the same machine, libavif 1.4.2
+with libaom 3.15.3, speed 6). Two sets: 9 generated images (matplotlib at
+300 dpi, 3720 × 2100: thin lines, the same on a transparent background,
+4000-point scatter, bars with labels and hatching, a noisy heatmap with
+contours, 12 small panels with maths, overlapping histograms on a
+transparent background; and two 2560 × 1600 mock screenshots, light and
+dark, text and flat panels), and 24 real deck plots (matplotlib, about
+3800 px wide, 100 to 1650 KB, mostly few colours). Each AVIF was decoded
+by libavif and scored by SSIMULACRA 2 (the `ssimulacra2` crate) against
+the lossless PNG rung of its width, a transparent one composited on white
+and on black (the lower kept). SSIMULACRA 2's scale: 70 high quality, 80
+not told apart side by side at 1:1, 85 not told apart flipping at 1:1, 90
+not even from close. Bytes are against what the page serves at that
+width: the PNG rung, or the image when the rung weighs more.
+
+| quality | lowest score | median | AVIF/PNG bytes, 800 px | 1600 px | whole |
+|--------:|-------------:|-------:|-----------------------:|--------:|------:|
+| 50 | 65.6 | 78.8 | 0.12 / 0.23 | 0.13 / 0.42 | — |
+| 60 | 75.6 | 84.7 | 0.15 / 0.29 | 0.16 / 0.52 | — |
+| 70 | 81.8 | 87.8 | 0.18 / 0.34 | 0.20 / 0.62 | 0.24 / 0.74 |
+| 75 | 83.7 | 88.5 | 0.20 / 0.37 | 0.21 / 0.66 | — |
+| **80** | **85.4** | 89.3 | 0.22 / 0.41 | 0.24 / 0.73 | 0.29 / 0.84 |
+| 85 | 86.8 | 89.8 | 0.24 / 0.44 | 0.26 / 0.79 | — |
+| 90 | 88.3 | 91.2 | 0.29 / 0.53 | 0.31 / 0.95 | — |
+
+(Scores over both sets and both widths; bytes as the sums' ratio,
+generated / real.) 80 is the lowest quality whose every image scores 85 or
+more: no loss seen flipping at 1:1, thin lines and small text included
+(checked by eye on crops at 2×, where 60 too looked the same). Per image
+at 80, the real plots' AVIF is 0.17 to 0.31 of the PNG at 480 px, 0.22 to
+0.55 at 800, 0.23 to 0.94 at 1200, 0.23 to 1.33 at 1600 (16 of 24
+heavier) and 0.28 to 1.43 for the whole image (18 of 24 heavier): a plot
+of few colours at 3800 px is some 140 KB as PNG, and its 1600 px AVIF
+150 to 180 KB. The generated set's never weighs more (0.11 to 0.63). At
+70 the heavier ones are 8 of 24 at 1600 px and 18 of 24 whole, for a
+lowest score of 81.8. An AVIF is listed whatever it weighs: the pages are
+written before the pixels, and which AVIF loses is known only once made.
+Encoding at 80 took about 0.2 s (480 px) to 2 s (the whole 3800 px
+image) a task on 32 busy threads; a JPEG's AVIF of the same size costs
+about as much.
 
 ## Listings
 
@@ -1327,6 +1392,9 @@ What is not built yet, one line each, with why it waits.
 - A notebook previewed from Jupytext's Markdown: needs that conversion in Rust; until then an editor previews the saved notebook.
 - `resource` finds a page in another language (`x/index.fr.html`) only once a build placed it.
 - `open` writes a built-in theme's templates to the cache again: an editor opening a site while `para build` uses the same cache may fail that build once (an editor may give its own cache, `Options::cache`, at the cost of the last build's records).
+- A PNG's AVIF rung that weighs more than its PNG (a plot of few colours at 1600 px and over, "Images") is still listed: leaving it out needs its size before the page is written, so either the pixels before the pages or a page fixed after the stage.
+- A page's preview at the top of its content (`show-image`) is the one 1200 px image, with no `srcset`: the cards have one; the same variables would serve it.
+- Slidy (HTML4) decks' images and a notebook's output images have no `srcset`: a deck's images are pandoc's slidy markup, a notebook's outputs are not Markdown images.
 - A gallery's picture replaced under the same name keeps the size the page read until the page is read again (the folder's listing did not change); a JPEG's EXIF orientation is not read, so a rotated photograph opens in the lightbox at the wrong shape.
 
 ## Decisions

@@ -88,9 +88,9 @@ pub struct Images {
     /// and `loading="lazy"`).
     #[serde(default = "yes")]
     pub resize: bool,
-    /// AVIF as well, in a `<picture>` over the JPEG (a JPEG's copies only;
-    /// needs libavif and libaom where the site is built: without them, one
-    /// warning and JPEG alone).
+    /// AVIF as well, in a `<picture>` over the JPEG or PNG copies (needs
+    /// libavif and libaom where the site is built: without them, one
+    /// warning and JPEG and PNG alone).
     #[serde(default)]
     pub avif: bool,
     /// The ladder, in pixels, ascending; an image narrower than the second
@@ -100,9 +100,13 @@ pub struct Images {
     /// A JPEG copy's quality, 1–100.
     #[serde(default = "jpeg_quality")]
     pub jpeg_quality: u8,
-    /// An AVIF copy's quality, 0–100 (libavif's).
+    /// A JPEG's AVIF copy's quality, 0–100 (libavif's; 4:2:0).
     #[serde(default = "avif_quality")]
     pub avif_quality: u8,
+    /// A PNG's AVIF copy's quality, 0–100 (libavif's; 4:4:4, alpha kept: a
+    /// plot's thin lines and text).
+    #[serde(default = "avif_png_quality")]
+    pub avif_png_quality: u8,
     /// libaom's speed for AVIF, 0 (slowest, smallest) to 10.
     #[serde(default = "avif_speed")]
     pub avif_speed: u8,
@@ -129,6 +133,9 @@ pub struct ImageSizes {
     pub figure: Option<String>,
     /// A gallery's cell.
     pub gallery: Option<String>,
+    /// A listing's card: a page's preview in a template that shows the
+    /// listing's `grid` with its images.
+    pub card: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -586,6 +593,10 @@ fn jpeg_quality() -> u8 {
 
 fn avif_quality() -> u8 {
     60
+}
+
+fn avif_png_quality() -> u8 {
+    80
 }
 
 fn avif_speed() -> u8 {

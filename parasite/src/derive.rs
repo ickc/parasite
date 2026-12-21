@@ -9,8 +9,13 @@ use panir::{Attr, Block, Header, Inline, Link, MetaValue, RawBlock, Target};
 use quick_xml::escape::escape;
 
 use crate::config::SiteConfig;
+use crate::images::Card;
 use crate::record::{encode, href, out_file, page_dir, relative};
 use crate::{Document, Record};
+
+/// Where a preview image is shown instead of the image, by its place (its
+/// rung, DESIGN, "Images"), and what a listing's card shows of it.
+pub(crate) type Previews<'a> = (&'a BTreeMap<String, String>, &'a BTreeMap<String, Card>);
 
 /// A derived output: a page rendered with the site's template, or bytes.
 pub(crate) enum Derived {
@@ -27,12 +32,12 @@ pub(crate) fn post(r: &Record) -> bool {
 /// The derived outputs of a site, by URL, from its records; and the
 /// warnings (a post without a date is in no listing). `years` is the
 /// site's (the feed's copyright); `previews`, where a preview image is
-/// shown instead of the image, by its place (its rung, DESIGN, "Images").
+/// shown instead of the image, and its cards ([`Previews`]).
 pub(crate) fn derive<'a>(
     records: impl Iterator<Item = &'a Record>,
     site: &SiteConfig,
     years: &str,
-    previews: &BTreeMap<String, String>,
+    previews: Previews,
     warnings: &mut Vec<String>,
 ) -> Vec<(String, Derived)> {
     let records: Vec<&Record> = records.collect();
@@ -238,7 +243,7 @@ fn listing(
     title: &str,
     posts: &[&Record],
     site: &SiteConfig,
-    previews: &BTreeMap<String, String>,
+    previews: Previews,
 ) -> Vec<(String, Derived)> {
     if posts.len() <= site.newest {
         return vec![head(url, title, posts, site, previews, None, vec![])];
@@ -264,19 +269,47 @@ fn head(
     title: &str,
     posts: &[&Record],
     site: &SiteConfig,
-    previews: &BTreeMap<String, String>,
+    previews: Previews,
     older: Option<String>,
     body: Vec<Block>,
 ) -> (String, Derived) {
     let shown = &posts[..site.newest.min(posts.len())];
     let item = |r: &&Record| {
         // the preview where it is in the output (or a URL elsewhere)
-        let image = match r.files.get(&r.image) {
-            Some((out, _)) => relative(url, previews.get(out).unwrap_or(out)),
+        let out = r.files.get(&r.image).map(|f| &f.0);
+        let image = match out {
+            Some(out) => relative(url, previews.0.get(out).unwrap_or(out)),
             None if r.image.contains("://") => r.image.clone(),
             None => String::new(),
         };
         let mut m = panir::MetaFields::new();
+        // its card: `srcset`s, size and `sizes`, for a template's <img>
+        if let Some(c) = out.and_then(|o| previews.1.get(o)) {
+            let set = |set: &[(String, u32)]| {
+                let all: Vec<String> = set
+                    .iter()
+                    .map(|(o, w)| format!("{} {w}w", relative(url, o).replace(',', "%2C")))
+                    .collect();
+                all.join(", ")
+            };
+            let fields = [
+                ("image-srcset", set(&c.srcset)),
+                ("image-avif", set(&c.avif)),
+                (
+                    "image-sizes",
+                    if c.srcset.is_empty() {
+                        String::new()
+                    } else {
+                        c.sizes.clone()
+                    },
+                ),
+                ("image-width", c.width.to_string()),
+                ("image-height", c.height.to_string()),
+            ];
+            for (key, v) in fields.into_iter().filter(|f| !f.1.is_empty()) {
+                m.insert(key.into(), s(&v));
+            }
+        }
         for (key, v) in [
             ("url", relative(url, &r.url)),
             ("title", r.title.clone()),
