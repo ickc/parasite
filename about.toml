@@ -10,6 +10,10 @@ accepted = [
     "BSD-2-Clause",
     "BSD-3-Clause",
     "BlueOak-1.0.0",
+    # jpeg-encoder's (its part from the IJG's libjpeg: a notice to keep)
+    "IJG",
+    # libloading's (MIT-like)
+    "ISC",
     "MIT",
     "MPL-2.0",
     "Unicode-3.0",

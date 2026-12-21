@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use parasite::{Checked, Options, Site, Trust};
 
 const USAGE: &str = "\
-usage: para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE]
+usage: para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE] [-j N]
        para check [DIR] [--all] [--sandbox] [-o OUTPUT] [--config FILE]
        para preview PAGE [DIR] [--sandbox] [-o FILE] [--config FILE]
        para trust [DIR]
@@ -18,7 +18,9 @@ usage: para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE]
 DIR is the site directory (default: the working directory). A site is built
 untrusted unless `para trust` recorded it; --sandbox builds it untrusted
 whatever the record says. -o writes the pages there instead of the config's
-output; --config reads that file instead of the site's parasite.toml. check reads
+output; --config reads that file instead of the site's parasite.toml; -j (--jobs)
+runs N threads instead of the config's [build] jobs (default: the processors
+this process may use, its CPU affinity and cgroup quota counted). check reads
 the HTML files the last build wrote (build first); --all, every HTML file
 in the output but the site's static files. preview writes the HTML page of
 the source PAGE, as a build would make it, to standard output (-o: to FILE),
@@ -38,13 +40,20 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
     let mut args = args.into_iter();
     let command = args.next().unwrap_or_default();
     let (mut dir, mut sandbox, mut output, mut config) = (None, false, None, None);
-    let (mut all, mut page) = (false, None);
+    let (mut all, mut page, mut jobs) = (false, None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--sandbox" => sandbox = true,
             "--all" if command == "check" => all = true,
             "-o" | "--output" => output = Some(PathBuf::from(args.next().ok_or("-o: no directory given")?)),
             "--config" => config = Some(PathBuf::from(args.next().ok_or("--config: no file given")?)),
+            "-j" | "--jobs" => {
+                let n = args.next().ok_or("--jobs: no number given")?;
+                jobs = Some(
+                    n.parse::<usize>()
+                        .map_err(|_| format!("--jobs: {n}: not a number"))?,
+                );
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(ExitCode::SUCCESS);
@@ -67,6 +76,7 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
             output: output.clone().filter(|_| command != "preview"),
             cache: None,
             config: config.clone(),
+            jobs,
             ..Options::default()
         };
         let site = Site::open(&dir, trust, options).map_err(|e| e.to_string())?;
@@ -82,8 +92,8 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
             let s = built.map_err(|e| e.to_string())?;
             let mode = format!("{trust:?}").to_lowercase();
             eprintln!(
-                "{mode}: read {}, rendered {}, wrote {}; search wrote {}",
-                s.read, s.render, s.write, s.search
+                "{mode}: read {}, rendered {}, wrote {}; search wrote {}; images made {}, copied {}",
+                s.read, s.render, s.write, s.search, s.resized, s.derivatives
             );
         }
         "check" => {

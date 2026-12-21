@@ -9,7 +9,7 @@ repository.workspace = true
 authors.workspace = true
 
 [features]
-default = ["libpandoc", "subprocess", "search", "opencc"]
+default = ["libpandoc", "subprocess", "search", "opencc", "avif"]
 # pandoc in this process, through libpandoc-rs (DESIGN, "Engine"): the
 # engine there is unless the builder gives its own (`Options::engine`); off
 # for a build that must not carry pandoc (an App Store application, whose
@@ -28,6 +28,10 @@ search = ["dep:pagefind", "dep:tokio"]
 # pages converted by OpenCC (`[translations] convert`, DESIGN, "Translations"):
 # off for a lite build, where a site asking gets one warning and no such page
 opencc = ["dep:ferrous-opencc"]
+# AVIF (`[images] avif`, DESIGN, "Images"): libavif's C library loaded at run
+# time (`dlopen`), with our own thin binding; off, a site asking gets one
+# warning and its JPEG rungs alone
+avif = ["dep:libloading"]
 
 [dependencies]
 libpandoc = { workspace = true, optional = true }
@@ -52,6 +56,17 @@ pagefind = { version = "1.6", default-features = false, features = ["extended"],
 tokio = { version = "1", features = ["rt", "fs", "io-util"], optional = true }
 # OpenCC in Rust, its dictionaries embedded (Traditional to Simplified only)
 ferrous-opencc = { version = "0.4", default-features = false, features = ["t2s-conversion"], optional = true }
+# responsive images (DESIGN, "Images"), pure Rust: JPEG and PNG decoded (and
+# PNG written), no threads of their own (the build's pool runs one task a core)
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+# Lanczos3, SIMD where the processor has it; no rayon (one core a task)
+fast_image_resize = { version = "6.2", default-features = false, features = ["std", "image"] }
+# JPEG q80, SIMD where the processor has it
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+# an embedded ICC profile converted to sRGB (Firefox's colour management)
+qcms = "0.3"
+# libavif's shared library, opened at run time (the `avif` feature)
+libloading = { version = "0.9", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

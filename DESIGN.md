@@ -844,13 +844,11 @@ only; untrusted, inside the site); not there, it is the page's error.
   A picture opens over the page; arrows go through the gallery, Escape
   closes it, the focus back on its link. 14 KB of script and 7 KB of style
   on such a page, and 53 KB more when a picture is first opened.
-- **Thumbnails** are the pictures themselves, sized by the style sheet:
-  para.site has no image step (no library resizes a picture), so none is
-  made. A page of 100 pictures is about 20 KB of HTML (some 200 bytes a
-picture with a camera's file names), and the pictures
-  the reader scrolls to, lazily, at full size: 100 phone photographs of
-  3 MB are 300 MB scrolled to the end. Thumbnails made at the build wait
-  in "Later".
+- **Thumbnails** are the pictures' smaller copies ("Images"): a
+  gallery's `sizes` is a column's share (`para`: 12rem), so a reader's
+  browser takes the 480 px copy of a photograph, lazily, not the picture;
+  the lightbox opens the picture itself. Without resizing, 100 phone
+  photographs of 3 MB are 300 MB scrolled to the end.
 - **The graph.** The folder is one of the page's inputs, as an included
   file is: its stat is checked with them each build, and its listing
   (its entries' names) is in the page's read key. So a picture added or
@@ -872,6 +870,144 @@ change, a new file or one removed reads, renders and writes its folder's
 pages and nothing else (`folder_metadata_and_page_filters`).
 `shift-heading-level-by` (negative) then makes the first heading at that
 level the title and lifts the rest.
+
+## Images
+
+A page's images are sized for the reader's screen: smaller copies
+(derivatives) in a `srcset`, made once and kept in the cache. The config
+is `[images]` and `[build] jobs` (README, "Images"); the code is
+`src/images.rs` (the plan, the HTML, the stage), `src/pixels.rs` (decode,
+resize, encode) and `src/avif.rs` (libavif, loaded at run time).
+
+**What is resized.** A Markdown image (`Inline::Image`, so also a
+gallery's pictures and a figure's) of a local, still JPEG or PNG that is
+at least the ladder's second width (800 by default) wide. Its rungs are
+the ladder's widths below its own width, never larger, with the image
+itself last; an author's width in pixels (`{width=300px}`) stops the
+ladder at the first width of at least twice that. Every local raster image
+a Markdown page shows gets `width` and `height` (as shown: EXIF
+orientations 5 to 8 swap them; not when the author gave either) and
+`loading="lazy"`. GIFs (an animated one would lose its frames), animated
+PNGs, SVGs, remote images and raw HTML's `<img>` are left as they are.
+
+**The plan reads headers only.** At each build, before the pages, every
+image a page shows is stat'd; a changed one (size or time) is read once
+for its header (size, orientation, animation) and its hash (BLAKE3), kept
+in the index (`Index.images`). A page's render key holds how each of its
+images is shown (the rungs, the hash), so a changed image renders the
+pages showing it and nothing else. The pages never wait on pixels.
+
+**The HTML** (HTML profiles only, as pandoc 3.15 writes them: its figure,
+caption and alt kept). `srcset` lists the rungs by width (`w`); `sizes`
+says how wide the image is shown, from the theme by where it is: in the
+text, in a figure, in a gallery (`para`: `(max-width: 48rem) calc(100vw -
+2rem), 46rem`, a gallery's `(max-width: 48rem) 50vw, 12rem`; `ink`'s by
+its 38rem column; a site's own theme `100vw` unless `[images.sizes]` says);
+an author's pixel width is its own `sizes`. With AVIF, the `<img>` is
+wrapped in `<picture>` with a `<source type="image/avif">` of the same
+widths and the image's own size in AVIF last. A page's preview image
+(`image:`: listings, Open Graph) is its 1200 px rung where there is one,
+never AVIF.
+
+**Names.** A derivative is beside its image in the output,
+`photo.800w.1a2b3c4d5e.jpg`: the width and ten hex digits of its cache
+key, so a new image or setting is a new URL (no stale browser cache).
+
+**The stage**, after the pages are written: one task per (image, width,
+format) not already in the output (by key and stamp) or the cache,
+largest image first (the longest tasks start first, the small ones fill
+in), each on one thread of the build's pool (`[build] jobs`, `-j`, by
+default `available_parallelism`, which reads the CPU affinity and, on
+Linux, a cgroup's CPU quota: `taskset -c 0-3` gives 4), with no threads of
+its own (libaom is told one thread). A task decodes the image, resizes in
+its stored orientation (Lanczos3, `fast_image_resize`, no sharpening),
+applies the orientation, converts an ICC profile to sRGB (qcms; skipped
+when it is sRGB already), and encodes: JPEG (`jpeg-encoder`, quality 80,
+progressive, optimised Huffman tables), PNG (the `image` crate's default
+compression and adaptive filters; transparency kept), or AVIF. No
+metadata is written. A JPEG or PNG rung that would weigh more than the
+image is the image's bytes (a flat screenshot: Lanczos's soft edges
+compress worse than its hard ones). A derivative is written into the cache
+(`cache/images/xx/`) whole, then copied into the output; a rebuild with
+nothing changed decodes nothing (`images_have_rungs_made_once`), and a
+derivative deleted from the output is copied again. The cache key holds
+the image's hash, the width, the format, its quality (and AVIF's speed),
+the algorithm's version (`pixels::ALGORITHM`), and for AVIF libavif's and
+libaom's versions. Derivatives no longer wanted are removed from the
+output, and from the cache by a build that resizes (AVIF ones kept while
+AVIF is off, so turning it back on costs nothing).
+
+**Caps, measured** (below). An image over 200 million pixels is not
+decoded: an error each build names it, and its page shows it as it is.
+The decoder's allocation limit is 8 bytes a pixel of that. A budget of
+400 million decoded pixels in flight at once makes a task wait for its
+image's share (one larger image takes it all, alone).
+
+**AVIF** is libavif's C API through our own few declarations
+(`src/avif.rs`), the library loaded with `libloading` when a build with
+`avif = true` starts: `libavif.so.16` (macOS `libavif.16.dylib`) from the
+system's library path, then `$CONDA_PREFIX/lib`, then (macOS)
+`/opt/homebrew/lib`; never from the site. Version 1.x is required, and
+the AOM encoder is asked for by name (conda-forge's libavif also links
+rav1e and SVT-AV1). Missing either library: one warning, JPEG alone. No
+`-sys` crate (nothing to build) and no program started. libavif sees only
+pixels para.site decoded, never a site's bytes. Only a JPEG gets AVIF
+copies: a PNG is a screenshot or a drawing, and stays lossless. 8-bit
+YUV 4:2:0, full range, BT.709 primaries, sRGB transfer, BT.601 matrix.
+
+**Trust.** An image is read inside the site only (as any media file) and
+decoded in-process by safe Rust crates (`image`, `zune-jpeg`, `png`)
+under the caps above, trusted or not: decoding is not sandboxed.
+
+**The editor.** `update` reads no image and makes nothing: a page names
+the rungs the last build made (all of an image's, or none), so an update
+renders no page a build would not. A `preview` shows the images as
+written. `para build` makes them.
+
+**Measured** (2026-12-21, Ryzen 9 9950X, 16 cores, 32 threads, 60 GB, the
+load average 1 to 10 from other work; release build; `/usr/bin/time`'s
+peak resident size; generated photo-like JPEGs, quality 92, of 4000 × 3000
+(one with EXIF orientation 6) and 1000 × 750, and flat PNG screenshots of
+2560 × 1600). A page-only build of the same set (resizing off) took 0.08
+s and 258 MB, so the differences are the stage's.
+
+The set of 8 + 8 + 4 images (64 derivatives, 128 with AVIF), cold:
+
+| jobs | JPEG/PNG | peak  | with AVIF | peak   |
+|-----:|---------:|------:|----------:|-------:|
+|    1 |   1.84 s | 258 MB |   51.4 s | 452 MB |
+|    8 |   0.35 s | 739 MB |    6.9 s | 2.2 GB |
+|   16 |   0.28 s | 1.2 GB |    5.6 s | 2.6 GB |
+|   32 |   0.29 s | 2.0 GB |    5.8 s | 3.2 GB |
+
+The warm rebuild: 0.01 s, 70 MB, no image decoded. With AVIF, 16 jobs or
+more wait on the longest task, a 4000 × 3000 AVIF (about 5 s on one
+thread). With more work, 32 photos of 4000 × 3000 with AVIF (288
+derivatives): 13.3 s on 16 jobs (4.1 GB), 10.1 s on 32 (7.8 GB): SMT gives
+libaom a third more, so the default is the logical processors, not the
+cores. The budget at 200 million pixels made 32 jobs 15.7 s (it held them
+to 16 tasks, spread over SMT siblings); at 100 million, 27.8 s; at 400
+million it never waits for these.
+
+One image alone (jobs 1):
+
+| pixels | JPEG rungs | peak   | with AVIF | peak   |
+|-------:|-----------:|-------:|----------:|-------:|
+|  25 M  |    0.41 s  | 309 MB |   11.6 s  | 696 MB |
+|  50 M  |    0.77 s  | 414 MB |   22.7 s  | 1.2 GB |
+| 100 M  |    1.46 s  | 605 MB |   45.0 s  | 2.2 GB |
+| 200 M  |    2.88 s  | 985 MB |   90.0 s  | 4.1 GB |
+
+So the whole-image AVIF costs some 19 bytes a pixel and a JPEG rung some
+3.5; 200 million pixels (a phone's largest photo) is the cap: 4 GB and 90
+s, slow but done. The budget's worst case, four 100-million-pixel AVIFs
+at once, is about 7.6 GB; a smaller machine gives fewer `--jobs`.
+
+Sizes: a 6 MB photo's rungs are 12, 37, 103 and 224 KB as JPEG, and 5,
+13, 47 and 133 KB as AVIF; its whole AVIF 2.6 MB (the generated photos'
+noise makes these larger than a camera's). PNG compression was measured
+on a screenshot: `Fast` 17 to 50% larger than `Default`, `Best` 1 to 2%
+larger and slower, so `Default`.
 
 ## Listings
 
@@ -1184,7 +1320,6 @@ What is not built yet, one line each, with why it waits.
 - A conda package of `para` on pandoc-forge (its libpandoc and the programs as dependencies): from a tagged release, by the channel's owner.
 - `libpandoc.wasm` found relative to the executable by libpandoc-rs itself, which would retire the launcher.
 - Hooks (a program a site runs before or after a build) are not run: see "Decisions".
-- A gallery's thumbnails made at the build (smaller files, a `srcset`): wants an image library; the pictures sized by the style sheet serve so far.
 - A gallery's captions from a file in its folder: no site has one; the file's name is the `alt`.
 - A preview's images in the cache (`preview/`) are never pruned: one file per distinct image previewed; deleting the cache is safe.
 - A preview's sidebar and fetched menus: none (`resource` gives no `assets/sidebar.html`); one render each from the last build's records would make them, when an editor wants them.

@@ -70,6 +70,73 @@ pub struct Config {
     /// of a page's front matter and its `path` (DESIGN, "Listings").
     #[serde(default)]
     pub listing_templates: BTreeMap<String, PathBuf>,
+    /// Responsive images (DESIGN, "Images").
+    #[serde(default)]
+    pub images: Images,
+    /// How the build runs.
+    #[serde(default)]
+    pub build: Build,
+}
+
+/// Responsive images: each Markdown image of a local JPEG or PNG made at
+/// the ladder's widths below its own, and shown by `srcset` (DESIGN,
+/// "Images").
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Images {
+    /// Make the smaller copies (off: each image as it is, with its size
+    /// and `loading="lazy"`).
+    #[serde(default = "yes")]
+    pub resize: bool,
+    /// AVIF as well, in a `<picture>` over the JPEG (a JPEG's copies only;
+    /// needs libavif and libaom where the site is built: without them, one
+    /// warning and JPEG alone).
+    #[serde(default)]
+    pub avif: bool,
+    /// The ladder, in pixels, ascending; an image narrower than the second
+    /// is left as it is.
+    #[serde(default = "widths")]
+    pub widths: Vec<u32>,
+    /// A JPEG copy's quality, 1–100.
+    #[serde(default = "jpeg_quality")]
+    pub jpeg_quality: u8,
+    /// An AVIF copy's quality, 0–100 (libavif's).
+    #[serde(default = "avif_quality")]
+    pub avif_quality: u8,
+    /// libaom's speed for AVIF, 0 (slowest, smallest) to 10.
+    #[serde(default = "avif_speed")]
+    pub avif_speed: u8,
+    /// `sizes` by where an image is, instead of the theme's (a site's own
+    /// theme: its column).
+    #[serde(default)]
+    pub sizes: ImageSizes,
+}
+
+impl Default for Images {
+    fn default() -> Self {
+        toml::from_str("").expect("every field has a default")
+    }
+}
+
+/// `sizes` by where an image is shown; none: the theme's (the window's
+/// width for a site's own).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct ImageSizes {
+    /// In the text.
+    pub body: Option<String>,
+    /// In a figure.
+    pub figure: Option<String>,
+    /// A gallery's cell.
+    pub gallery: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Build {
+    /// Threads (`para --jobs` over it); default: the processor's cores
+    /// this process may use.
+    pub jobs: Option<usize>,
 }
 
 /// The repository a site's pages are from: links to each page's source
@@ -507,4 +574,20 @@ fn newest() -> usize {
 
 fn rss() -> String {
     "rss.xml".into()
+}
+
+fn widths() -> Vec<u32> {
+    vec![480, 800, 1200, 1600]
+}
+
+fn jpeg_quality() -> u8 {
+    80
+}
+
+fn avif_quality() -> u8 {
+    60
+}
+
+fn avif_speed() -> u8 {
+    6
 }

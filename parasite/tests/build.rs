@@ -133,7 +133,7 @@ fn stats(read: usize, render: usize, write: usize) -> Stats {
         read,
         render,
         write,
-        search: 0,
+        ..Stats::default()
     }
 }
 
@@ -803,7 +803,7 @@ fn a_gallery_from_a_folder() {
         assert!(page.contains(r#"<div id="pics" class="gallery">"#), "{page}");
         let (said, a, b) = (
             page.find("The summer’s.").unwrap(),
-            page.find(r#"<a href="../media/photos/a-1.JPG.png" data-pswp-width="30" data-pswp-height="40"><img src="../media/photos/a-1.JPG.png" loading="lazy" alt="a 1.JPG" /></a>"#),
+            page.find(r#"<a href="../media/photos/a-1.JPG.png" data-pswp-width="30" data-pswp-height="40"><img src="../media/photos/a-1.JPG.png" loading="lazy" width="30" height="40" alt="a 1.JPG" /></a>"#),
             page.find(r#"alt="b 2""#),
         );
         assert!(a.is_some_and(|a| said < a) && a < b, "{page}");
@@ -1673,7 +1673,7 @@ fn both_themes_build_the_a11y_fixture() {
         assert_eq!(f.out("img/card.svg").len(), 184);
         // a gallery, its pictures copied by reference, its lightbox loaded
         assert!(
-            home.contains(r#"<a href="../img/gallery/2-fields.png" data-pswp-width="64" data-pswp-height="96"><img src="../img/gallery/2-fields.png" loading="lazy" alt="2 fields" /></a>"#),
+            home.contains(r#"<a href="../img/gallery/2-fields.png" data-pswp-width="64" data-pswp-height="96"><img src="../img/gallery/2-fields.png" loading="lazy" width="64" height="96" alt="2 fields" /></a>"#),
             "{home}"
         );
         assert!(f.site().join("output/img/gallery/3-sunset.png").is_file());

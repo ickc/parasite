@@ -24,7 +24,11 @@ pub(crate) type Dir<'a> = (&'a str, &'a str, bool);
 /// in the output of a `[media]` directory is found in that directory; an
 /// image elsewhere is given to `own` (its bytes and extension), whose
 /// name for it replaces its URL. Untrusted, a file is read inside the
-/// site only.
+/// site only. Also the images it shows, for their rungs ("Images"): each
+/// Markdown image found, by its URL in `doc` (its new name, if given
+/// one), and its `image` → the file in the site, and the widest rung its
+/// uses ask for ([`crate::images::need`]).
+#[allow(clippy::type_complexity)]
 pub(crate) fn find(
     doc: &mut Document,
     source: &str,
@@ -33,11 +37,19 @@ pub(crate) fn find(
     trust: Trust,
     dirs: &[Dir],
     mut own: impl FnMut(Vec<u8>, &str) -> Result<String>,
-) -> Result<BTreeMap<String, (String, String)>> {
+) -> Result<(
+    BTreeMap<String, (String, String)>,
+    BTreeMap<String, (String, u32)>,
+)> {
     let is_file = |p: &str| confined(root, &root.join(p), trust).is_ok_and(|p| p.is_file());
     let mut files = BTreeMap::new();
     let mut renamed = BTreeMap::new();
+    // each URL found: the file in the site, under the URL it has now, and
+    // what its Markdown images ask for
+    let mut paths: BTreeMap<String, (String, Option<u32>)> = BTreeMap::new();
+    let needs = needs(doc);
     let preview = doc.meta.get("image").map(|i| (panir::stringify(i), false));
+    let preview_url = preview.as_ref().map(|p| p.0.clone());
     for (url, image) in named(doc).into_iter().chain(preview) {
         let Some(path) = local(&url).map(decode) else {
             continue;
@@ -60,12 +72,14 @@ pub(crate) fn find(
                 {
                     let src = if by_ref { c.clone() } else { String::new() };
                     files.insert(url.clone(), (join(out, rest), src));
+                    paths.insert(url.clone(), (c.clone(), needs.get(&url).copied()));
                     break 'found;
                 }
                 if let Some(rest) = under(&c, out).filter(|_| by_ref)
                     && is_file(&join(dir, rest))
                 {
                     files.insert(url.clone(), (c.clone(), join(dir, rest)));
+                    paths.insert(url.clone(), (join(dir, rest), needs.get(&url).copied()));
                     break 'found;
                 }
             }
@@ -74,7 +88,9 @@ pub(crate) fn find(
                 let bytes = std::fs::read(&real).map_err(crate::files::io(&real))?;
                 let name = c.rsplit('/').next().unwrap_or_default();
                 let ext = name.rsplit_once('.').map_or("", |e| e.1).to_string();
-                renamed.insert(url.clone(), own(bytes, &ext)?);
+                let new = own(bytes, &ext)?;
+                paths.insert(new.clone(), (c.clone(), needs.get(&url).copied()));
+                renamed.insert(url.clone(), new);
                 break 'found;
             }
         }
@@ -82,7 +98,35 @@ pub(crate) fn find(
     if !renamed.is_empty() {
         rename(doc, &renamed);
     }
-    Ok(files)
+    // the images it shows: its Markdown images and its preview
+    let mut images = BTreeMap::new();
+    for (url, (path, need)) in paths {
+        let mut need = need;
+        if preview_url.as_ref() == Some(&url) {
+            need = Some(need.unwrap_or(0).max(crate::images::PREVIEW));
+        }
+        if let Some(n) = need {
+            images.insert(url, (path, n));
+        }
+    }
+    Ok((files, images))
+}
+
+/// Each Markdown image's URL in `doc` and the widest rung its uses ask for.
+fn needs(doc: &Document) -> BTreeMap<String, u32> {
+    struct Needs(BTreeMap<String, u32>);
+    impl Visit for Needs {
+        fn visit_inline(&mut self, x: &Inline) {
+            if let Inline::Image(i) = x {
+                let n = self.0.entry(i.target.url.to_string()).or_default();
+                *n = (*n).max(crate::images::need(&i.attr));
+            }
+            panir::walk_inline_ref(self, x);
+        }
+    }
+    let mut n = Needs(BTreeMap::new());
+    n.visit_pandoc(doc);
+    n.0
 }
 
 /// The URLs `doc` names, as written, and whether each is an image's.

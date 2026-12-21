@@ -26,11 +26,13 @@ pub(crate) fn post(r: &Record) -> bool {
 
 /// The derived outputs of a site, by URL, from its records; and the
 /// warnings (a post without a date is in no listing). `years` is the
-/// site's (the feed's copyright).
+/// site's (the feed's copyright); `previews`, where a preview image is
+/// shown instead of the image, by its place (its rung, DESIGN, "Images").
 pub(crate) fn derive<'a>(
     records: impl Iterator<Item = &'a Record>,
     site: &SiteConfig,
     years: &str,
+    previews: &BTreeMap<String, String>,
     warnings: &mut Vec<String>,
 ) -> Vec<(String, Derived)> {
     let records: Vec<&Record> = records.collect();
@@ -51,7 +53,15 @@ pub(crate) fn derive<'a>(
     if !posts.is_empty() {
         let older = (posts.len() > k).then(|| "archive/".to_string());
         let more = older.as_ref().map(|_| hook(Some("archive/"), false, &site.lang));
-        let front = head("", &site.title, &posts, site, older, more.into_iter().collect());
+        let front = head(
+            "",
+            &site.title,
+            &posts,
+            site,
+            previews,
+            older,
+            more.into_iter().collect(),
+        );
         out.push(script(front));
         let years = by_year(&posts);
         let links = years.keys().rev().map(|y| (format!("{y}/"), y.to_string()));
@@ -82,7 +92,7 @@ pub(crate) fn derive<'a>(
         for (kind, title, groups) in [("categories", "Categories", categories), ("tags", "Tags", tags)] {
             out.push(overview(&format!("{kind}/"), title, &groups, &site.lang));
             for (g, posts) in groups {
-                out.extend(listing(&format!("{kind}/{g}/"), g, &posts, site));
+                out.extend(listing(&format!("{kind}/{g}/"), g, &posts, site, previews));
             }
         }
     }
@@ -223,14 +233,20 @@ fn by_year<'a>(posts: &[&'a Record]) -> BTreeMap<&'a str, Vec<&'a Record>> {
 
 /// A category's or a tag's pages: its newest posts, and when it has
 /// more, links to a page a year (and those pages).
-fn listing(url: &str, title: &str, posts: &[&Record], site: &SiteConfig) -> Vec<(String, Derived)> {
+fn listing(
+    url: &str,
+    title: &str,
+    posts: &[&Record],
+    site: &SiteConfig,
+    previews: &BTreeMap<String, String>,
+) -> Vec<(String, Derived)> {
     if posts.len() <= site.newest {
-        return vec![head(url, title, posts, site, None, vec![])];
+        return vec![head(url, title, posts, site, previews, None, vec![])];
     }
     let years = by_year(posts);
     let links = years.keys().rev().map(|y| (format!("{y}/"), y.to_string()));
     let body = vec![list(links), hook(Some(""), false, &site.lang)];
-    let mut out = vec![script(head(url, title, posts, site, None, body))];
+    let mut out = vec![script(head(url, title, posts, site, previews, None, body))];
     for (y, posts) in &years {
         out.push(year_page(&format!("{url}{y}/"), &format!("{title}, {y}"), posts));
     }
@@ -248,6 +264,7 @@ fn head(
     title: &str,
     posts: &[&Record],
     site: &SiteConfig,
+    previews: &BTreeMap<String, String>,
     older: Option<String>,
     body: Vec<Block>,
 ) -> (String, Derived) {
@@ -255,7 +272,7 @@ fn head(
     let item = |r: &&Record| {
         // the preview where it is in the output (or a URL elsewhere)
         let image = match r.files.get(&r.image) {
-            Some((out, _)) => relative(url, out),
+            Some((out, _)) => relative(url, previews.get(out).unwrap_or(out)),
             None if r.image.contains("://") => r.image.clone(),
             None => String::new(),
         };

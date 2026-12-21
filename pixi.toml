@@ -18,3 +18,15 @@ pandoc-crossref = { version = "*", build = "pandoc3_15_*" }
 # a PDF profile's engine `typst` (a steered program: trusted sites only);
 # a note's PDF, made by Typst
 typst = "*"
+
+# AVIF's libraries for the tests (`[images] avif`, DESIGN, "Images"): libavif,
+# loaded at run time from CONDA_PREFIX/lib, encoding with libaom; libraries,
+# not programs. A site that turns AVIF on has the two in its own
+# environment. scripts/ci-local runs its AVIF tests in this one when pixi is
+# there (`pixi install -e avif`).
+[feature.avif.dependencies]
+libavif = "*"
+aom = "*"
+
+[environments]
+avif = { features = ["avif"], no-default-feature = true }
