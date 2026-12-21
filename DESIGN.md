@@ -188,6 +188,25 @@ Nodes, each a pure function with a key (a hash of its inputs) and a value:
   the listings make; `404.html` is in none) behind `sitemap.xml`, which
   `robots.txt` names (`Sitemap:`) unless the site has its own among its
   static files.
+- **The years are shown in place by script, from the pages that exist.**
+  `assets/listing.js` (written for every theme; a page that has it says
+  `listing-js`, which a site's own template turns into the script tag)
+  works where a `div.listing-js` is: under a front page, a category's or
+  a tag's page, a button fetches the next year's page (`archive/YYYY/`, as
+  written, the posts already shown left out) and shows its lists under
+  the posts; scrolling shows three years and then waits for the button,
+  so that the footer stays reachable and a reader with a keyboard is
+  not trapped. The archive is that and a filter: a box that loads the
+  years it has not shown and narrows every line by words (all of them, any
+  case, as a substring, so that Chinese works) of the line and of what the
+  line carries as `data-q` (subtitle, description, category, tags); the
+  categories' and the tags' overviews have the filter alone (they hold
+  every post). `?q=` fills it. No new output, no new input of any page: a
+  year's page is the one that already exists, so a build costs what it
+  did (a post's description changes its year page and the overviews, as
+  its title does). Without script a page is its lists and its links.
+  Content search is Pagefind's, not this. Tested in WebKit by
+  `scripts/listing/run` (not in CI: it needs podman).
 - **Nothing stamped on a page comes from the clock.** One value comes from
   the whole site, its years (`{years}`: a dated page's year, else the
   first to the last year of the site's dates); it is one derived value, a
@@ -565,6 +584,13 @@ own.
   5.3 KB (1.5 KB compressed).
 
 ### Decks
+
+A deck's template is not part of the site's theme. A profile's `template`
+names a file of the theme, else a built-in deck template (`slidy.html`,
+`revealjs.html`), so a site's own theme needs no copy of either; with no
+`template`, a `slidy` or `revealjs` writer takes its own, any other the
+theme's `page.html`. The built-in ones are written to the build's cache
+and that directory is one more the engine may read.
 
 - **slidy**: pandoc's writer and template (`theme/slides/slidy.html`, with a bar linking home and the page's other outputs), whichever the theme.
 - **reveal.js**: a profile whose writer is `revealjs` is pandoc's writer
@@ -957,7 +983,11 @@ matter is in the listing page's render key
   the page, once, at its own URL. Pagefind's `extended` build (ICU's word
   segmentation) is linked: without it Chinese and Japanese text is not split
   into words, and a word of a sentence is not found. Pagefind's files, its UI's among them, are in `pagefind/`. The
-  search page and the form in every page's header are the themes'. Chosen
+  search page and the form in every page's header are the themes'. The
+  search page is derived (`search/`) unless `page` names a source of the
+  site's (`page = "search.md"`): then its text, its written translations
+  (`search.en.md`) and its converted ones are the site's own, with the search
+  box after the text, as the graph's page. Chosen
   over running the `pagefind` program: no program gate, no file of the
   site's reaches it. Its cost: about 50 crates more and about 45 s more of
   a clean build.

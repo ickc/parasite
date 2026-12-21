@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# The listings' script (parasite/src/theme/shared/listing.js) in a browser:
+# a site of dated posts over several years, built with each built-in theme,
+# and check.cjs (older years in place, no post twice, the filter, `?q=`)
+# in Playwright's WebKit with no network, in one `podman run --rm`. Not in
+# scripts/ci-local nor CI: it needs podman and Playwright's image.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+IMAGE=mcr.microsoft.com/playwright:v1.65.1-noble
+OUT=target/listing
+
+if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
+    for d in .libpandoc/*/; do export LIBPANDOC_PREFIX="$PWD/$d"; done
+    export LIBPANDOC_WASM="${LIBPANDOC_WASM:-$PWD/.libpandoc/libpandoc.wasm}"
+fi
+cargo build -q -p para
+rm -rf "$OUT/site"
+mkdir -p "$OUT/site/posts"
+for year in 2021 2022 2023 2024 2025; do
+    for n in 1 2 3 4 5 6; do
+        printf -- '---\ntitle: Post %s-%s\ndate: %s-%02d-10\ndescription: About %s\ntags: [t%s, all]\ncategory: c%s\n---\n\nText.\n' \
+            "$year" "$n" "$year" "$n" "$([ "$n" = 3 ] && echo apples || echo pears)" "$((n % 2))" "$((n % 3))" \
+            > "$OUT/site/posts/p-$year-$n.md"
+    done
+done
+for theme in para ink; do
+    printf '[site]\ntitle = "Listings"\nnewest = 3\ntheme = "%s"\n\n[[collections]]\ndir = "posts"\nlisted = true\n' "$theme" > "$OUT/$theme.toml"
+    XDG_CACHE_HOME="$PWD/$OUT/cache-$theme" target/debug/para build "$OUT/site" \
+        --sandbox --config "$PWD/$OUT/$theme.toml" -o "$OUT/$theme"
+done
+podman run --rm --security-opt label=disable -v "$PWD/$OUT:/o:ro" -v "$PWD/scripts/listing:/s:ro" \
+    -v "$PWD/target/a11y/npm/node_modules:/n:ro" -e NODE_PATH=/n -w /s "$IMAGE" node check.cjs

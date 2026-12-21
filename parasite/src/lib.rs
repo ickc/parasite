@@ -194,6 +194,11 @@ const REVEALJS: [(&str, &str); 8] = [
         include_str!("theme/revealjs/dist/plugin/math.js"),
     ),
 ];
+/// The listings' script (`theme/shared/listing.js`): older years shown in
+/// place and a filter. Written for every theme; a page that has it says
+/// `listing-js`, and a site's own template links it.
+const LISTING: [(&str, &str); 1] = [("assets/listing.js", include_str!("theme/shared/listing.js"))];
+
 /// A gallery's lightbox, written into a site with a gallery: PhotoSwipe, a
 /// copy pinned (`theme/photoswipe/README.md`), and the script starting it.
 const PHOTOSWIPE: [(&str, &str); 4] = [
@@ -581,7 +586,9 @@ impl Site {
                 writer: p.writer.clone(),
                 engine: pdf.then_some(p.engine),
                 // (a PDF's: pandoc's own)
-                template: (!pdf).then(|| theme.join(&p.template)),
+                template: (!pdf)
+                    .then(|| deck_or_theme(&theme, &cache, &p.writer, p.template.as_deref()))
+                    .transpose()?,
                 file: p.file.clone(),
                 label: p.label.clone().unwrap_or_else(|| name.clone()),
                 css: p.css.clone(),
@@ -651,17 +658,19 @@ impl Site {
                 *field = Some(real);
             }
         }
+        // what the engine may read: the site, its theme, and the built-in
+        // deck templates a site's own theme falls back to
+        let mut dirs = vec![root.clone(), theme.clone()];
+        if cache.join("slides").is_dir() {
+            dirs.push(cache.join("slides"));
+        }
         let all = (reader.filters.iter())
             .chain(profiles.values().flat_map(|p| &p.filters))
             .chain(named.values());
         let engine: Box<dyn Engine> = match &options.engine {
-            Some(make) => (make.0)(vec![root.clone(), theme.clone()], &all.collect::<Vec<_>>())?,
+            Some(make) => (make.0)(dirs.clone(), &all.collect::<Vec<_>>())?,
             #[cfg(feature = "libpandoc")]
-            None => Box::new(Libpandoc::new(
-                vec![root.clone(), theme.clone()],
-                all,
-                options.programs.clone(),
-            )?),
+            None => Box::new(Libpandoc::new(dirs.clone(), all, options.programs.clone())?),
             #[cfg(not(feature = "libpandoc"))]
             None => {
                 drop(all);
@@ -1280,6 +1289,7 @@ impl Site {
         let own = self.builtin.map_or(&[][..], |t| t.assets).iter();
         own.chain(reveal.into_iter().flatten())
             .chain(lightbox.into_iter().flatten())
+            .chain(&LISTING)
     }
 
     /// The site's MathJax config as the script `MATHJAX` (none: no
@@ -1309,6 +1319,33 @@ impl Site {
         let page = &self.config.graph.as_ref()?.page;
         let mut ext = self.config.collections.iter().flat_map(|c| &c.ext);
         ext.any(|e| page.ends_with(e.as_str())).then_some(page)
+    }
+
+    /// A source's primary: itself, or (`x.en.md`) the one a written
+    /// translation is of (`x.md`).
+    fn primary(&self, path: &str) -> String {
+        lang::split(path, self.config.translations.keys()).map_or(path.into(), |p| p.0)
+    }
+
+    /// The search page if it is a source of the site's (`search.md`, with
+    /// its translations beside it), rather than para's own.
+    fn search_source(&self) -> Option<&str> {
+        let page = &self.config.search.as_ref()?.page;
+        let mut ext = self.config.collections.iter().flat_map(|c| &c.ext);
+        ext.any(|e| page.ends_with(e.as_str())).then_some(page)
+    }
+
+    /// The search page's URL: its source's page, or para's own.
+    fn search_url(&self) -> String {
+        let Some(s) = &self.config.search else {
+            return String::new();
+        };
+        match self.search_source() {
+            Some(p) => (self.index.sources.get(p))
+                .filter(|s| !s.record.draft)
+                .map_or(String::new(), |s| s.record.url.clone()),
+            None => s.page.clone(),
+        }
     }
 
     /// The post graph's page's URL (none: empty): its source's page, or
@@ -1535,7 +1572,12 @@ impl Site {
             derived.push(("index.html".into(), Derived::Bytes(html)));
         }
         #[cfg(feature = "search")]
-        if let Some(s) = &self.config.search {
+        if let Some(s) = self
+            .config
+            .search
+            .as_ref()
+            .filter(|_| self.search_source().is_none())
+        {
             let root = relative(&s.page, "");
             let css = format!("{root}pagefind/pagefind-ui.css");
             derived.push(raw_page(&s.page, "Search", search::page(&root), Some(css)));
@@ -2443,13 +2485,32 @@ impl Site {
             listing::place(&mut doc.blocks, &l.id, block);
         }
         // the post graph's page: the viewer after its content
-        if self.graph_source() == Some(path) {
+        if self.graph_source() == Some(self.primary(path).as_str()) {
             let text = viewer(&relative(&from, ""));
             let raw = panir::RawBlock {
                 format: "html".into(),
                 text: text.into(),
             };
             doc.blocks.push(panir::Block::RawBlock(Box::new(raw)));
+        }
+        // the search page's: the search box after its content
+        #[cfg(feature = "search")]
+        if self.search_source() == Some(self.primary(path).as_str()) {
+            let root = relative(&from, "");
+            let raw = panir::RawBlock {
+                format: "html".into(),
+                text: search::page(&root).into(),
+            };
+            doc.blocks.push(panir::Block::RawBlock(Box::new(raw)));
+            let css = meta(&format!("{root}pagefind/pagefind-ui.css"));
+            match doc
+                .meta
+                .entry("css".into())
+                .or_insert(MetaValue::MetaList(vec![]))
+            {
+                MetaValue::MetaList(l) => l.push(css),
+                other => *other = MetaValue::MetaList(vec![other.clone(), css]),
+            }
         }
         // a post's tags, linking to their pages
         if record.listed {
@@ -2748,8 +2809,8 @@ impl Site {
             variables.insert("graph".into(), "true".into());
             variables.insert("graph-page".into(), self.graph_url());
         }
-        if let Some(s) = &self.config.search {
-            variables.insert("search".into(), s.page.clone());
+        if self.config.search.is_some() {
+            variables.insert("search".into(), self.search_url());
         }
         // a page titled as the site is not "X – X"
         if title.as_deref() == Some(&site_title_text) {
@@ -3100,6 +3161,34 @@ fn raw_page(url: &str, title: &str, html: String, css: Option<String>) -> (Strin
         doc.meta.insert("css".into(), MetaValue::MetaList(vec![meta(&c)]));
     }
     (url, page)
+}
+
+/// A profile's template: the named file of the theme, else (a deck's, when
+/// the theme has none) the built-in one, written to the cache with the
+/// partial it uses. A profile with no `template` takes its writer's deck
+/// template, or the theme's `page.html`.
+fn deck_or_theme(theme: &Path, cache: &Path, writer: &str, named: Option<&str>) -> Result<PathBuf> {
+    let name = named.unwrap_or(match writer {
+        "slidy" => SLIDY.0,
+        "revealjs" => "revealjs.html",
+        _ => "page.html",
+    });
+    let mine = theme.join(name);
+    let decks: [(&str, &str); 3] = [
+        SLIDY,
+        ("revealjs.html", include_str!("theme/slides/revealjs.html")),
+        OG,
+    ];
+    if mine.exists() || !decks[..2].iter().any(|d| d.0 == name) {
+        return Ok(mine);
+    }
+    let dir = cache.join("slides");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(io(&dir))?;
+    for (n, text) in decks {
+        write_file(&dir.join(n), text.as_bytes())?;
+    }
+    Ok(dir.join(name))
 }
 
 fn meta(s: &str) -> MetaValue {
