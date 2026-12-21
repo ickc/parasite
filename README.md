@@ -142,7 +142,7 @@ GitHub CLI, `gh`).
 
 ```sh
 cargo build --release
-para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE]  # untrusted unless `para trust DIR`
+para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE] [-j N]  # untrusted unless `para trust DIR`
 para check [DIR] [--all]                                  # every page built parses as XML
 para preview PAGE [DIR] [-o FILE]                         # PAGE's HTML, as built, building nothing
 para trust [DIR]                                          # build DIR trusted from now on
@@ -152,17 +152,79 @@ para untrust [DIR]
 A site is a directory with a `parasite.toml`; the config's fields are in
 `parasite/src/config.rs` and explained in `DESIGN.md`.
 
+`-j N` (`--jobs`) runs N threads; else `[build] jobs` in the config; else
+the processors the process may use (Rust's `available_parallelism`: the
+CPU affinity, and a cgroup's CPU quota on Linux). `para build` ends with a
+line counting what it did, among them `images made N, copied M`: the
+image copies made by decoding (none when nothing changed) and copied into
+the output.
+
+### Images
+
+An image a Markdown page shows (`![alt](photo.jpg)`), a local still JPEG
+or PNG at least 800 pixels wide, gets smaller copies beside it in the
+output (`photo.480w.1a2b3c4d5e.jpg`: the width, and a hash of the image
+and the settings), named in a `srcset` with a `sizes` for where it is
+(the text, a figure, a gallery); every such image gets its `width` and
+`height` (as shown: its EXIF orientation applied) and `loading="lazy"`.
+The copies are made once and kept in the site's cache: a build with no
+image changed decodes nothing. A page's preview image (`image:` in the
+front matter, the Open Graph image) is its 1200-pixel copy. GIFs, SVGs,
+other formats, remote images and raw HTML's `<img>` are left as they are.
+An image over 200 million pixels is not decoded: an error names it.
+
+```toml
+[images]
+resize = true            # off: every image as it is (with its size and lazy loading)
+avif = false             # AVIF copies too, in a <picture>: see below
+widths = [480, 800, 1200, 1600]   # the copies' widths, ascending; narrower than the second: left as it is
+jpeg-quality = 80        # 1–100
+avif-quality = 60        # 0–100 (libavif's)
+avif-speed = 6           # libaom's, 0 (slowest, smallest) to 10
+
+[images.sizes]           # instead of the theme's `sizes`, for a site's own theme
+body = "(max-width: 50rem) 100vw, 48rem"
+figure = "…"
+gallery = "…"
+
+[build]
+jobs = 8                 # threads; `-j N` overrides
+```
+
+A copy is never wider than the image, and an author's `{width=300px}`
+stops the copies at twice that. A JPEG stays a JPEG and a PNG a PNG (its
+transparency kept), each with its metadata dropped, its colour profile
+converted to sRGB.
+
+**AVIF** needs libavif (1.x, SONAME 16) with libaom where the site is
+built: para.site loads the library when a build starts, from the system's
+library path or `$CONDA_PREFIX/lib` (pixi's or conda's environment), and
+starts no program. With pixi, the site's `pixi.toml`:
+
+```toml
+[dependencies]
+libavif = "*"
+aom = "*"
+```
+
+Without them, `avif = true` gives one warning and JPEG copies alone. Only
+a JPEG gets AVIF copies (a PNG keeps to PNG), and the preview image is
+never AVIF. AVIF is slow to make: a build of photographs' copies takes
+some 28 times as long with it (DESIGN, "Images"), once.
+
 Cargo features of `parasite`: `subprocess` (anything that starts a
 process: external filters, a PDF engine, pdf2svg; chosen by `para`),
-`search` (Pagefind) and `opencc` (pages converted into another script), the
-last two on by default. Without one, a site asking for it gets one warning
-and the rest is built.
+`search` (Pagefind), `opencc` (pages converted into another script) and
+`avif` (libavif loaded at run time), the last three on by default. Without
+one, a site asking for it gets one warning and the rest is built.
 
 The programs para.site may start are declared in `pixi.toml`, with their
 hashes in `pixi.lock`: pdf2svg, pandoc-crossref (built for libpandoc's
 pandoc) and Typst. `pixi install`, then put `.pixi/envs/default/bin` on
 `PATH` to build sites that use them. A PDF profile's LaTeX is the system's.
-Building and testing para.site needs none of them.
+Building and testing para.site needs none of them; its `avif` environment
+(libavif and libaom, libraries) is what `scripts/ci-local` tests AVIF
+with.
 
 ## Test
 

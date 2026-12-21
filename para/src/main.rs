@@ -19,8 +19,8 @@ DIR is the site directory (default: the working directory). A site is built
 untrusted unless `para trust` recorded it; --sandbox builds it untrusted
 whatever the record says. -o writes the pages there instead of the config's
 output; --config reads that file instead of the site's parasite.toml; -j (--jobs)
-runs N threads instead of the config's [build] jobs (default: the cores this
-process may use, physical ones where the system says). check reads
+runs N threads instead of the config's [build] jobs (default: the processors
+this process may use, its CPU affinity and cgroup quota counted). check reads
 the HTML files the last build wrote (build first); --all, every HTML file
 in the output but the site's static files. preview writes the HTML page of
 the source PAGE, as a build would make it, to standard output (-o: to FILE),
