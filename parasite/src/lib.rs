@@ -581,7 +581,9 @@ impl Site {
                 writer: p.writer.clone(),
                 engine: pdf.then_some(p.engine),
                 // (a PDF's: pandoc's own)
-                template: (!pdf).then(|| theme.join(&p.template)),
+                template: (!pdf)
+                    .then(|| deck_or_theme(&theme, &cache, &p.writer, p.template.as_deref()))
+                    .transpose()?,
                 file: p.file.clone(),
                 label: p.label.clone().unwrap_or_else(|| name.clone()),
                 css: p.css.clone(),
@@ -651,17 +653,19 @@ impl Site {
                 *field = Some(real);
             }
         }
+        // what the engine may read: the site, its theme, and the built-in
+        // deck templates a site's own theme falls back to
+        let mut dirs = vec![root.clone(), theme.clone()];
+        if cache.join("slides").is_dir() {
+            dirs.push(cache.join("slides"));
+        }
         let all = (reader.filters.iter())
             .chain(profiles.values().flat_map(|p| &p.filters))
             .chain(named.values());
         let engine: Box<dyn Engine> = match &options.engine {
-            Some(make) => (make.0)(vec![root.clone(), theme.clone()], &all.collect::<Vec<_>>())?,
+            Some(make) => (make.0)(dirs.clone(), &all.collect::<Vec<_>>())?,
             #[cfg(feature = "libpandoc")]
-            None => Box::new(Libpandoc::new(
-                vec![root.clone(), theme.clone()],
-                all,
-                options.programs.clone(),
-            )?),
+            None => Box::new(Libpandoc::new(dirs.clone(), all, options.programs.clone())?),
             #[cfg(not(feature = "libpandoc"))]
             None => {
                 drop(all);
@@ -3100,6 +3104,34 @@ fn raw_page(url: &str, title: &str, html: String, css: Option<String>) -> (Strin
         doc.meta.insert("css".into(), MetaValue::MetaList(vec![meta(&c)]));
     }
     (url, page)
+}
+
+/// A profile's template: the named file of the theme, else (a deck's, when
+/// the theme has none) the built-in one, written to the cache with the
+/// partial it uses. A profile with no `template` takes its writer's deck
+/// template, or the theme's `page.html`.
+fn deck_or_theme(theme: &Path, cache: &Path, writer: &str, named: Option<&str>) -> Result<PathBuf> {
+    let name = named.unwrap_or(match writer {
+        "slidy" => SLIDY.0,
+        "revealjs" => "revealjs.html",
+        _ => "page.html",
+    });
+    let mine = theme.join(name);
+    let decks: [(&str, &str); 3] = [
+        SLIDY,
+        ("revealjs.html", include_str!("theme/slides/revealjs.html")),
+        OG,
+    ];
+    if mine.exists() || !decks[..2].iter().any(|d| d.0 == name) {
+        return Ok(mine);
+    }
+    let dir = cache.join("slides");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(io(&dir))?;
+    for (n, text) in decks {
+        write_file(&dir.join(n), text.as_bytes())?;
+    }
+    Ok(dir.join(name))
 }
 
 fn meta(s: &str) -> MetaValue {

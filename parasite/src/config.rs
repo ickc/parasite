@@ -212,9 +212,11 @@ pub struct Profile {
     /// pandoc's writer.
     #[serde(default = "writer")]
     pub writer: String,
-    /// A file of the theme.
-    #[serde(default = "template")]
-    pub template: String,
+    /// A file of the theme, else of the built-in deck templates
+    /// (`slidy.html`, `revealjs.html`), whichever the theme. Default: the
+    /// one for the writer (`slidy.html` for `slidy`, `revealjs.html` for
+    /// `revealjs`), else the theme's `page.html`.
+    pub template: Option<String>,
     /// Its file in the page's directory (`index.html`: the page's URL);
     /// `{stem}.html`: the page is that file, beside its directory's place
     /// (`a/b.md` at `a/b.html`), in this profile alone.
@@ -471,10 +473,6 @@ fn md() -> Vec<String> {
 
 fn writer() -> String {
     "html5".into()
-}
-
-fn template() -> String {
-    "page.html".into()
 }
 
 fn file() -> String {

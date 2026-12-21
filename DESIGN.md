@@ -566,6 +566,13 @@ own.
 
 ### Decks
 
+A deck's template is not part of the site's theme. A profile's `template`
+names a file of the theme, else a built-in deck template (`slidy.html`,
+`revealjs.html`), so a site's own theme needs no copy of either; with no
+`template`, a `slidy` or `revealjs` writer takes its own, any other the
+theme's `page.html`. The built-in ones are written to the build's cache
+and that directory is one more the engine may read.
+
 - **slidy**: pandoc's writer and template (`theme/slides/slidy.html`, with a bar linking home and the page's other outputs), whichever the theme.
 - **reveal.js**: a profile whose writer is `revealjs` is pandoc's writer
   with `theme/slides/revealjs.html`, pandoc's own template with its

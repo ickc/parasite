@@ -2766,6 +2766,30 @@ mod links {
         f.open(Trust::Untrusted).unwrap().build().unwrap();
         assert_eq!(f.out("assets/mine.css"), "body{color:blue}");
     }
+
+    /// A deck is no part of a theme: a site's own theme with no deck
+    /// template gets the built-in one, by the profile's writer or its
+    /// `template`.
+    #[test]
+    fn a_deck_whatever_the_theme() {
+        let f = Fixture::new();
+        let theme = f.site().join("theme");
+        fs::create_dir_all(&theme).unwrap();
+        fs::write(theme.join("page.html"), "<html><body>$body$</body></html>\n").unwrap();
+        fs::write(f.site().join("index.md"), "---\ntitle: Hi\nformat:\n  html: default\n  slides: default\n  deck: default\n---\n\n# One\n\nText.\n").unwrap();
+        fs::write(
+            f.site().join("parasite.toml"),
+            "[site]\ntheme = \"theme\"\n\n[profiles.slides]\nwriter = \"slidy\"\nfile = \"slides.html\"\n\n[profiles.deck]\nwriter = \"revealjs\"\ntemplate = \"revealjs.html\"\nfile = \"deck.html\"\n",
+        )
+        .unwrap();
+        f.open(Trust::Untrusted).unwrap().build().unwrap();
+        let slidy = f.out("slides.html");
+        let deck = f.out("deck.html");
+        assert!(slidy.contains("slidy"), "{slidy}");
+        assert!(deck.contains("reveal.js"), "{deck}");
+        assert!(f.site().join("output/assets/revealjs/dist/reveal.js").is_file());
+        assert!(!f.out("index.html").contains("slidy"));
+    }
 }
 
 /// Folder metadata (Quarto's `_metadata.yml`): its folder's pages take its
