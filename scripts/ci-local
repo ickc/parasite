@@ -53,6 +53,15 @@ cargo test --workspace
 cargo test -p parasite --features webview --test webview
 # and its tests (no search, no OpenCC, no programs)
 cargo test --workspace --no-default-features --features parasite/libpandoc
+# AVIF (`[images] avif`) with libavif and libaom from pixi.toml's `avif`
+# environment, found where a site's would be: CONDA_PREFIX/lib
+if command -v pixi > /dev/null; then
+    pixi install --locked -e avif
+    CONDA_PREFIX="$(pixi run --locked -e avif printenv CONDA_PREFIX)" PARA_TEST_AVIF=1 \
+        cargo test -p parasite --test images
+else
+    echo "ci-local: pixi not installed: AVIF not tested" >&2
+fi
 # the licences of the crates the release links are all accepted (about.toml);
 # the notices themselves are made by scripts/notices (CI, "package")
 if command -v cargo-about > /dev/null; then

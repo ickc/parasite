@@ -64,9 +64,15 @@ pub(crate) enum Kind {
 /// stat; none if no header of it is read (an SVG, a broken file).
 pub(crate) fn facts(real: &Path, size: u64, mtime: u128) -> Option<Facts> {
     let bytes = std::fs::read(real).ok()?;
+    // (a JPEG's or a PNG's size as its header says, before any decoder
+    // reads further)
+    let said = imagesize::blob_size(&bytes)
+        .ok()
+        .filter(|_| pixels::sniff(&bytes).is_some());
     let (kind, width, height, hash) = match pixels::header(&bytes) {
-        Some(h) if u64::from(h.width) * u64::from(h.height) > pixels::MAX_PIXELS => {
-            (Kind::TooBig, h.width, h.height, String::new())
+        _ if said.is_some_and(|s| (s.width as u64).saturating_mul(s.height as u64) > pixels::MAX_PIXELS) => {
+            let s = said.expect("said");
+            (Kind::TooBig, s.width as u32, s.height as u32, String::new())
         }
         Some(h) if h.still => {
             let kind = match h.source {
@@ -170,12 +176,22 @@ impl Settings {
     /// when it passes through as it is (narrower than the ladder's second
     /// width, not a still JPEG or PNG, resizing off).
     pub(crate) fn rungs(&self, f: &Facts, need: u32) -> Vec<u32> {
-        let floor = self.widths.get(1).or(self.widths.first()).copied().unwrap_or(u32::MAX);
+        let floor = self
+            .widths
+            .get(1)
+            .or(self.widths.first())
+            .copied()
+            .unwrap_or(u32::MAX);
         if !self.resize || !matches!(f.kind, Kind::Jpeg | Kind::Png) || f.width < floor {
             return vec![];
         }
         // the ladder up to the first width covering what is asked
-        let cap = self.widths.iter().copied().find(|w| *w >= need).unwrap_or(u32::MAX);
+        let cap = self
+            .widths
+            .iter()
+            .copied()
+            .find(|w| *w >= need)
+            .unwrap_or(u32::MAX);
         let below = self.widths.iter().copied().filter(|w| *w < f.width && *w <= cap);
         below.collect()
     }
@@ -205,7 +221,13 @@ impl Settings {
             Format::Png => String::new(),
             Format::Avif => format!("q{} s{}", q.avif, q.speed),
         };
-        let parts = [&f.hash, &width.to_string(), format.ext(), &settings, pixels::ALGORITHM];
+        let parts = [
+            &f.hash,
+            &width.to_string(),
+            format.ext(),
+            &settings,
+            pixels::ALGORITHM,
+        ];
         parts.map(String::from).into()
     }
 
@@ -258,7 +280,12 @@ pub(crate) fn need(attr: &panir::Attr) -> u32 {
 /// An author's width in pixels.
 fn author_width(attr: &panir::Attr) -> Option<u32> {
     let w = attr.get("width")?;
-    w.strip_suffix("px").unwrap_or(w).trim().parse().ok().filter(|w| *w > 0)
+    w.strip_suffix("px")
+        .unwrap_or(w)
+        .trim()
+        .parse()
+        .ok()
+        .filter(|w| *w > 0)
 }
 
 /// An image as a page shows it: where it is in the output, its facts, its
@@ -313,7 +340,8 @@ pub(crate) fn rewrite<'a>(
                 let has = |attr: &panir::Attr, k: &str| attr.get(k).is_some();
                 if !has(attr, "width") && !has(attr, "height") {
                     attr.attributes.push(("width".into(), f.width.to_string().into()));
-                    attr.attributes.push(("height".into(), f.height.to_string().into()));
+                    attr.attributes
+                        .push(("height".into(), f.height.to_string().into()));
                 }
                 if !has(attr, "loading") {
                     attr.attributes.push(("loading".into(), "lazy".into()));
@@ -341,7 +369,8 @@ pub(crate) fn rewrite<'a>(
                     attr.attributes.push(("srcset".into(), set(None).into()));
                     attr.attributes.push(("sizes".into(), sizes.into()));
                     if shown.avif {
-                        attr.attributes.push((AVIF_ATTR.into(), set(Some(Format::Avif)).into()));
+                        attr.attributes
+                            .push((AVIF_ATTR.into(), set(Some(Format::Avif)).into()));
                         self.avif = true;
                     }
                 }
@@ -420,9 +449,12 @@ pub(crate) struct Task {
     pub(crate) file: PathBuf,
 }
 
-/// The decoded pixels in flight at once, at most (DESIGN, "Images":
-/// measured): a task waits for its image's share. One image larger than it
-/// takes it all, alone.
+/// The decoded pixels in flight at once, at most: a task waits for its
+/// image's share, and one image larger than it takes it all, alone.
+/// Measured (DESIGN, "Images"): a 12-megapixel camera's photos on 32
+/// threads never wait (32 × 12 = 384), and a site of 100-megapixel ones
+/// makes four at once, about 7.6 GB at worst (an AVIF of the whole image,
+/// some 19 bytes a pixel).
 pub(crate) const BUDGET: u64 = 400_000_000;
 
 /// Make `tasks` (largest first, as given) on the pool's threads, one task
@@ -504,44 +536,12 @@ impl Budget {
     }
 }
 
-/// How many threads a build runs by default: the cores this process may
-/// use, physical where the system says (Linux: the siblings of each
-/// processor it may run on, as `/sys` lists them), within what the
-/// standard library finds (the CPU affinity and a cgroup's quota).
+/// How many threads a build runs by default: the processors this process
+/// may use, as the standard library finds them (the CPU affinity, and a
+/// cgroup's quota on Linux). Logical ones, not cores: measured, AVIF's
+/// encoder gains a third from SMT (DESIGN, "Images").
 pub fn default_jobs() -> usize {
-    let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
-    physical().map_or(logical, |p| p.clamp(1, logical))
-}
-
-#[cfg(target_os = "linux")]
-fn physical() -> Option<usize> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let allowed = status.lines().find_map(|l| l.strip_prefix("Cpus_allowed_list:"))?;
-    let mut cores = BTreeSet::new();
-    for cpu in cpu_list(allowed.trim())? {
-        let path = format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list");
-        cores.insert(std::fs::read_to_string(path).ok()?.trim().to_string());
-    }
-    (!cores.is_empty()).then_some(cores.len())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn physical() -> Option<usize> {
-    // (macOS on Apple silicon has no SMT: its logical processors are cores)
-    None
-}
-
-/// A Linux CPU list (`0-3,8,10-11`).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn cpu_list(list: &str) -> Option<Vec<usize>> {
-    let mut cpus = Vec::new();
-    for part in list.split(',').filter(|p| !p.is_empty()) {
-        match part.split_once('-') {
-            Some((a, b)) => cpus.extend(a.parse::<usize>().ok()?..=b.parse().ok()?),
-            None => cpus.push(part.parse().ok()?),
-        }
-    }
-    Some(cpus)
+    std::thread::available_parallelism().map_or(1, |n| n.get())
 }
 
 /// The image of a page's URL `url` in the output: a file it names, or one
@@ -549,7 +549,11 @@ fn cpu_list(list: &str) -> Option<Vec<usize>> {
 pub(crate) fn image_out(r: &Record, url: &str) -> Option<String> {
     match r.files.get(url) {
         Some((out, _)) => Some(out.clone()),
-        None => r.own.iter().any(|o| o == url).then(|| format!("{}{url}", page_dir(&r.url))),
+        None => r
+            .own
+            .iter()
+            .any(|o| o == url)
+            .then(|| format!("{}{url}", page_dir(&r.url))),
     }
 }
 
@@ -582,7 +586,10 @@ impl Site {
             self.previews = previews.collect();
             return vec![];
         }
-        let wanted: BTreeSet<&String> = records.clone().flat_map(|r| r.images.values().map(|i| &i.0)).collect();
+        let wanted: BTreeSet<&String> = records
+            .clone()
+            .flat_map(|r| r.images.values().map(|i| &i.0))
+            .collect();
         let old = &self.index.images;
         let (root, trust) = (&self.root, self.trust);
         let found: Vec<(String, Option<Facts>)> = wanted
@@ -627,7 +634,17 @@ impl Site {
         let mut k = vec![self.images.key()];
         for url in r.images.keys() {
             let s = self.shown(r, url);
-            let s = s.map(|s| (s.out, s.facts.kind, s.facts.width, s.facts.height, &s.facts.hash, s.rungs, s.avif));
+            let s = s.map(|s| {
+                (
+                    s.out,
+                    s.facts.kind,
+                    s.facts.width,
+                    s.facts.height,
+                    &s.facts.hash,
+                    s.rungs,
+                    s.avif,
+                )
+            });
             k.push(format!("{url}\n{s:?}"));
         }
         key(&k)
@@ -642,7 +659,11 @@ impl Site {
         let mut rungs = self.images.rungs(facts, *need);
         let mut avif = self.images.avif_of(facts, &rungs);
         if !self.resizing {
-            let there = |w: &u32, format| self.index.derivatives.contains_key(&self.images.name(&out, facts, *w, format));
+            let there = |w: &u32, format| {
+                self.index
+                    .derivatives
+                    .contains_key(&self.images.name(&out, facts, *w, format))
+            };
             let all_there = rungs.iter().all(|w| there(w, fallback(facts)));
             let avif_there = rungs.iter().chain([&facts.width]).all(|w| there(w, Format::Avif));
             if !all_there {
@@ -838,7 +859,10 @@ mod tests {
         assert!(s.preview("a/b.jpg", &big).starts_with("a/b.1200w."));
         assert_eq!(s.preview("a/b.jpg", &facts(Kind::Jpeg, 1000)), "a/b.jpg");
         let name = s.name("a.b/c.JPG", &big, 800, Format::Jpeg);
-        assert!(name.starts_with("a.b/c.800w.") && name.ends_with(".jpg"), "{name}");
+        assert!(
+            name.starts_with("a.b/c.800w.") && name.ends_with(".jpg"),
+            "{name}"
+        );
         assert_eq!(s.name("a.b/c", &big, 800, Format::Avif).matches('.').count(), 4);
         assert_ne!(s.cache_key(&big, 800, Format::Avif), {
             let mut t = settings(true);
@@ -857,13 +881,6 @@ mod tests {
             out,
             r#"<p><picture><source type="image/avif" srcset="a.480w.h.avif 480w, a.900w.h.avif 900w" sizes="100vw" /><img src="a.jpg" alt="x &gt; y" srcset="a.480w.h.jpg 480w, a.jpg 900w" sizes="100vw" /></picture></p><img src="b.png" />"#
         );
-    }
-
-    #[test]
-    fn cpu_lists() {
-        assert_eq!(cpu_list("0-3,8,10-11"), Some(vec![0, 1, 2, 3, 8, 10, 11]));
-        assert_eq!(cpu_list("x"), None);
-        assert!(default_jobs() >= 1);
     }
 
     #[test]

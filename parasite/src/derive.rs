@@ -53,7 +53,15 @@ pub(crate) fn derive<'a>(
     if !posts.is_empty() {
         let older = (posts.len() > k).then(|| "archive/".to_string());
         let more = older.as_ref().map(|_| hook(Some("archive/"), false, &site.lang));
-        let front = head("", &site.title, &posts, site, previews, older, more.into_iter().collect());
+        let front = head(
+            "",
+            &site.title,
+            &posts,
+            site,
+            previews,
+            older,
+            more.into_iter().collect(),
+        );
         out.push(script(front));
         let years = by_year(&posts);
         let links = years.keys().rev().map(|y| (format!("{y}/"), y.to_string()));

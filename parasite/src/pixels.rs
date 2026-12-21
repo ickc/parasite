@@ -45,8 +45,10 @@ pub(crate) struct Quality {
 pub(crate) const ALGORITHM: &str = "1";
 
 /// The most pixels an image may have to be decoded (a decoding bomb, or a
-/// panorama no page needs whole): measured (DESIGN, "Images").
-pub(crate) const MAX_PIXELS: u64 = 100_000_000;
+/// panorama no page needs whole). Measured (DESIGN, "Images"): a phone's
+/// 200-megapixel photo takes 1 GB and 3 s for its JPEG rungs, 4.1 GB and
+/// 90 s with its AVIFs.
+pub(crate) const MAX_PIXELS: u64 = 200_000_000;
 
 /// Which of the two formats decoded `bytes` are, by their signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,7 +141,9 @@ pub(crate) fn derive(bytes: &[u8], width: u32, format: Format, quality: Quality)
         (Format::Avif, img) => DynamicImage::ImageRgb8(img.into_rgb8()),
         (_, img @ (DynamicImage::ImageLuma8(_) | DynamicImage::ImageRgb8(_))) => img,
         (Format::Png, img @ (DynamicImage::ImageLumaA8(_) | DynamicImage::ImageRgba8(_))) => img,
-        (_, DynamicImage::ImageLuma16(i)) => DynamicImage::ImageLuma8(DynamicImage::ImageLuma16(i).into_luma8()),
+        (_, DynamicImage::ImageLuma16(i)) => {
+            DynamicImage::ImageLuma8(DynamicImage::ImageLuma16(i).into_luma8())
+        }
         (Format::Png, DynamicImage::ImageLumaA16(i)) => {
             DynamicImage::ImageLumaA8(DynamicImage::ImageLumaA16(i).into_luma_alpha8())
         }
@@ -185,7 +189,8 @@ pub(crate) fn derive(bytes: &[u8], width: u32, format: Format, quality: Quality)
             encoder.encode(data, w, h, color).map_err(|e| e.to_string())?;
         }
         Format::Png => {
-            let encoder = PngEncoder::new_with_quality(&mut out, CompressionType::Default, PngFilter::Adaptive);
+            let encoder =
+                PngEncoder::new_with_quality(&mut out, CompressionType::Default, PngFilter::Adaptive);
             encoder
                 .write_image(img.as_bytes(), w, h, img.color().into())
                 .map_err(e)?;
@@ -255,7 +260,10 @@ mod tests {
     fn a_jpeg_shrinks_in_proportion() {
         let src = jpeg(1000, 500);
         let h = header(&src).unwrap();
-        assert_eq!((h.source, h.width, h.height, h.still), (Source::Jpeg, 1000, 500, true));
+        assert_eq!(
+            (h.source, h.width, h.height, h.still),
+            (Source::Jpeg, 1000, 500, true)
+        );
         let q = Quality {
             jpeg: 80,
             avif: 60,
@@ -291,6 +299,6 @@ mod tests {
         assert_eq!(oriented((4, 3), Orientation::Rotate90), (3, 4));
         assert_eq!(oriented((4, 3), Orientation::FlipVertical), (4, 3));
         assert!(sniff(b"GIF89a").is_none());
-        assert!(check((10_001, 10_000)).is_err() && check((10_000, 10_000)).is_ok());
+        assert!(check((20_001, 10_000)).is_err() && check((20_000, 10_000)).is_ok());
     }
 }

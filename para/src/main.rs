@@ -49,7 +49,10 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
             "--config" => config = Some(PathBuf::from(args.next().ok_or("--config: no file given")?)),
             "-j" | "--jobs" => {
                 let n = args.next().ok_or("--jobs: no number given")?;
-                jobs = Some(n.parse::<usize>().map_err(|_| format!("--jobs: {n}: not a number"))?);
+                jobs = Some(
+                    n.parse::<usize>()
+                        .map_err(|_| format!("--jobs: {n}: not a number"))?,
+                );
             }
             "-h" | "--help" => {
                 println!("{USAGE}");

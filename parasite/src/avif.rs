@@ -44,7 +44,14 @@ impl Avif {
     /// avifenc writes a JPEG), `quality` 0–100 and `speed` 0–10, by
     /// libaom on one thread.
     #[cfg(feature = "avif")]
-    pub(crate) fn encode(&self, rgb: &[u8], width: u32, height: u32, quality: u8, speed: u8) -> Result<Vec<u8>, String> {
+    pub(crate) fn encode(
+        &self,
+        rgb: &[u8],
+        width: u32,
+        height: u32,
+        quality: u8,
+        speed: u8,
+    ) -> Result<Vec<u8>, String> {
         self.lib.encode(rgb, width, height, quality, speed)
     }
 

@@ -60,8 +60,8 @@ pub use engine::Libpandoc;
 pub use engine::{
     Cwd, Document, Engine, Filter, MakeEngine, Program, Programs, Reader, Trust, Writer, may_run, programs,
 };
-pub use images::default_jobs;
 use files::{confined, copy_file, io, output_dir, walk, write_file};
+pub use images::default_jobs;
 pub use listing::Listing;
 pub use record::Record;
 use record::{collection, flag, href, is_dir, local_page, out_file, page_dir, place, record, relative};
@@ -3100,7 +3100,11 @@ fn runnable(
 
 /// How this build makes images, from `[images]` and the theme; AVIF asked
 /// for and not here, a warning in `left_out` (DESIGN, "Images").
-fn image_settings(c: &config::Images, builtin: Option<&Theme>, left_out: &mut Vec<String>) -> Result<images::Settings> {
+fn image_settings(
+    c: &config::Images,
+    builtin: Option<&Theme>,
+    left_out: &mut Vec<String>,
+) -> Result<images::Settings> {
     let ascending = c.widths.windows(2).all(|w| w[0] < w[1]);
     if c.widths.first().is_none_or(|w| *w == 0) || !ascending {
         let why = "widths in pixels, ascending";

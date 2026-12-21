@@ -37,7 +37,10 @@ pub(crate) fn find(
     trust: Trust,
     dirs: &[Dir],
     mut own: impl FnMut(Vec<u8>, &str) -> Result<String>,
-) -> Result<(BTreeMap<String, (String, String)>, BTreeMap<String, (String, u32)>)> {
+) -> Result<(
+    BTreeMap<String, (String, String)>,
+    BTreeMap<String, (String, u32)>,
+)> {
     let is_file = |p: &str| confined(root, &root.join(p), trust).is_ok_and(|p| p.is_file());
     let mut files = BTreeMap::new();
     let mut renamed = BTreeMap::new();
