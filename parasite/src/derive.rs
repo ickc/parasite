@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use panir::{Attr, Block, Header, Inline, Link, MetaValue, Target};
+use panir::{Attr, Block, Header, Inline, Link, MetaValue, RawBlock, Target};
 use quick_xml::escape::escape;
 
 use crate::config::SiteConfig;
@@ -50,10 +50,13 @@ pub(crate) fn derive<'a>(
     let mut out = Vec::new();
     if !posts.is_empty() {
         let older = (posts.len() > k).then(|| "archive/".to_string());
-        out.push(head("", &site.title, &posts, site, older, vec![]));
+        let more = older.as_ref().map(|_| hook(Some("archive/"), false, &site.lang));
+        let front = head("", &site.title, &posts, site, older, more.into_iter().collect());
+        out.push(script(front));
         let years = by_year(&posts);
         let links = years.keys().rev().map(|y| (format!("{y}/"), y.to_string()));
-        out.push(article("archive/", "Archive", vec![list(links)]));
+        let blocks = vec![hook(Some(""), true, &site.lang), list(links)];
+        out.push(script(article("archive/", "Archive", blocks)));
         for (y, posts) in &years {
             out.push(year_page(&format!("archive/{y}/"), y, posts));
         }
@@ -77,7 +80,7 @@ pub(crate) fn derive<'a>(
             ));
         }
         for (kind, title, groups) in [("categories", "Categories", categories), ("tags", "Tags", tags)] {
-            out.push(overview(&format!("{kind}/"), title, &groups));
+            out.push(overview(&format!("{kind}/"), title, &groups, &site.lang));
             for (g, posts) in groups {
                 out.extend(listing(&format!("{kind}/{g}/"), g, &posts, site));
             }
@@ -226,7 +229,8 @@ fn listing(url: &str, title: &str, posts: &[&Record], site: &SiteConfig) -> Vec<
     }
     let years = by_year(posts);
     let links = years.keys().rev().map(|y| (format!("{y}/"), y.to_string()));
-    let mut out = vec![head(url, title, posts, site, None, vec![list(links)])];
+    let body = vec![list(links), hook(Some(""), false, &site.lang)];
+    let mut out = vec![script(head(url, title, posts, site, None, body))];
     for (y, posts) in &years {
         out.push(year_page(&format!("{url}{y}/"), &format!("{title}, {y}"), posts));
     }
@@ -289,6 +293,54 @@ fn head(
     (url.into(), Derived::Page(doc))
 }
 
+/// The page loads the listing script (`assets/listing.js`, written for
+/// every theme: a site's own template loads it with `listing-js`).
+fn script((url, mut page): (String, Derived)) -> (String, Derived) {
+    if let Derived::Page(doc) = &mut page {
+        doc.meta.insert("listing-js".into(), MetaValue::MetaBool(true));
+    }
+    (url, page)
+}
+
+/// What the listing script says, by the site's language: the filter's
+/// placeholder, the button that shows a year (`%s`), the count of what
+/// the filter leaves (`%1` of `%2`), and what it says while it loads.
+fn words(lang: &str) -> [&'static str; 4] {
+    let l = lang.to_ascii_lowercase();
+    match l.as_str() {
+        "zh-hant" | "zh-tw" | "zh-hk" | "zh-mo" | "zh" => ["篩選", "顯示 %s 年", "%1 / %2", "載入中…"],
+        "zh-hans" | "zh-cn" | "zh-sg" => ["筛选", "显示 %s 年", "%1 / %2", "载入中…"],
+        _ => ["Filter", "Show %s", "%1 of %2", "Loading…"],
+    }
+}
+
+/// Where the listing script works (`assets/listing.js`): `years` is the
+/// page whose list links the years (empty: the list beside it) to show
+/// under the page's posts, a button at a time; `filter` adds a box that
+/// narrows every post of the page, all years loaded for it. Without script
+/// the page is its lists and its links.
+fn hook(years: Option<&str>, filter: bool, lang: &str) -> Block {
+    let [f, more, count, loading] = words(lang);
+    let mut a = String::from(r#"<div class="listing-js""#);
+    if let Some(y) = years {
+        a += &format!(r#" data-years="{}""#, escape(y));
+    }
+    if filter {
+        a += " data-filter=\"\"";
+    }
+    a += &format!(
+        r#" data-l-filter="{}" data-l-more="{}" data-l-count="{}" data-l-loading="{}"></div>"#,
+        escape(f),
+        escape(more),
+        escape(count),
+        escape(loading)
+    );
+    Block::RawBlock(Box::new(RawBlock {
+        format: "html".into(),
+        text: a.into(),
+    }))
+}
+
 /// A page of the theme's article markup, titled.
 pub(crate) fn article(url: &str, title: &str, blocks: Vec<Block>) -> (String, Derived) {
     let mut doc = Document::default();
@@ -314,10 +366,18 @@ fn year_page(url: &str, title: &str, posts: &[&Record]) -> (String, Derived) {
     article(url, title, blocks)
 }
 
-/// A post as a list shows it: `(url, "date — title")`.
-fn entry(p: &Record) -> (String, String) {
+/// A post as a list shows it: `(url, "date — title", q)`.
+fn entry(p: &Record) -> (String, String, String) {
     let title = if p.title.is_empty() { &p.url } else { &p.title };
-    (p.url.clone(), format!("{} — {title}", p.date))
+    // what a filter matches besides the line: the rest of the post's words
+    let q = [&p.subtitle, &p.description, &p.category]
+        .into_iter()
+        .chain(&p.tags)
+        .filter(|w| !w.is_empty())
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" ");
+    (p.url.clone(), format!("{} — {title}", p.date), q)
 }
 
 /// A taxonomy's overview (`categories/`, `tags/`): each term, a heading
@@ -326,8 +386,8 @@ fn entry(p: &Record) -> (String, String) {
 /// It is keyed by its document as every derived page: a post added to a
 /// term, or retitled, renders it again (one render, at any site size; its
 /// bytes grow with the site, as the feed's).
-fn overview(url: &str, title: &str, groups: &BTreeMap<&str, Vec<&Record>>) -> (String, Derived) {
-    let mut blocks = Vec::new();
+fn overview(url: &str, title: &str, groups: &BTreeMap<&str, Vec<&Record>>, lang: &str) -> (String, Derived) {
+    let mut blocks = vec![hook(None, true, lang)];
     for (g, posts) in groups {
         let link = Link {
             attr: Attr::default(),
@@ -343,9 +403,9 @@ fn overview(url: &str, title: &str, groups: &BTreeMap<&str, Vec<&Record>>) -> (S
             content: vec![Inline::Link(Box::new(link))],
         })));
         let items = posts.iter().map(|p| entry(p));
-        blocks.push(list(items.map(|(to, text)| (relative(url, &to), text))));
+        blocks.push(list_q(items.map(|(to, text, q)| (relative(url, &to), text, q))));
     }
-    article(url, title, blocks)
+    script(article(url, title, blocks))
 }
 
 const MONTHS: [&str; 12] = [
@@ -369,7 +429,7 @@ fn month_name(m: usize) -> Option<&'static str> {
 
 /// A month's heading (none for a date without one) and the list of its
 /// posts, `(url, text)`, on the page at `url`.
-fn month_list(url: &str, month: Option<usize>, items: Vec<(String, String)>) -> Vec<Block> {
+fn month_list(url: &str, month: Option<usize>, items: Vec<(String, String, String)>) -> Vec<Block> {
     let heading = month.and_then(month_name).map(|m| {
         let content = vec![Inline::Str(m.into())];
         Block::Header(Box::new(Header {
@@ -378,15 +438,27 @@ fn month_list(url: &str, month: Option<usize>, items: Vec<(String, String)>) -> 
             content,
         }))
     });
-    let items = items.into_iter().map(|(to, text)| (relative(url, &to), text));
-    heading.into_iter().chain([list(items)]).collect()
+    let items = items
+        .into_iter()
+        .map(|(to, text, q)| (relative(url, &to), text, q));
+    heading.into_iter().chain([list_q(items)]).collect()
 }
 
 /// A bullet list of links, each `(url, text)`.
 fn list(items: impl Iterator<Item = (String, String)>) -> Block {
-    let item = |(url, text): (String, String)| {
+    list_q(items.map(|(u, t)| (u, t, String::new())))
+}
+
+/// A bullet list of links, each `(url, text, q)`: `q` is what a reader's
+/// filter matches besides the text (`data-q`).
+fn list_q(items: impl Iterator<Item = (String, String, String)>) -> Block {
+    let item = |(url, text, q): (String, String, String)| {
+        let mut attr = Attr::default();
+        if !q.is_empty() {
+            attr.attributes.push(("data-q".into(), q.into()));
+        }
         let link = Link {
-            attr: Attr::default(),
+            attr,
             content: vec![Inline::Str(text.into())],
             target: Target {
                 url: url.into(),

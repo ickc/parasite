@@ -143,7 +143,7 @@ fn the_fixture_builds_valid_xhtml() {
         let f = Fixture::new();
         let mut site = f.open(trust).unwrap();
         // three pages, the theme's style sheet and its script
-        assert_eq!(site.build().unwrap(), stats(3, 5, 5));
+        assert_eq!(site.build().unwrap(), stats(3, 6, 6));
         assert_eq!(site.check().unwrap().faults, vec![]);
         let index = f.out("index.html");
         assert!(index.contains(r#"href="a/""#), "{index}");
@@ -483,7 +483,8 @@ fn one_more_post_costs_the_same() {
         let overview = f.out("tags/index.html");
         assert!(
             overview.contains(r#"<h2><a href="t/">t</a></h2>"#)
-                && overview.contains(r#"<a href="../c/p2/">2000-01-03 — Post two</a>"#),
+                && overview.contains(r#"<a href="../c/p2/" data-q="#)
+                && overview.contains(r#">2000-01-03 — Post two</a>"#),
             "{overview}"
         );
     }
@@ -1253,6 +1254,7 @@ fn a_blog() {
         "about/index.html",
         "archive/2000/index.html",
         "archive/index.html",
+        "assets/listing.js",
         "assets/para.css",
         "assets/para.js",
         "categories/c/2000/index.html",
@@ -1345,10 +1347,24 @@ fn a_blog() {
     let year = f.out("tags/t/2000/index.html");
     assert!(year.contains("<h2>January</h2>"), "{year}");
     assert!(
-        year.contains(r#"href="../../../c/p0/">2000-01-01 — Post 0</a>"#),
+        year.contains(r#"href="../../../c/p0/" data-q="c t">2000-01-01 — Post 0</a>"#),
         "{year}"
     );
+    // the listing script: the years under the posts, a filter on the pages
+    // that hold every post
     let tag = f.out("tags/t/index.html");
+    assert!(tag.contains(r#"<div class="listing-js" data-years="""#), "{tag}");
+    assert!(tag.contains("assets/listing.js"), "{tag}");
+    let archive = f.out("archive/index.html");
+    assert!(archive.contains(r#"data-years="" data-filter="""#), "{archive}");
+    let overview = f.out("tags/index.html");
+    assert!(
+        overview.contains(r#"<div class="listing-js" data-filter="""#),
+        "{overview}"
+    );
+    assert!(!overview.contains("data-years"), "{overview}");
+    assert!(f.out("index.html").contains(r#"data-years="archive/""#));
+    assert!(f.out("assets/listing.js").contains("listing-js"));
     assert!(tag.contains(r#"<a href="2000/">2000</a>"#), "{tag}");
     let rss = f.out("rss.xml");
     assert_eq!(rss.matches("<item>").count(), 5, "{rss}");
@@ -1629,7 +1645,7 @@ fn a_change_stops_where_its_value_does() {
     assert!(!f.site().join("output/a/index.html").exists());
     // the output removed: written again, nothing read
     fs::remove_dir_all(f.site().join("output")).unwrap();
-    assert_eq!(f.open(Trust::Untrusted).unwrap().build().unwrap(), stats(0, 4, 4));
+    assert_eq!(f.open(Trust::Untrusted).unwrap().build().unwrap(), stats(0, 5, 5));
 }
 
 /// The accessibility test's fixture (`scripts/a11y/site`: callouts, a
@@ -1678,7 +1694,7 @@ fn both_themes_build_the_a11y_fixture() {
         let tags = f.out("tags/index.html");
         assert!(
             tags.contains(r#"<h2><a href="two/">two</a></h2>"#)
-                && tags.contains(r#"<li><a href="../second/">2026-12-02 — A second post</a></li>"#),
+                && tags.contains(r#">2026-12-02 — A second post</a></li>"#),
             "{tags}"
         );
         if theme == "para" {
@@ -1750,14 +1766,16 @@ fn a_theme_change_renders_every_page() {
     assert_eq!(build(), stats(0, 0, 0));
     fs::write(f.site().join("parasite.toml"), config("ink")).unwrap();
     let second = build();
-    assert_eq!(second.render, first.render, "{second:?}");
+    // every page again, and the theme's two files (not the script every
+    // theme shares)
+    assert_eq!(second.render, first.render - 1, "{second:?}");
     let page = f.out("p1/index.html");
     assert!(
         page.contains("assets/ink.css") && !page.contains("assets/para.css"),
         "{page}"
     );
     fs::write(f.site().join("parasite.toml"), config("para")).unwrap();
-    assert_eq!(build().render, first.render);
+    assert_eq!(build().render, first.render - 1);
     assert!(f.out("p1/index.html").contains("assets/para.css"));
 }
 

@@ -194,6 +194,11 @@ const REVEALJS: [(&str, &str); 8] = [
         include_str!("theme/revealjs/dist/plugin/math.js"),
     ),
 ];
+/// The listings' script (`theme/shared/listing.js`): older years shown in
+/// place and a filter. Written for every theme; a page that has it says
+/// `listing-js`, and a site's own template links it.
+const LISTING: [(&str, &str); 1] = [("assets/listing.js", include_str!("theme/shared/listing.js"))];
+
 /// A gallery's lightbox, written into a site with a gallery: PhotoSwipe, a
 /// copy pinned (`theme/photoswipe/README.md`), and the script starting it.
 const PHOTOSWIPE: [(&str, &str); 4] = [
@@ -1284,6 +1289,7 @@ impl Site {
         let own = self.builtin.map_or(&[][..], |t| t.assets).iter();
         own.chain(reveal.into_iter().flatten())
             .chain(lightbox.into_iter().flatten())
+            .chain(&LISTING)
     }
 
     /// The site's MathJax config as the script `MATHJAX` (none: no
