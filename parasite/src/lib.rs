@@ -16,6 +16,7 @@
 //! hash of its inputs, kept in a cache outside the site: a node whose key did
 //! not change does not run.
 
+mod avif;
 mod callout;
 pub mod check;
 pub mod config;
@@ -25,11 +26,13 @@ mod files;
 mod gallery;
 mod graph;
 mod icons;
+mod images;
 mod lang;
 mod listing;
 mod media;
 mod nav;
 mod notebook;
+mod pixels;
 mod profile;
 mod quarto;
 mod record;
@@ -43,6 +46,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use panir::{Block, Inline, MetaValue};
@@ -56,6 +60,7 @@ pub use engine::Libpandoc;
 pub use engine::{
     Cwd, Document, Engine, Filter, MakeEngine, Program, Programs, Reader, Trust, Writer, may_run, programs,
 };
+pub use images::default_jobs;
 use files::{confined, copy_file, io, output_dir, walk, write_file};
 pub use listing::Listing;
 pub use record::Record;
@@ -237,7 +242,7 @@ const MATHJAX: &str = "assets/js/mathjax-config.js";
 const ROBOTS: &str = "robots.txt";
 /// The cache's layout and what a read keeps: a new one reads everything
 /// again.
-const CACHE: &str = "m3j";
+const CACHE: &str = "m3k";
 /// A folder's metadata, under each of its pages' (Quarto's).
 const FOLDER: &str = "_metadata.yml";
 /// The reader of every source but notebooks.
@@ -295,6 +300,9 @@ pub struct Options {
     /// What runs pandoc (DESIGN, "Engine"): by default libpandoc in this
     /// process (the `libpandoc` feature; a build without it must give one).
     pub engine: Option<MakeEngine>,
+    /// How many threads a build runs, instead of the config's `[build]
+    /// jobs` (default: [`default_jobs`]): one pool, made at open.
+    pub jobs: Option<usize>,
 }
 
 /// The nodes that ran.
@@ -307,6 +315,10 @@ pub struct Stats {
     /// Files the search step wrote (it runs when a page it indexes
     /// changed): Pagefind's, whole-site, apart from the nodes.
     pub search: usize,
+    /// Images' derivatives made (pixel work: none in the cache), and
+    /// copied from the cache into the output (DESIGN, "Images").
+    pub resized: usize,
+    pub derivatives: usize,
 }
 
 /// What a check found: how many HTML files it read, and each that does
@@ -341,6 +353,14 @@ struct Index {
     /// The search step's key, and the files it wrote in `pagefind/`.
     #[serde(default)]
     search: (String, Vec<(String, Stamp)>),
+    /// The images the pages show, by their file in the site: what their
+    /// headers say (DESIGN, "Images"), by their size and time.
+    #[serde(default)]
+    images: BTreeMap<String, images::Facts>,
+    /// Each image derivative in the output: its cache key, and the file
+    /// para.site left there.
+    #[serde(default)]
+    derivatives: BTreeMap<String, (String, Stamp)>,
 }
 
 /// A file's size and modification time: the file para.site left in the
@@ -430,6 +450,22 @@ pub struct Site {
     programs: Programs,
     index: Index,
     warnings: Vec<String>,
+    /// How images are made (`[images]`, the theme's sizes, AVIF here).
+    images: images::Settings,
+    /// Whether this build reads its images' headers and makes their
+    /// derivatives (a build's); an editor's `update` does no image work,
+    /// its pages naming the derivatives that are there (DESIGN, "Images").
+    resizing: bool,
+    /// Where each image's preview is, by its place in the output (its
+    /// [`images::PREVIEW`] rung): set each build.
+    previews: BTreeMap<String, String>,
+    /// The build's threads: every parallel step runs in it.
+    pool: Arc<rayon::ThreadPool>,
+}
+
+/// Whether a writer writes HTML (a page, a deck), whose images have rungs.
+fn writes_html(writer: &str) -> bool {
+    writer.starts_with("html") || matches!(writer, "revealjs" | "slidy" | "s5" | "dzslides" | "slideous")
 }
 
 impl Site {
@@ -747,6 +783,17 @@ impl Site {
             }
         }
         let inputs = key(&inputs);
+        let images = image_settings(&config.images, builtin, &mut left_out)?;
+        let jobs = match options.jobs.or(config.build.jobs) {
+            Some(0) => return Err(Error("jobs: 0: one thread at least".into())),
+            Some(n) => n,
+            None => default_jobs(),
+        };
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(jobs)
+            .thread_name(|i| format!("para-{i}"))
+            .build()
+            .map_err(|e| Error(format!("jobs: {e}")))?;
 
         let index = fs::read(cache.join("index.json"))
             .ok()
@@ -785,6 +832,10 @@ impl Site {
             programs: options.programs,
             index,
             warnings: Vec::new(),
+            images,
+            resizing: false,
+            previews: BTreeMap::new(),
+            pool: Arc::new(pool),
         };
         if site.config.graph.is_some()
             && let Some(b) = site.citeproc[0].clone()
@@ -868,7 +919,13 @@ impl Site {
             .into_iter()
             .filter(|s| collection(&self.config.collections, s).is_some())
             .collect();
-        self.run(sources, None)
+        let pool = self.pool.clone();
+        pool.install(|| self.run(sources, None))
+    }
+
+    /// How many threads its builds run.
+    pub fn jobs(&self) -> usize {
+        self.pool.current_num_threads()
     }
 
     /// Build after `changed` (files, absolute or from the site) changed,
@@ -893,7 +950,8 @@ impl Site {
             };
             stat.insert(rel);
         }
-        self.run(sources.into_iter().collect(), Some(&stat))
+        let pool = self.pool.clone();
+        pool.install(|| self.run(sources.into_iter().collect(), Some(&stat)))
     }
 
     /// The HTML page of the source `path` (absolute, or from the site's
@@ -926,7 +984,7 @@ impl Site {
         let placed = new
             .filter(there)
             .filter_map(|l| Some((l.clone(), self.page_url(Path::new(l))?)));
-        self.page(&rel, &record, doc, HTML, None, &placed.collect())
+        self.page(&rel, &record, doc, HTML, None, &placed.collect(), false)
     }
 
     /// What `url` of the site is without a build, for a preview's frame:
@@ -1473,12 +1531,18 @@ impl Site {
                 .push(format!("{n} listings name the template `{t}`, {why}"));
         }
 
+        // the images the pages show: their headers read where they changed
+        // (a build's; an editor's update keeps the images as written)
+        self.resizing = stat.is_none();
+        errors.extend(self.image_facts());
+
         // render, copy and write nodes: each page and the files it names,
         // the derived ones, the static files
         let sources = &self.index.sources;
         let records = sources.values().map(|s| &s.record).filter(|r| !r.draft);
         let mut warnings = Vec::new();
-        let mut derived = derive(records, &self.config.site, &self.years, &mut warnings);
+        let previews = &self.previews;
+        let mut derived = derive(records, &self.config.site, &self.years, previews, &mut warnings);
         self.warnings.extend(warnings);
         let feed = &self.config.site.feed_file;
         self.fed = self.config.site.feed && derived.iter().any(|d| &d.0 == feed);
@@ -1600,6 +1664,8 @@ impl Site {
             // the bar, and its sidebar and neighbours (not the sidebar's
             // entries: it is a file of its own)
             let near = self.nav.key_of(&self.links_from(&s.record.url));
+            // and the images it shows: their facts, and how they are shown
+            let images = self.image_key(&s.record);
             let mut k = vec![
                 self.inputs.as_bytes(),
                 graph_url.as_bytes(),
@@ -1609,6 +1675,7 @@ impl Site {
                 s.record.url.as_bytes(),
                 years.as_bytes(),
                 &fed,
+                images.as_bytes(),
             ];
             k.extend(outputs.iter().map(|o| o.0.as_bytes()));
             for (l, url) in self.versions.get(p).into_iter().flatten() {
@@ -1766,6 +1833,10 @@ impl Site {
         }
         self.index.outputs = written;
         self.index.settings = self.settings.clone();
+        // the images' derivatives, after the pages (a build's)
+        if self.resizing {
+            errors.extend(self.derivatives(&mut stats));
+        }
         #[cfg(feature = "search")]
         if self.config.search.is_some() {
             match self.search(&docs) {
@@ -2040,8 +2111,9 @@ impl Site {
         let stems = |p: &str| self.stem_html(p);
         place(&mut record, path, self.collection(path), stems);
         let page = page_dir(&record.url).to_string();
-        let files = media::find(&mut doc, path, &page, &self.root, self.trust, &dirs, &mut keep)?;
+        let (files, images) = media::find(&mut doc, path, &page, &self.root, self.trust, &dirs, &mut keep)?;
         record.files = files;
+        record.images = images;
         record.own = own.into_iter().collect();
         record.gallery = !galleries.is_empty();
         Ok((doc, record, includes))
@@ -2207,6 +2279,7 @@ impl Site {
             name,
             version,
             &BTreeMap::new(),
+            true,
         )
     }
 
@@ -2322,6 +2395,8 @@ impl Site {
     /// other outputs and its versions; its version in `version` if given
     /// (made by conversion). The pages it links to are found in the
     /// records, else in `placed` (a preview's: those no build has placed).
+    /// `imaging`: its images with their sizes and rungs, its previews
+    /// their rung (a build's and an update's; a preview's are as written).
     #[allow(clippy::too_many_arguments)]
     fn page(
         &self,
@@ -2331,6 +2406,7 @@ impl Site {
         name: &str,
         version: Option<&str>,
         placed: &BTreeMap<String, String>,
+        imaging: bool,
     ) -> Result<Vec<u8>> {
         profile::for_profile(&mut doc, name);
         // its profile's metadata file, under its own
@@ -2379,9 +2455,14 @@ impl Site {
             doc.meta.insert("self-href".into(), meta(&file(&here)));
         }
         // its preview at the top of its content, where it is in the output
+        // (its rung for previews, if it has one)
+        let preview = |out: &String| match imaging {
+            true => self.previews.get(out).unwrap_or(out).clone(),
+            false => out.clone(),
+        };
         if self.profiles[name].show_image {
             let image = match record.files.get(&record.image) {
-                Some((out, _)) => relative(&from, out),
+                Some((out, _)) => relative(&from, &preview(out)),
                 None if record.image.contains("://") => record.image.clone(),
                 None => String::new(),
             };
@@ -2414,7 +2495,7 @@ impl Site {
         // a filter fills, an image from an embedded page)
         let image = images.0.into_iter().find_map(|(url, alt)| {
             let image = match record.files.get(&url) {
-                Some((out, _)) => format!("{base}/{out}"),
+                Some((out, _)) => format!("{base}/{}", preview(out)),
                 None if url.contains("://") => url,
                 None if record.own.contains(&url) => format!("{base}/{}{url}", page_dir(&record.url)),
                 None => return None,
@@ -2430,6 +2511,14 @@ impl Site {
             }));
             doc.meta
                 .insert("og-image-alt".into(), MetaValue::MetaInlines(vec![alt]));
+        }
+        // its images' sizes and rungs (HTML: a page, a deck), before their
+        // URLs are made relative below (they are found by their URL as
+        // read)
+        let mut avif = false;
+        if imaging && writes_html(&self.profiles[name].writer) {
+            let shown = |url: &str| self.shown(record, url);
+            avif = images::rewrite(&mut doc, shown, &from, &self.images);
         }
         // a PDF's pictures: named by their place in the output, and copied
         // there in the engine's scratch directory (`pictures`)
@@ -2617,6 +2706,7 @@ impl Site {
             csl,
             pictures,
             gallery: record.gallery,
+            avif,
         };
         self.render(doc, &from, path, &years, profile, Some(page), lang, convert)
     }
@@ -2832,7 +2922,7 @@ impl Site {
         if pdf.is_some() {
             variables.clear();
         }
-        let (toc, page_filters, dir, own, own_csl, pictures, gallery) =
+        let (toc, page_filters, dir, own, own_csl, pictures, gallery, avif) =
             page.map_or_else(Default::default, |p| {
                 (
                     p.toc,
@@ -2842,6 +2932,7 @@ impl Site {
                     p.csl,
                     p.pictures,
                     p.gallery,
+                    p.avif,
                 )
             });
         // a gallery's lightbox (not in a PDF, whose variables are gone)
@@ -2888,6 +2979,8 @@ impl Site {
                     &self.programs,
                 )
             }
+            // its images with AVIF in their `<picture>`
+            None if avif => Ok(images::pictures(&bytes)),
             None => Ok(bytes),
         }
     }
@@ -3005,6 +3098,55 @@ fn runnable(
     Ok(run)
 }
 
+/// How this build makes images, from `[images]` and the theme; AVIF asked
+/// for and not here, a warning in `left_out` (DESIGN, "Images").
+fn image_settings(c: &config::Images, builtin: Option<&Theme>, left_out: &mut Vec<String>) -> Result<images::Settings> {
+    let ascending = c.widths.windows(2).all(|w| w[0] < w[1]);
+    if c.widths.first().is_none_or(|w| *w == 0) || !ascending {
+        let why = "widths in pixels, ascending";
+        return Err(Error(format!("images.widths: {:?}: {why}", c.widths)));
+    }
+    if !(1..=100).contains(&c.jpeg_quality) || c.avif_quality > 100 || c.avif_speed > 10 {
+        let why = "jpeg-quality is 1 to 100, avif-quality 0 to 100, avif-speed 0 to 10";
+        return Err(Error(format!("images: {why}")));
+    }
+    let mut sizes = match builtin.map(|t| t.name) {
+        Some("para") => images::Sizes::para(),
+        Some("ink") => images::Sizes::ink(),
+        _ => images::Sizes::window(),
+    };
+    let own = [
+        (&mut sizes.body, &c.sizes.body),
+        (&mut sizes.figure, &c.sizes.figure),
+        (&mut sizes.gallery, &c.sizes.gallery),
+    ];
+    for (to, from) in own {
+        if let Some(v) = from {
+            *to = v.clone();
+        }
+    }
+    let (avif, versions) = match (c.avif && c.resize).then(avif::avif) {
+        Some(Ok(a)) => (true, a.versions.clone()),
+        Some(Err(why)) => {
+            left_out.push(format!("images.avif: {why}: JPEG alone"));
+            (false, String::new())
+        }
+        None => (false, String::new()),
+    };
+    Ok(images::Settings {
+        resize: c.resize,
+        avif,
+        widths: c.widths.clone(),
+        quality: pixels::Quality {
+            jpeg: c.jpeg_quality,
+            avif: c.avif_quality,
+            speed: c.avif_speed,
+        },
+        sizes,
+        versions,
+    })
+}
+
 /// Place the source `p` of the collection `c` (its URL, [`place`]), as the
 /// version in a language of another source if its name says so and that
 /// source is one (`has`: `x.en.md` of `x.md`, beside it); the path it is
@@ -3063,6 +3205,8 @@ struct Page {
     pictures: Vec<(PathBuf, String)>,
     /// It shows a gallery: the template loads the lightbox.
     gallery: bool,
+    /// Its images have AVIF: each in a `<picture>`, made from its HTML.
+    avif: bool,
 }
 
 /// The `para` theme's transforms of a page, after its filters (as

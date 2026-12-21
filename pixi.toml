@@ -18,3 +18,9 @@ pandoc-crossref = { version = "*", build = "pandoc3_15_*" }
 # a PDF profile's engine `typst` (a steered program: trusted sites only);
 # a note's PDF, made by Typst
 typst = "*"
+# AVIF (`[images] avif`): libavif's shared library, loaded at run time from
+# CONDA_PREFIX/lib when the loader does not find it, encoding with libaom
+# (DESIGN, "Images"); a library, not a program. scripts/ci-local's AVIF tests
+# use this environment's when pixi is there.
+libavif = "*"
+aom = "*"

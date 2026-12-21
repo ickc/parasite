@@ -105,6 +105,12 @@ pub struct Record {
     /// notebook's images, an image from outside the media directories):
     /// kept with its document in the cache.
     pub own: Vec<String>,
+    /// The images it shows, for their rungs (DESIGN, "Images"): its
+    /// Markdown images found in the site, by their URL in its document,
+    /// and its `image` → the file in the site, and the widest rung its
+    /// uses ask for (`u32::MAX`: the whole ladder).
+    #[serde(default)]
+    pub images: BTreeMap<String, (String, u32)>,
     /// It shows a gallery (a folder's pictures): the lightbox's script
     /// is written into the site and loaded on its page.
     #[serde(default)]

@@ -9,10 +9,11 @@ repository.workspace = true
 authors.workspace = true
 
 [features]
-default = ["subprocess", "search", "opencc"]
+default = ["subprocess", "search", "opencc", "avif"]
 subprocess = ["parasite/subprocess"]
 search = ["parasite/search"]
 opencc = ["parasite/opencc"]
+avif = ["parasite/avif"]
 
 [dependencies]
 # libpandoc always: `para` has no other engine (the web view's is an
