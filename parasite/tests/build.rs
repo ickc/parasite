@@ -2767,6 +2767,42 @@ mod links {
         assert_eq!(f.out("assets/mine.css"), "body{color:blue}");
     }
 
+    /// The search page can be a source of the site's, so it has the page's
+    /// text, its translations (`search.en.md`) and its language.
+    #[test]
+    fn a_search_page_from_a_source() {
+        let f = Fixture::new();
+        fs::write(
+            f.site().join("parasite.toml"),
+            "[site]\nlang = \"zh-Hant\"\n\n[search]\npage = \"search.md\"\n\n[translations.en]\n",
+        )
+        .unwrap();
+        fs::write(
+            f.site().join("search.md"),
+            "---\ntitle: 搜尋\n---\n\n在全站找字。\n",
+        )
+        .unwrap();
+        fs::write(
+            f.site().join("search.en.md"),
+            "---\ntitle: Search\n---\n\nFind words anywhere.\n",
+        )
+        .unwrap();
+        f.open(Trust::Untrusted).unwrap().build().unwrap();
+        if cfg!(feature = "search") {
+            let zh = f.out("search/index.html");
+            assert!(zh.contains("在全站找字") && zh.contains(r#"id="search""#), "{zh}");
+            assert!(zh.contains("pagefind/pagefind-ui.css"), "{zh}");
+            let en = f.out("search/index.en.html");
+            assert!(
+                en.contains("Find words anywhere") && en.contains(r#"id="search""#),
+                "{en}"
+            );
+            assert!(en.contains(r#"lang="en""#), "{en}");
+            // and the front page's box goes there
+            assert!(f.out("index.html").contains(r#"action="./search/""#));
+        }
+    }
+
     /// A deck is no part of a theme: a site's own theme with no deck
     /// template gets the built-in one, by the profile's writer or its
     /// `template`.

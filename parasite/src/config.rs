@@ -149,7 +149,9 @@ pub struct Graph {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Search {
-    /// The search page: a directory's URL (`search/`) or a file's.
+    /// The search page: a directory's URL (`search/`) or a file's; or a
+    /// source of the site's (`search.md`: its text, its translations
+    /// `search.en.md`, and the search box after them, as for the graph).
     #[serde(default = "search_page")]
     pub page: String,
 }

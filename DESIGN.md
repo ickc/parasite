@@ -964,7 +964,11 @@ matter is in the listing page's render key
   the page, once, at its own URL. Pagefind's `extended` build (ICU's word
   segmentation) is linked: without it Chinese and Japanese text is not split
   into words, and a word of a sentence is not found. Pagefind's files, its UI's among them, are in `pagefind/`. The
-  search page and the form in every page's header are the themes'. Chosen
+  search page and the form in every page's header are the themes'. The
+  search page is derived (`search/`) unless `page` names a source of the
+  site's (`page = "search.md"`): then its text, its written translations
+  (`search.en.md`) and its converted ones are the site's own, with the search
+  box after the text, as the graph's page. Chosen
   over running the `pagefind` program: no program gate, no file of the
   site's reaches it. Its cost: about 50 crates more and about 45 s more of
   a clean build.
