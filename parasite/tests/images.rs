@@ -295,9 +295,31 @@ fn ispe(avif: &[u8]) -> (u32, u32) {
     (n(at), n(at + 4))
 }
 
+/// Whether an AVIF has an alpha item (its auxiliary type's URN).
+fn has_alpha(avif: &[u8]) -> bool {
+    let urn = b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha";
+    avif.windows(urn.len()).any(|w| w == urn)
+}
+
+/// The chroma subsampling (x, y) of each colour item of an AVIF (its
+/// `av1C` boxes but monochrome ones: an alpha item's).
+fn chroma(avif: &[u8]) -> Vec<(bool, bool)> {
+    let at = avif.windows(4).enumerate().filter(|(_, w)| *w == b"av1C");
+    let flags = at.map(|(i, _)| avif[i + 6]);
+    let colour = flags.filter(|b| b & 0x10 == 0);
+    colour.map(|b| (b & 0x08 != 0, b & 0x04 != 0)).collect()
+}
+
 #[test]
 fn avif_where_libavif_is() {
     let f = Fixture::new("[images]\navif = true\n");
+    let flat = image::RgbaImage::from_pixel(1000, 500, image::Rgba([10, 20, 30, 255]));
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(flat.as_raw(), 1000, 500, image::ExtendedColorType::Rgba8)
+        .unwrap();
+    fs::write(f.site().join("media/flat.png"), png).unwrap();
+    fs::write(f.site().join("b.md"), "![flat](media/flat.png)\n").unwrap();
     let mut site = f.open().unwrap();
     site.build().unwrap();
     if let Some(w) = site.warnings().iter().find(|w| w.starts_with("images.avif:")) {
@@ -329,13 +351,137 @@ fn avif_where_libavif_is() {
         let w: u32 = size.trim_end_matches('w').parse().unwrap();
         assert_eq!(ispe(&bytes), (w, w / 2), "{name}");
     }
-    // a PNG keeps to PNG; the 1200 px preview is never AVIF
-    assert!(f.made("clear.").iter().all(|n| !n.ends_with(".avif")));
+    // a PNG's: its PNG rungs, and AVIF 4:4:4 with its alpha
+    let clear = f.made("clear.").into_iter().filter(|n| n.ends_with(".avif"));
+    let clear: Vec<String> = clear.collect();
+    assert_eq!(clear.len(), 3, "{clear:?}");
+    for name in &clear {
+        let bytes = fs::read(f.out(&format!("media/{name}"))).unwrap();
+        assert!(has_alpha(&bytes), "{name}");
+        assert_eq!(chroma(&bytes), [(false, false)], "{name}");
+    }
+    assert!(page.contains(r#".avif 1000w" sizes="(max-width: 300px) 100vw, 300px""#));
+    // an opaque PNG's AVIF has no alpha; a JPEG's is 4:2:0
+    let flat = f
+        .made("flat.")
+        .into_iter()
+        .find(|n| n.ends_with(".avif"))
+        .unwrap();
+    let flat = fs::read(f.out(&format!("media/{flat}"))).unwrap();
+    assert!(!has_alpha(&flat) && chroma(&flat) == [(false, false)]);
+    let photo = fs::read(f.out(&format!("media/{}", avif[0]))).unwrap();
+    assert!(!has_alpha(&photo) && chroma(&photo) == [(true, true)]);
+    // the 1200 px preview is never AVIF
     assert!(
         !page.contains("og:image\" content=\"https://example.org/media/wide.1200w.")
             || !page.contains(".avif\" />")
     );
     assert_eq!(site.build().unwrap(), Stats::default());
+}
+
+/// A site's own theme whose front page shows its newest posts as cards,
+/// each its preview with the card's `srcset`s, size and `sizes`.
+const CARDS: &str = r#"<html><body>
+$if(listing)$
+$for(grid)$
+<div class="card">$if(grid.image-avif)$<picture><source type="image/avif" srcset="$grid.image-avif$" sizes="$grid.image-sizes$" />$endif$<img src="$grid.image$"$if(grid.image-srcset)$ srcset="$grid.image-srcset$" sizes="$grid.image-sizes$"$endif$$if(grid.image-width)$ width="$grid.image-width$" height="$grid.image-height$"$endif$ alt="" loading="lazy" />$if(grid.image-avif)$</picture>$endif$</div>
+$endfor$
+$endif$
+$body$
+</body></html>
+"#;
+
+/// A listing's card of a post's preview: its rungs up to 1200 px (the
+/// preview, its `src`, on top), or the image itself on top when narrower;
+/// `sizes` from `[images.sizes] card`; AVIF in a `<picture>` where made.
+/// The preview alone is made for a card (no Markdown image shows it).
+#[test]
+fn a_card_has_a_srcset() {
+    for avif in [false, true] {
+        let f = Fixture::new("");
+        let site = f.site();
+        fs::create_dir_all(site.join("posts")).unwrap();
+        fs::create_dir_all(site.join("theme")).unwrap();
+        fs::write(site.join("theme/page.html"), CARDS).unwrap();
+        fs::write(site.join("media/mid.jpg"), jpeg(1000, 500, None)).unwrap();
+        let config = format!(
+            "[site]\ntheme = \"theme\"\ngrid = 3\n\n[[collections]]\ndir = \"posts\"\nlisted = true\n\n\
+             [media]\n\"media\" = \"media\"\n\n[images]\navif = {avif}\n\n[images.sizes]\ncard = \"(max-width: 40rem) 100vw, 20rem\"\n"
+        );
+        fs::write(site.join("parasite.toml"), config).unwrap();
+        for (i, image) in ["wide.jpg", "mid.jpg", "small.jpg"].iter().enumerate() {
+            let text = format!(
+                "---\ntitle: P{i}\ndate: 2000-01-0{}\nimage: ../media/{image}\n---\n\nText.\n",
+                i + 1
+            );
+            fs::write(site.join(format!("posts/p{i}.md")), text).unwrap();
+        }
+        let mut s = f.open().unwrap();
+        s.build().unwrap();
+        let has_avif = avif && !s.warnings().iter().any(|w| w.starts_with("images.avif:"));
+        if avif && !has_avif {
+            assert!(std::env::var_os("PARA_TEST_AVIF").is_none());
+        }
+        assert_eq!(s.check().unwrap().faults, vec![]);
+        let front = fs::read_to_string(f.out("index.html")).unwrap();
+        let cards: Vec<&str> = front.split("<div class=\"card\">").skip(1).collect();
+        assert_eq!(cards.len(), 3, "{front}");
+        let card = |name: &str| {
+            *cards
+                .iter()
+                .find(|c| c.contains(&format!("media/{name}.")))
+                .unwrap()
+        };
+        // a 2000 px photo: 480, 800 and 1200, the preview its src
+        let wide = card("wide");
+        let set = srcset(wide, ".jpg").unwrap();
+        let rungs: Vec<&str> = set.split(", ").collect();
+        assert_eq!(rungs.len(), 3, "{wide}");
+        assert!(
+            rungs[2].starts_with("media/wide.1200w.") && rungs[2].ends_with(".jpg 1200w"),
+            "{wide}"
+        );
+        assert!(
+            wide.contains(&format!("src=\"{}\"", rungs[2].trim_end_matches(" 1200w"))),
+            "{wide}"
+        );
+        for attr in [
+            r#"sizes="(max-width: 40rem) 100vw, 20rem""#,
+            r#"width="2000" height="1000""#,
+        ] {
+            assert!(wide.contains(attr), "{wide}");
+        }
+        // 1000 px: 480, 800, and itself
+        let mid = card("mid");
+        assert!(
+            srcset(mid, "media/mid.jpg")
+                .unwrap()
+                .ends_with(".jpg 800w, media/mid.jpg 1000w"),
+            "{mid}"
+        );
+        // narrower than the second rung: its size alone
+        let small = card("small");
+        assert!(
+            !small.contains("srcset") && small.contains(r#"width="700" height="400""#),
+            "{small}"
+        );
+        // AVIF: a <picture> over the cards with rungs
+        assert_eq!(
+            front.matches("<picture><source type=\"image/avif\"").count(),
+            if has_avif { 2 } else { 0 }
+        );
+        if has_avif {
+            assert!(
+                wide.contains(".avif 1200w\" sizes=\"(max-width: 40rem)"),
+                "{wide}"
+            );
+            assert!(mid.contains(".avif 1000w\""), "{mid}");
+            // (the 1000 px AVIF of mid.jpg, made for its card alone)
+            assert_eq!(f.made("mid.").iter().filter(|n| n.ends_with(".avif")).count(), 3);
+        }
+        assert_eq!(f.made("mid.").iter().filter(|n| n.ends_with(".jpg")).count(), 3);
+        assert_eq!(s.build().unwrap(), Stats::default());
+    }
 }
 
 #[test]

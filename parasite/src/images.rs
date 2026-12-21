@@ -107,6 +107,8 @@ pub(crate) struct Sizes {
     pub(crate) figure: String,
     /// A gallery's cell.
     pub(crate) gallery: String,
+    /// A listing's card (a page's preview, in a template that shows it).
+    pub(crate) card: String,
 }
 
 impl Sizes {
@@ -119,6 +121,8 @@ impl Sizes {
             body: body.into(),
             figure: body.into(),
             gallery: "(max-width: 48rem) 50vw, 12rem".into(),
+            // (no card of its own: one in its column is the column's at most)
+            card: body.into(),
         }
     }
 
@@ -129,6 +133,7 @@ impl Sizes {
             body: body.into(),
             figure: body.into(),
             gallery: "(max-width: 40.5rem) 50vw, 10rem".into(),
+            card: body.into(),
         }
     }
 
@@ -139,6 +144,7 @@ impl Sizes {
             body: "100vw".into(),
             figure: "100vw".into(),
             gallery: "100vw".into(),
+            card: "100vw".into(),
         }
     }
 }
@@ -196,10 +202,10 @@ impl Settings {
         below.collect()
     }
 
-    /// Whether an image with `rungs` has AVIF too (a JPEG's: a PNG keeps
-    /// to PNG, no lossy step).
+    /// Whether an image with `rungs` has AVIF too (a JPEG's and a PNG's:
+    /// the PNG's rungs stay its fallback, lossless).
     pub(crate) fn avif_of(&self, f: &Facts, rungs: &[u32]) -> bool {
-        self.avif && f.kind == Kind::Jpeg && !rungs.is_empty()
+        self.avif && matches!(f.kind, Kind::Jpeg | Kind::Png) && !rungs.is_empty()
     }
 
     /// Every derivative an image needs, `(width, format)`: its rungs in its
@@ -219,6 +225,8 @@ impl Settings {
         let settings = match format {
             Format::Jpeg => format!("q{}", q.jpeg),
             Format::Png => String::new(),
+            // (a PNG's: 4:4:4 at its own quality, alpha kept)
+            Format::Avif if f.kind == Kind::Png => format!("q{} s{} 444", q.avif_png, q.speed),
             Format::Avif => format!("q{} s{}", q.avif, q.speed),
         };
         let parts = [
@@ -260,6 +268,75 @@ impl Settings {
             false => out.into(),
         }
     }
+
+    /// The widths a listing's card of a preview shows it at: its rungs up
+    /// to [`PREVIEW`], and the image itself when narrower than that (the
+    /// card's `src` is the preview: the top of the set).
+    fn card_widths(&self, f: &Facts) -> (Vec<u32>, bool) {
+        let rungs = self.rungs(f, PREVIEW);
+        let own = !rungs.is_empty() && !rungs.contains(&PREVIEW);
+        (rungs, own)
+    }
+
+    /// The derivatives a card of the image needs (all among a page's of
+    /// it, whose preview asks for [`PREVIEW`] at least): its rungs, and
+    /// with AVIF those and, when it tops the set, itself.
+    pub(crate) fn card_derivatives(&self, f: &Facts) -> Vec<(u32, Format)> {
+        let (rungs, own) = self.card_widths(f);
+        let mut all: Vec<(u32, Format)> = rungs.iter().map(|w| (*w, fallback(f))).collect();
+        if self.avif_of(f, &rungs) {
+            let avif = rungs.iter().copied().chain(own.then_some(f.width));
+            all.extend(avif.map(|w| (w, Format::Avif)));
+        }
+        all
+    }
+
+    /// A card of the image at `out`: its `srcset`s by the derivatives'
+    /// places (`there`: whether one is made, all of a set or the set is
+    /// left out), its size as shown and the theme's `sizes`.
+    pub(crate) fn card(&self, out: &str, f: &Facts, there: impl Fn(&str) -> bool) -> Card {
+        let (rungs, own) = self.card_widths(f);
+        let set = |format: Format| {
+            let mut set: Vec<(String, u32)> = rungs
+                .iter()
+                .map(|w| (self.name(out, f, *w, format), *w))
+                .collect();
+            if own {
+                let top = match format == fallback(f) {
+                    true => out.to_string(),
+                    false => self.name(out, f, f.width, format),
+                };
+                set.push((top, f.width));
+            }
+            let made = set.iter().all(|(o, _)| o == out || there(o));
+            if made { set } else { vec![] }
+        };
+        let srcset = set(fallback(f));
+        let avif = match self.avif_of(f, &rungs) && !srcset.is_empty() {
+            true => set(Format::Avif),
+            false => vec![],
+        };
+        Card {
+            srcset,
+            avif,
+            width: f.width,
+            height: f.height,
+            sizes: self.sizes.card.clone(),
+        }
+    }
+}
+
+/// What a listing's card shows of a page's preview (DESIGN, "Images"):
+/// its `srcset` (the fallback's, and AVIF's when made: places in the
+/// output, with their widths; empty: the preview alone), its size, and
+/// the `sizes` of a card.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Card {
+    pub(crate) srcset: Vec<(String, u32)>,
+    pub(crate) avif: Vec<(String, u32)>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) sizes: String,
 }
 
 /// The format a resized image keeps: its own.
@@ -577,13 +654,20 @@ impl Site {
         let sources = &self.index.sources;
         let records = sources.values().map(|s| &s.record).filter(|r| !r.draft);
         if !self.resizing {
-            let previews = records.filter_map(|r| {
+            let previews = records.clone().filter_map(|r| {
                 let (path, _) = r.images.get(&r.image)?;
                 let (out, f) = (&r.files.get(&r.image)?.0, self.index.images.get(path)?);
                 let p = self.images.preview(out, f);
                 (p != *out && self.index.derivatives.contains_key(&p)).then(|| (out.clone(), p))
             });
             self.previews = previews.collect();
+            let there = |o: &str| self.index.derivatives.contains_key(o);
+            let cards = records.filter_map(|r| {
+                let (path, _) = r.images.get(&r.image)?;
+                let (out, f) = (&r.files.get(&r.image)?.0, self.index.images.get(path)?);
+                Some((out.clone(), self.images.card(out, f, there)))
+            });
+            self.cards = cards.collect();
             return vec![];
         }
         let wanted: BTreeSet<&String> = records
@@ -616,13 +700,19 @@ impl Site {
                 all.insert(p, f);
             }
         }
-        let previews = records.filter_map(|r| {
+        let previews = records.clone().filter_map(|r| {
             let (path, _) = r.images.get(&r.image)?;
             let (out, f) = (&r.files.get(&r.image)?.0, all.get(path)?);
             let p = self.images.preview(out, f);
             (p != *out).then(|| (out.clone(), p))
         });
         self.previews = previews.collect();
+        let cards = records.filter_map(|r| {
+            let (path, _) = r.images.get(&r.image)?;
+            let (out, f) = (&r.files.get(&r.image)?.0, all.get(path)?);
+            Some((out.clone(), self.images.card(out, f, |_| true)))
+        });
+        self.cards = cards.collect();
         self.index.images = all;
         errors
     }
@@ -697,8 +787,9 @@ impl Site {
                 };
                 let made = match (html, *url == r.image) {
                     (true, _) => s.derivatives(f, *need),
-                    // (a page in no HTML profile: its preview, for listings)
-                    (false, true) if s.preview(&out, f) != out => vec![(PREVIEW, fallback(f))],
+                    // (a page in no HTML profile: its preview's card, for
+                    // listings; the preview is its top)
+                    (false, true) => s.card_derivatives(f),
                     (false, _) => continue,
                 };
                 for (width, format) in made {
@@ -818,6 +909,7 @@ mod tests {
             quality: Quality {
                 jpeg: 80,
                 avif: 60,
+                avif_png: 80,
                 speed: 6,
             },
             sizes: Sizes::para(),
@@ -850,12 +942,26 @@ mod tests {
         assert_eq!(s.rungs(&big, 600), [480, 800]);
         assert_eq!(s.rungs(&big, PREVIEW), [480, 800, 1200]);
         assert!(s.rungs(&facts(Kind::Fixed, 4000), u32::MAX).is_empty());
-        // AVIF: a JPEG's rungs and itself; a PNG keeps to PNG
+        // AVIF: a JPEG's rungs and itself; a PNG's too, beside its PNG rungs
         let d = s.derivatives(&big, u32::MAX);
         assert_eq!(d.len(), 4 + 5);
         assert!(d.contains(&(4000, Format::Avif)));
-        let png = s.derivatives(&facts(Kind::Png, 2000), u32::MAX);
-        assert!(png.iter().all(|d| d.1 == Format::Png) && png.len() == 4);
+        let png = facts(Kind::Png, 2000);
+        let d = s.derivatives(&png, u32::MAX);
+        assert_eq!(d.iter().filter(|d| d.1 == Format::Png).count(), 4);
+        assert_eq!(d.iter().filter(|d| d.1 == Format::Avif).count(), 5);
+        assert!(s.derivatives(&png, u32::MAX).contains(&(2000, Format::Avif)));
+        assert!(
+            settings(false)
+                .derivatives(&png, u32::MAX)
+                .iter()
+                .all(|d| d.1 == Format::Png)
+        );
+        // a PNG's AVIF is not a JPEG's of the same bytes
+        assert_ne!(
+            s.cache_key(&png, 800, Format::Avif),
+            s.cache_key(&facts(Kind::Jpeg, 2000), 800, Format::Avif)
+        );
         assert!(s.preview("a/b.jpg", &big).starts_with("a/b.1200w."));
         assert_eq!(s.preview("a/b.jpg", &facts(Kind::Jpeg, 1000)), "a/b.jpg");
         let name = s.name("a.b/c.JPG", &big, 800, Format::Jpeg);

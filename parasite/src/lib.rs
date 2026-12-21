@@ -459,6 +459,9 @@ pub struct Site {
     /// Where each image's preview is, by its place in the output (its
     /// [`images::PREVIEW`] rung): set each build.
     previews: BTreeMap<String, String>,
+    /// A listing's card of each preview, by its place in the output: set
+    /// each build.
+    cards: BTreeMap<String, images::Card>,
     /// The build's threads: every parallel step runs in it.
     pool: Arc<rayon::ThreadPool>,
 }
@@ -835,6 +838,7 @@ impl Site {
             images,
             resizing: false,
             previews: BTreeMap::new(),
+            cards: BTreeMap::new(),
             pool: Arc::new(pool),
         };
         if site.config.graph.is_some()
@@ -1541,7 +1545,7 @@ impl Site {
         let sources = &self.index.sources;
         let records = sources.values().map(|s| &s.record).filter(|r| !r.draft);
         let mut warnings = Vec::new();
-        let previews = &self.previews;
+        let previews = (&self.previews, &self.cards);
         let mut derived = derive(records, &self.config.site, &self.years, previews, &mut warnings);
         self.warnings.extend(warnings);
         let feed = &self.config.site.feed_file;
@@ -3110,8 +3114,12 @@ fn image_settings(
         let why = "widths in pixels, ascending";
         return Err(Error(format!("images.widths: {:?}: {why}", c.widths)));
     }
-    if !(1..=100).contains(&c.jpeg_quality) || c.avif_quality > 100 || c.avif_speed > 10 {
-        let why = "jpeg-quality is 1 to 100, avif-quality 0 to 100, avif-speed 0 to 10";
+    if !(1..=100).contains(&c.jpeg_quality)
+        || c.avif_quality > 100
+        || c.avif_png_quality > 100
+        || c.avif_speed > 10
+    {
+        let why = "jpeg-quality is 1 to 100, avif-quality and avif-png-quality 0 to 100, avif-speed 0 to 10";
         return Err(Error(format!("images: {why}")));
     }
     let mut sizes = match builtin.map(|t| t.name) {
@@ -3123,6 +3131,7 @@ fn image_settings(
         (&mut sizes.body, &c.sizes.body),
         (&mut sizes.figure, &c.sizes.figure),
         (&mut sizes.gallery, &c.sizes.gallery),
+        (&mut sizes.card, &c.sizes.card),
     ];
     for (to, from) in own {
         if let Some(v) = from {
@@ -3132,7 +3141,7 @@ fn image_settings(
     let (avif, versions) = match (c.avif && c.resize).then(avif::avif) {
         Some(Ok(a)) => (true, a.versions.clone()),
         Some(Err(why)) => {
-            left_out.push(format!("images.avif: {why}: JPEG alone"));
+            left_out.push(format!("images.avif: {why}: JPEG and PNG alone"));
             (false, String::new())
         }
         None => (false, String::new()),
@@ -3144,6 +3153,7 @@ fn image_settings(
         quality: pixels::Quality {
             jpeg: c.jpeg_quality,
             avif: c.avif_quality,
+            avif_png: c.avif_png_quality,
             speed: c.avif_speed,
         },
         sizes,

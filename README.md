@@ -179,13 +179,15 @@ resize = true            # off: every image as it is (with its size and lazy loa
 avif = false             # AVIF copies too, in a <picture>: see below
 widths = [480, 800, 1200, 1600]   # the copies' widths, ascending; narrower than the second: left as it is
 jpeg-quality = 80        # 1–100
-avif-quality = 60        # 0–100 (libavif's)
+avif-quality = 60        # a JPEG's AVIF, 0–100 (libavif's; 4:2:0)
+avif-png-quality = 80    # a PNG's AVIF, 0–100 (4:4:4, its transparency kept)
 avif-speed = 6           # libaom's, 0 (slowest, smallest) to 10
 
 [images.sizes]           # instead of the theme's `sizes`, for a site's own theme
 body = "(max-width: 50rem) 100vw, 48rem"
 figure = "…"
 gallery = "…"
+card = "(max-width: 40rem) 100vw, 20rem"   # a listing's card (below)
 
 [build]
 jobs = 8                 # threads; `-j N` overrides
@@ -207,10 +209,32 @@ libavif = "*"
 aom = "*"
 ```
 
-Without them, `avif = true` gives one warning and JPEG copies alone. Only
-a JPEG gets AVIF copies (a PNG keeps to PNG), and the preview image is
+Without them, `avif = true` gives one warning and JPEG and PNG copies
+alone. A JPEG's AVIF copies are 4:2:0 at `avif-quality`; a PNG's (a plot, a
+screenshot) are 4:4:4, so thin coloured lines and text stay sharp, with
+its transparency, at `avif-png-quality`: at 80, no visible loss, and a
+fifth to a half of the PNG copies' bytes up to 800 pixels (measured on
+plots and screenshots, DESIGN, "Images"); a plot of few colours, which
+PNG compresses well, can weigh more as AVIF at 1600 pixels and over. The preview image's URL (Open Graph, the feed) is
 never AVIF. AVIF is slow to make: a build of photographs' copies takes
 some 28 times as long with it (DESIGN, "Images"), once.
+
+**A listing's cards.** A template that shows a listing's newest posts as
+cards with their preview (`$for(grid)$`; the `para` and `ink` themes show
+none) gets, besides `$grid.image$` (the 1200-pixel copy), the card's
+`image-srcset` (the copies up to 1200 pixels), `image-avif` (the same in
+AVIF, with `avif = true`), `image-sizes` (`[images.sizes] card`, by
+default the column of `para` or `ink`, else `100vw`), and `image-width`
+and `image-height` (the image's, as shown), each absent when there is
+none:
+
+```html
+$if(grid.image-avif)$<picture><source type="image/avif" srcset="$grid.image-avif$" sizes="$grid.image-sizes$" />$endif$<img src="$grid.image$"$if(grid.image-srcset)$ srcset="$grid.image-srcset$" sizes="$grid.image-sizes$"$endif$ alt="" loading="lazy" />$if(grid.image-avif)$</picture>$endif$
+```
+
+`width="$grid.image-width$" height="$grid.image-height$"` reserve the
+card's space before the image loads; with them the style sheet needs
+`height: auto` (or its own `aspect-ratio`) for the image.
 
 Cargo features of `parasite`: `subprocess` (anything that starts a
 process: external filters, a PDF engine, pdf2svg; chosen by `para`),

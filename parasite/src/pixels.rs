@@ -35,7 +35,10 @@ impl Format {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Quality {
     pub(crate) jpeg: u8,
+    /// A JPEG's AVIF (4:2:0).
     pub(crate) avif: u8,
+    /// A PNG's AVIF (4:4:4, its alpha kept).
+    pub(crate) avif_png: u8,
     pub(crate) speed: u8,
 }
 
@@ -113,7 +116,9 @@ fn oriented((w, h): (u32, u32), orientation: Orientation) -> (u32, u32) {
 /// wide as shown (its height in proportion), in `format`: EXIF's
 /// orientation applied, then dropped; an ICC profile converted to sRGB
 /// (none left, as none is needed); no other metadata. `width` at the
-/// image's own is the image itself in another format (AVIF).
+/// image's own is the image itself in another format (AVIF). A JPEG's AVIF
+/// is 4:2:0 at `quality.avif`; a PNG's 4:4:4 at `quality.avif_png`, its
+/// alpha kept where any pixel is not opaque.
 pub(crate) fn derive(bytes: &[u8], width: u32, format: Format, quality: Quality) -> Result<Vec<u8>, String> {
     let source = sniff(bytes).ok_or("neither a JPEG nor a PNG")?;
     let mut limits = Limits::default();
@@ -136,8 +141,11 @@ pub(crate) fn derive(bytes: &[u8], width: u32, format: Format, quality: Quality)
             (DynamicImage::from_decoder(d).map_err(e)?, o, icc)
         }
     };
-    // 8 bits a channel; AVIF from RGB
+    // 8 bits a channel; AVIF from RGB, or a PNG's from RGBA
     let img = match (format, img) {
+        (Format::Avif, img) if source == Source::Png && img.color().has_alpha() => {
+            DynamicImage::ImageRgba8(img.into_rgba8())
+        }
         (Format::Avif, img) => DynamicImage::ImageRgb8(img.into_rgb8()),
         (_, img @ (DynamicImage::ImageLuma8(_) | DynamicImage::ImageRgb8(_))) => img,
         (Format::Png, img @ (DynamicImage::ImageLumaA8(_) | DynamicImage::ImageRgba8(_))) => img,
@@ -196,9 +204,23 @@ pub(crate) fn derive(bytes: &[u8], width: u32, format: Format, quality: Quality)
                 .map_err(e)?;
         }
         Format::Avif => {
-            let rgb = img.into_rgb8();
             let avif = crate::avif::avif().map_err(|why| why.clone())?;
-            out = avif.encode(rgb.as_raw(), w, h, quality.avif, quality.speed)?;
+            // (an alpha channel all opaque is none)
+            let img = match img {
+                DynamicImage::ImageRgba8(i) if i.pixels().all(|p| p.0[3] == u8::MAX) => {
+                    DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(i).into_rgb8())
+                }
+                img => img,
+            };
+            let png = source == Source::Png;
+            let p = crate::avif::Pixels {
+                width: w,
+                height: h,
+                alpha: img.color().has_alpha(),
+                full_chroma: png,
+            };
+            let q = if png { quality.avif_png } else { quality.avif };
+            out = avif.encode(img.as_bytes(), p, q, quality.speed)?;
         }
     }
     Ok(out)
@@ -267,6 +289,7 @@ mod tests {
         let q = Quality {
             jpeg: 80,
             avif: 60,
+            avif_png: 80,
             speed: 6,
         };
         let out = derive(&src, 480, Format::Jpeg, q).unwrap();
@@ -286,6 +309,7 @@ mod tests {
         let q = Quality {
             jpeg: 80,
             avif: 60,
+            avif_png: 80,
             speed: 6,
         };
         let out = derive(&src, 450, Format::Png, q).unwrap();

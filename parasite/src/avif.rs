@@ -39,26 +39,33 @@ fn open() -> Result<Avif, Why> {
 }
 
 impl Avif {
-    /// `rgb` (8-bit RGB, `width` × `height`) as AVIF: 4:2:0, sRGB's CICP
-    /// (BT.709 primaries, sRGB transfer, BT.601 matrix, full range, as
-    /// avifenc writes a JPEG), `quality` 0–100 and `speed` 0–10, by
-    /// libaom on one thread.
+    /// `pixels` (8-bit RGB, or RGBA not premultiplied: `p.alpha`;
+    /// `p.width` × `p.height`) as AVIF: sRGB's CICP (BT.709 primaries,
+    /// sRGB transfer, BT.601 matrix, full range, as avifenc writes a JPEG
+    /// or a PNG), RGBA's alpha in its own plane at the same quality,
+    /// `quality` 0–100 and `speed` 0–10, by libaom on one thread.
     #[cfg(feature = "avif")]
-    pub(crate) fn encode(
-        &self,
-        rgb: &[u8],
-        width: u32,
-        height: u32,
-        quality: u8,
-        speed: u8,
-    ) -> Result<Vec<u8>, String> {
-        self.lib.encode(rgb, width, height, quality, speed)
+    pub(crate) fn encode(&self, pixels: &[u8], p: Pixels, quality: u8, speed: u8) -> Result<Vec<u8>, String> {
+        self.lib.encode(pixels, p, quality, speed)
     }
 
     #[cfg(not(feature = "avif"))]
-    pub(crate) fn encode(&self, _: &[u8], _: u32, _: u32, _: u8, _: u8) -> Result<Vec<u8>, String> {
+    pub(crate) fn encode(&self, _: &[u8], _: Pixels, _: u8, _: u8) -> Result<Vec<u8>, String> {
         Err("this build has no AVIF".into())
     }
+}
+
+/// What [`Avif::encode`] is given, and the chroma it keeps.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(feature = "avif"), allow(dead_code))]
+pub(crate) struct Pixels {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    /// RGBA (else RGB).
+    pub(crate) alpha: bool,
+    /// 4:4:4, full chroma (a plot's thin coloured lines, text); else 4:2:0
+    /// (a photo's).
+    pub(crate) full_chroma: bool,
 }
 
 #[cfg(feature = "avif")]
@@ -67,6 +74,8 @@ mod ffi {
     use std::path::PathBuf;
 
     use libloading::Library;
+
+    use super::Pixels;
 
     #[repr(C)]
     struct RwData {
@@ -137,9 +146,11 @@ mod ffi {
     }
 
     const RESULT_OK: c_int = 0;
+    const PIXEL_FORMAT_YUV444: c_int = 1;
     const PIXEL_FORMAT_YUV420: c_int = 3;
     const RANGE_FULL: c_int = 1;
     const RGB_FORMAT_RGB: c_int = 0;
+    const RGB_FORMAT_RGBA: c_int = 1;
     const CODEC_CHOICE_AOM: c_int = 1;
     const CODEC_FLAG_CAN_ENCODE: u32 = 1 << 1;
     const COLOR_PRIMARIES_BT709: u16 = 1;
@@ -269,21 +280,25 @@ mod ffi {
 
         pub(super) fn encode(
             &self,
-            rgb: &[u8],
-            width: u32,
-            height: u32,
+            pixels: &[u8],
+            p: Pixels,
             quality: u8,
             speed: u8,
         ) -> Result<Vec<u8>, String> {
-            let row = width as usize * 3;
-            if width == 0 || height == 0 || rgb.len() != row * height as usize {
-                return Err("AVIF: not an RGB image of its size".into());
+            let (width, height) = (p.width, p.height);
+            let row = width as usize * if p.alpha { 4 } else { 3 };
+            if width == 0 || height == 0 || pixels.len() != row * height as usize {
+                return Err("AVIF: not an RGB(A) image of its size".into());
             }
+            let yuv = match p.full_chroma {
+                true => PIXEL_FORMAT_YUV444,
+                false => PIXEL_FORMAT_YUV420,
+            };
             // Each pointer below is checked, freed on every path, and used
             // only within this call; the fields written are those of the
             // structs' 1.0.0 prefix.
             unsafe {
-                let image = (self.image_create)(width, height, 8, PIXEL_FORMAT_YUV420);
+                let image = (self.image_create)(width, height, 8, yuv);
                 if image.is_null() {
                     return Err("libavif: avifImageCreate: out of memory".into());
                 }
@@ -292,17 +307,25 @@ mod ffi {
                 (*image).color_primaries = COLOR_PRIMARIES_BT709;
                 (*image).transfer_characteristics = TRANSFER_SRGB;
                 (*image).matrix_coefficients = MATRIX_BT601;
+                // (straight alpha, as a PNG's is: avifImageCreate's default)
+                (*image).alpha_premultiplied = 0;
                 let mut room: RgbRoom = std::mem::zeroed();
                 let rgb_image = &raw mut room.rgb as *mut RgbImage;
                 (self.rgb_defaults)(rgb_image, image);
-                (*rgb_image).format = RGB_FORMAT_RGB;
+                // RGBA: avifImageRGBToYUV makes the image's alpha plane
+                (*rgb_image).format = if p.alpha { RGB_FORMAT_RGBA } else { RGB_FORMAT_RGB };
                 (*rgb_image).depth = 8;
+                (*rgb_image).ignore_alpha = 0;
+                (*rgb_image).alpha_premultiplied = 0;
                 // (read only: avifImageRGBToYUV takes a const avifRGBImage)
-                (*rgb_image).pixels = rgb.as_ptr() as *mut u8;
+                (*rgb_image).pixels = pixels.as_ptr() as *mut u8;
                 (*rgb_image).row_bytes = row as u32;
                 let r = (self.rgb_to_yuv)(image, rgb_image);
                 if r != RESULT_OK {
                     return Err(self.error("avifImageRGBToYUV", r));
+                }
+                if p.alpha && (*image).alpha_plane.is_null() {
+                    return Err("libavif: avifImageRGBToYUV made no alpha plane".into());
                 }
                 let encoder = (self.encoder_create)();
                 if encoder.is_null() {
