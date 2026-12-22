@@ -138,7 +138,7 @@ gh attestation verify para-linux-64.tar.gz -R ickc/parasite-rs
 
 ## Build and run
 
-Rust 1.97 or later. Building needs libpandoc 1.17 or later, found as
+Rust 1.97 or later. Building needs libpandoc 1.20 or later, found as
 libpandoc-rs finds it (`LIBPANDOC_PREFIX`, an unpacked release; see its
 README, "Finding libpandoc"), and `libpandoc.wasm` for untrusted sites
 (`LIBPANDOC_WASM`). `scripts/ci-local` fetches both from libpandoc's
@@ -155,7 +155,23 @@ para untrust [DIR]
 ```
 
 A site is a directory with a `parasite.toml`; the config's fields are in
-`parasite/src/config.rs` and explained in `DESIGN.md`.
+`parasite/src/config.rs` and explained in `DESIGN.md`. The smallest one for
+a new site:
+
+```toml
+[site]
+title = "My site"
+
+[read]
+from = "pfm"
+```
+
+`from` is the Markdown the pages are written in. `pfm` is pandoc's Markdown
+on CommonMark's rules, read by [pandadown](https://github.com/ickc/pandadown),
+and what a new site should use; `pandadown:gfm` and `pandadown:commonmark_x`
+are pandadown's too. Any reader of pandoc's can be given
+(`markdown+emoji`), and without `from` it is pandoc's `markdown`. A page
+can name its own in its front matter (`from: pfm`).
 
 `-j N` (`--jobs`) runs N threads; else `[build] jobs` in the config; else
 the processors the process may use (Rust's `available_parallelism`: the

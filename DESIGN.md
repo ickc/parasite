@@ -416,7 +416,8 @@ for the trait; nothing is built for them yet.
   report an issue on each page's source), `page-navigation`.
 - A page's `toc` (and `toc-depth`), `number-sections`,
   `top-level-division`, `fontsize`, `from` (the page read again with that
-  reader) are pandoc's. Dates are shown as written, or by `[site]
+  reader: `markdown...`, `pfm...`, or one with its engine named,
+  `pandadown:gfm`) are pandoc's. Dates are shown as written, or by `[site]
   date-format` (tokens `YYYY`, `MMMM`, `MMM`, `MM`, `M`, `DD`, `D`, `Do`);
   listings sort by the date as written.
 - **Control characters.** A Markdown source's characters below U+0020 but
