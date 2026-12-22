@@ -209,6 +209,7 @@ fn what_a_preview_asks_for() {
             Some(Resource::File(f)) => format!("file {}", f.file_name().unwrap().to_string_lossy()),
             Some(Resource::Page(p)) => format!("page {}", p.strip_prefix(&root).unwrap().display()),
             None => "none".into(),
+            Some(r) => panic!("{r:?}"),
         };
         answered.insert(u, what);
     }

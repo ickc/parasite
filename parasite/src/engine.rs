@@ -275,10 +275,10 @@ pub trait Engine: Send + Sync {
 /// the directories pandoc may read in an untrusted site (the site first,
 /// then the theme) and every filter the site names (those that may run).
 #[derive(Clone)]
-pub struct MakeEngine(pub Arc<MakeEngineFn>);
+pub struct MakeEngine(pub(crate) Arc<MakeEngineFn>);
 
 /// [`MakeEngine`]'s function.
-pub type MakeEngineFn = dyn Fn(Vec<PathBuf>, &[&Filter]) -> Result<Box<dyn Engine>> + Send + Sync;
+pub(crate) type MakeEngineFn = dyn Fn(Vec<PathBuf>, &[&Filter]) -> Result<Box<dyn Engine>> + Send + Sync;
 
 impl std::fmt::Debug for MakeEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -202,18 +202,14 @@ mod tests {
 
     #[test]
     fn check_says_what_it_read() {
-        let ok = Checked {
-            files: 12,
-            faults: vec![],
-        };
+        let mut ok = Checked::default();
+        ok.files = 12;
         assert_eq!(
             checked_line(&ok),
             "checked 12 HTML files: every one parses as XML"
         );
-        let bad = Checked {
-            files: 1,
-            faults: vec![("a.html".into(), "line 1: x".into())],
-        };
+        let mut bad = Checked::default();
+        (bad.files, bad.faults) = (1, vec![("a.html".into(), "line 1: x".into())]);
         assert_eq!(checked_line(&bad), "checked 1 HTML file: 1 with a fault above");
     }
 
