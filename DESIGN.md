@@ -1,9 +1,9 @@
-# parasite-rs: design
+# para.site: design
 
 para.site is a static site generator on pandoc: the crate `parasite` (the
 library) and the command `para`. pandoc runs in process through libpandoc
 (libpandoc-rs), or, for a site that is not trusted, inside libpandoc's
-WebAssembly build. It succeeds the Python generator (`ickc/parasite`): a
+WebAssembly build. It succeeds the Python generator (this repository up to v0.4.3): a
 new core built from the bottom up, for which the Python generator is a
 reference for what sites need, not for how it is done. Functional
 equivalence with it on the sites it built is the aim; identical bytes are

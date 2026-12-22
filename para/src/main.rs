@@ -148,7 +148,7 @@ fn files(n: usize) -> String {
     }
 }
 
-/// `para 0.1.0`, and the commit it was built from when the build was told
+/// `para 0.5.0`, and the commit it was built from when the build was told
 /// it (`PARA_COMMIT`, which the release workflow sets).
 fn version() -> String {
     let v = env!("CARGO_PKG_VERSION");

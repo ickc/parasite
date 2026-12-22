@@ -1,13 +1,17 @@
-# parasite-rs
+# para.site
 
-para.site in Rust: a static site generator on pandoc. The library is the
+A static site generator on pandoc, in Rust. The library is the
 crate `parasite`, the command `para`. pandoc runs in process through
 [libpandoc](https://github.com/ickc/libpandoc) (by
 [libpandoc-rs](https://github.com/ickc/libpandoc-rs)), or, for a site you
 have not trusted, inside libpandoc's WebAssembly build, which sees only the
-site. It succeeds the Python generator
-[`ickc/parasite`](https://github.com/ickc/parasite). The specification is
-`DESIGN.md`.
+site. The specification is `DESIGN.md`.
+
+Up to v0.4.3 this repository was the Python generator (`pandoc-para` on PyPI,
+BSD-3-Clause, tag `v0.4.3`), which this one succeeds; its `parasite.toml` was
+another. The first two weeks of this one were in
+[`ickc/parasite-rs`](https://github.com/ickc/parasite-rs), where its first pull
+requests are.
 
 ## What it does
 
@@ -52,8 +56,8 @@ Linux x86_64 (glibc 2.35 or later, with zlib, GMP and libstdc++, as any
 desktop or CI image has) and macOS arm64:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ickc/parasite-rs/main/scripts/install | sh -s -- ~/.local/opt/para
-~/.local/opt/para/bin/para --version     # para 0.1.0 (the commit it was built from)
+curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- ~/.local/opt/para
+~/.local/opt/para/bin/para --version     # para 0.5.0 (the commit it was built from)
 ```
 
 `scripts/install [DIR [RELEASE]]` downloads the release's tarball for the
@@ -84,7 +88,7 @@ releases come, a site pins one by fetching the installer at that tag and
 naming it:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ickc/parasite-rs/TAG/scripts/install | sh -s -- DIR TAG
+curl -fsSL https://raw.githubusercontent.com/ickc/parasite/TAG/scripts/install | sh -s -- DIR TAG
 ```
 
 **In a site.** The sites built with `para` share one install per machine,
@@ -94,7 +98,7 @@ the site's installs it (and, run again, updates it), and its tasks run
 
 ```toml
 [tasks]
-para-install = "curl -fsSL https://raw.githubusercontent.com/ickc/parasite-rs/main/scripts/install | sh"
+para-install = "curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh"
 build = "$HOME/.local/opt/para/bin/para build"
 ```
 
@@ -114,7 +118,7 @@ filters or programs (`DESIGN.md`, "Trust"):
     restore-keys: para-${{ runner.os }}-
 - name: para
   run: |
-    curl -fsSL https://raw.githubusercontent.com/ickc/parasite-rs/main/scripts/install | sh
+    curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh
     echo "$HOME/.local/opt/para/bin" >> "$GITHUB_PATH"
 - run: para trust .        # only a site that runs its own filters or programs
 - run: para build
@@ -133,7 +137,7 @@ purpose, as `SHA256SUMS` comes from the same place. Each tarball and
 workflow from the commit it names:
 
 ```sh
-gh attestation verify para-linux-64.tar.gz -R ickc/parasite-rs
+gh attestation verify para-linux-64.tar.gz -R ickc/parasite
 ```
 
 ## Build and run

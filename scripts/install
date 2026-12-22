@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install para from a GitHub release of this repository (README, "Install").
 #
-#   curl -fsSL https://raw.githubusercontent.com/ickc/parasite-rs/main/scripts/install | sh -s -- [DIR [RELEASE]]
+#   curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- [DIR [RELEASE]]
 #
 # DIR: where para goes (default ~/.local/opt/para); the command is DIR/bin/para.
 # RELEASE: the release's tag (default `continuous`, main's newest build).
@@ -20,7 +20,7 @@ set -eu
 main() {
     dir=${1:-$HOME/.local/opt/para}
     release=${2:-continuous}
-    url=${PARA_RELEASE_URL:-https://github.com/ickc/parasite-rs/releases/download/$release}
+    url=${PARA_RELEASE_URL:-https://github.com/ickc/parasite/releases/download/$release}
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64) platform=linux-64 ;;
         Darwin-arm64) platform=osx-arm64 ;;

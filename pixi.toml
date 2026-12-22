@@ -4,7 +4,7 @@
 #
 #   pixi install                    # .pixi/envs/default/bin, put on PATH to build sites
 [workspace]
-name = "parasite-rs"
+name = "parasite"
 # pandoc-crossref from pandoc-forge, built against the pandoc libpandoc is
 channels = ["https://prefix.dev/pandoc-forge", "conda-forge"]
 platforms = ["linux-64", "osx-arm64"]
