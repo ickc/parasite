@@ -1,7 +1,7 @@
 # What scripts/ci-local runs: the format check, clippy and the tests, with
-# the default features and without any. ci-local fetches libpandoc's
-# `continuous` release (the shared library and libpandoc.wasm) with `gh`,
-# checked against its SHA256SUMS. Tests needing a program the runner lacks
+# the default features and without any. scripts/libpandoc.sh fetches libpandoc's
+# release (the shared library and libpandoc.wasm) with `gh`,
+# checked by the checksum it has for it. Tests needing a program the runner lacks
 # (LaTeX) skip that part themselves. The accessibility test
 # (scripts/a11y/run) is not run here: it needs podman, Playwright's image
 # and the network.
@@ -85,15 +85,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          eval "$(grep -E '^libpandoc_(release|sums)=' scripts/libpandoc.sh)"
           mkdir -p "$RUNNER_TEMP/libpandoc/prefix"
           cd "$RUNNER_TEMP/libpandoc"
+          if ! command -v sha256sum > /dev/null; then sha256sum() { shasum -a 256 "$@"; }; fi
           files="libpandoc-$PLATFORM.tar.gz libpandoc.wasm libpandoc-wasm-THIRD-PARTY-NOTICES.txt"
-          gh release download continuous -R ickc/libpandoc -p SHA256SUMS $(printf -- '-p %s ' $files)
+          gh release download "$libpandoc_release" -R ickc/libpandoc -p SHA256SUMS $(printf -- '-p %s ' $files)
+          echo "$libpandoc_sums  SHA256SUMS" | sha256sum -c -
+          echo "$libpandoc_release" > release
           # each file fetched checked, none missing from SHA256SUMS
           for f in $files; do grep -E "^[0-9a-f]{64}  $f\$" SHA256SUMS; done > fetched.sha256
           test "$(wc -l < fetched.sha256)" -eq 3
-          if command -v sha256sum > /dev/null; then sha256sum -c fetched.sha256
-          else shasum -a 256 -c fetched.sha256; fi
+          sha256sum -c fetched.sha256
           tar -xzf "libpandoc-$PLATFORM.tar.gz" -C prefix
       - name: Build
         env:
@@ -153,7 +156,7 @@ jobs:
             echo "source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
             echo "built by: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo "rustc: $(rustc --version)"
-            echo "libpandoc: ickc/libpandoc's continuous release, these files:"
+            echo "libpandoc: ickc/libpandoc's release $(cat "$lp/release"), these files:"
             cat "$lp/fetched.sha256"
           } > "$doc/BUILDINFO"
           cat "$doc/BUILDINFO"

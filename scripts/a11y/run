@@ -17,16 +17,13 @@
 # the `para` theme's sidebar and its menu of the bar a directory fills,
 # files each page fetches, are fetched, opened and checked, and the
 # sidebar's state, remembered for the visit, is tested.
-# libpandoc as scripts/ci-local finds it (run that once first).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 IMAGE=mcr.microsoft.com/playwright:v1.65.1-noble
 OUT=target/a11y
 
-if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
-    for d in .libpandoc/*/; do export LIBPANDOC_PREFIX="$PWD/$d"; done
-    export LIBPANDOC_WASM="${LIBPANDOC_WASM:-$PWD/.libpandoc/libpandoc.wasm}"
-fi
+# shellcheck source=SCRIPTDIR/../libpandoc.sh
+. scripts/libpandoc.sh
 cargo build -q -p para
 
 pages=()
