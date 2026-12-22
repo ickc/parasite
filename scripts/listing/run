@@ -9,10 +9,8 @@ cd "$(dirname "$0")/../.."
 IMAGE=mcr.microsoft.com/playwright:v1.65.1-noble
 OUT=target/listing
 
-if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
-    for d in .libpandoc/*/; do export LIBPANDOC_PREFIX="$PWD/$d"; done
-    export LIBPANDOC_WASM="${LIBPANDOC_WASM:-$PWD/.libpandoc/libpandoc.wasm}"
-fi
+# shellcheck source=SCRIPTDIR/../libpandoc.sh
+. scripts/libpandoc.sh
 cargo build -q -p para
 rm -rf "$OUT/site"
 mkdir -p "$OUT/site/posts"

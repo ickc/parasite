@@ -148,7 +148,7 @@ Rust 1.97 or later. Building needs libpandoc 1.20 or later, found as
 libpandoc-rs finds it (`LIBPANDOC_PREFIX`, an unpacked release; see its
 README, "Finding libpandoc"), and `libpandoc.wasm` for untrusted sites
 (`LIBPANDOC_WASM`). `scripts/ci-local` fetches both from libpandoc's
-`continuous` release into `.libpandoc/` when they are unset (it needs the
+release `v0.1.0` into `.libpandoc/` when they are unset (it needs the
 GitHub CLI, `gh`).
 
 ```sh
