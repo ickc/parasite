@@ -248,11 +248,19 @@ const MATHJAX: &str = "assets/js/mathjax-config.js";
 const ROBOTS: &str = "robots.txt";
 /// The cache's layout and what a read keeps: a new one reads everything
 /// again.
-const CACHE: &str = "m3k";
+const CACHE: &str = "m3l";
 /// A folder's metadata, under each of its pages' (Quarto's).
 const FOLDER: &str = "_metadata.yml";
 /// The reader of every source but notebooks.
 const FROM: &str = "markdown";
+/// A page's own `from` that is followed: pandoc's Markdown, pandadown's `pfm`,
+/// or a format with its engine named (`pandadown:gfm`, `pandoc:gfm`).
+fn own_reader(from: &str) -> bool {
+    ["markdown", "pfm", "pandadown:", "pandoc:"]
+        .iter()
+        .any(|p| from.starts_with(p))
+}
+
 /// The reader of notebooks: pandoc's, its Markdown cells with the two
 /// extensions pandoc's Markdown has on and its `ipynb` reader off (curly
 /// quotes, footnotes within a cell).
@@ -1957,7 +1965,7 @@ impl Site {
         // a page naming its own Markdown reader (`from`, Quarto's): read
         // with it
         let from = doc.meta.get("from").map(panir::stringify);
-        if let Some(from) = from.filter(|f| !ipynb && f.starts_with("markdown") && *f != reader.format) {
+        if let Some(from) = from.filter(|f| !ipynb && own_reader(f) && *f != reader.format) {
             reader.format = from;
             doc = self.engine.read(&text, &reader, self.trust)?;
         }

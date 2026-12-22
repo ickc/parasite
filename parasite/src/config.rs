@@ -233,7 +233,8 @@ pub struct Search {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Read {
-    /// The Markdown reader, with extensions (default `markdown`).
+    /// The Markdown reader, with extensions (default `markdown`; `pfm` and
+    /// `pandadown:FORMAT` are pandadown's, built into libpandoc-rs).
     pub from: Option<String>,
     /// Filters run on every document as it is read, in order, for every
     /// profile.

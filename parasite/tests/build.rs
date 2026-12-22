@@ -272,6 +272,44 @@ fn a_read_setting_changed_reads_every_page() {
     assert_eq!(build("[read]\nmetadata-file = \"m.yml\"").read, 3);
 }
 
+/// pandadown's formats, for a site and for one page, trusted or in the
+/// sandbox: a list right after a paragraph's line is a list in pfm, and
+/// not in pandoc's `markdown`, which a site without `from` is read as.
+#[test]
+fn a_site_or_a_page_is_read_as_pfm() {
+    let text = "Text\n- one\n- two\n";
+    for trust in [Trust::Trusted, Trust::Untrusted] {
+        let f = Fixture::new();
+        let site = f.site();
+        let build = |read: &str| {
+            let config = format!("[site]\ntitle = \"T\"\n\n{read}\n");
+            fs::write(f.site().join("parasite.toml"), config).unwrap();
+            f.open(trust).unwrap().build().unwrap();
+        };
+        let is_list = |page: &str| f.out(&format!("{page}/index.html")).contains("<li>one</li>");
+        fs::write(site.join("a.md"), text).unwrap();
+        for (page, from) in [("p", "pfm"), ("g", "pandadown:gfm"), ("m", "markdown")] {
+            fs::write(
+                site.join(format!("{page}.md")),
+                format!("---\nfrom: {from}\n---\n\n{text}"),
+            )
+            .unwrap();
+        }
+        build("");
+        assert_eq!(
+            ["a", "p", "g", "m"].map(is_list),
+            [false, true, true, false],
+            "{trust:?}"
+        );
+        build("[read]\nfrom = \"pfm\"");
+        assert_eq!(
+            ["a", "p", "g", "m"].map(is_list),
+            [true, true, true, false],
+            "{trust:?}"
+        );
+    }
+}
+
 /// A relative link whose first segment holds a `:` would be read by a
 /// browser as a URL of that scheme (`AB:CD/` is scheme `ab`): every
 /// relative link para.site writes starts `./` then. A term, a category and
