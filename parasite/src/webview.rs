@@ -146,7 +146,7 @@ impl WebView {
         for f in filters {
             entries.push(match f {
                 Filter::Wasm(p) => json!({"type": "wasm", "blob": self.wasm[p]}),
-                Filter::Lua(p) | Filter::Quarto(p) => json!({"type": "lua", "path": p}),
+                Filter::Lua(p) => json!({"type": "lua", "path": p}),
                 Filter::External(p, _) => {
                     return Err(Error(format!(
                         "{}: an external filter cannot run with pandoc in a web view",

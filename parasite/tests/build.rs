@@ -1445,7 +1445,7 @@ fn profiles_and_filters() {
     let config = format!(
         r#"{BLOG}
 [read]
-filters = [{{ wasm = "f/q.wasm" }}, {{ lua = "f/l.lua" }}, {{ quarto = "f/ql.lua" }}, {{ external = "f/ext.sh" }}]
+filters = [{{ wasm = "f/q.wasm" }}, {{ lua = "f/l.lua" }}, {{ lua = "f/ql.lua" }}, {{ external = "f/ext.sh" }}]
 bibliography = "refs.yaml"
 metadata-file = "m.yml"
 
@@ -1471,11 +1471,11 @@ tex.packages = ["physics"]
     fs::write(site.join("parasite.toml"), config).unwrap();
     fs::create_dir(site.join("f")).unwrap();
     fs::write(site.join("f/q.wasm"), wat::parse_str(WASM_FILTER).unwrap()).unwrap();
-    // a Lua filter (pandoc's: no `quarto`), and one written for Quarto
-    // (behind the shim of its API), which sees the metadata file's keys
+    // a Lua filter, and one that sees the page's source and the metadata
+    // file's keys
     fs::write(
         site.join("f/l.lua"),
-        "function Str(s) if s.text == 'lua' and quarto == nil then return pandoc.Str('LUA') end end\n",
+        "function Str(s) if s.text == 'lua' then return pandoc.Str('LUA') end end\n",
     )
     .unwrap();
     fs::write(
@@ -1483,7 +1483,7 @@ tex.packages = ["physics"]
         "function Pandoc(d)\n\
            local name = function(p) return p:match('[^/]*$') end\n\
            local by = pandoc.utils.stringify(d.meta.who or '')\n\
-           local mark = by .. '-' .. name(quarto.doc.input_file) .. '-' .. name(quarto.project.directory)\n\
+           local mark = by .. '-' .. name(PANDOC_STATE.input_files[1]) .. '-' .. #PANDOC_STATE.input_files\n\
            d.blocks:insert(pandoc.Para({ pandoc.Str('read-by-' .. mark) }))\n\
            return d\n\
          end\n",
@@ -1589,7 +1589,7 @@ tex.packages = ["physics"]
             .to_string_lossy();
         let marks = format!("EXT-{here} EXT-c EXT-{here}");
         assert!(page.contains(&marks), "{page}");
-        assert!(page.contains(&format!("read-by-Meta-two.md-{here}")), "{page}");
+        assert!(page.contains("read-by-Meta-two.md-1"), "{page}");
         // (the PDF profile is made: no page asks for it)
         assert!(warned(&site).is_empty(), "{:?}", warned(&site));
         // each where its `cwd` says: the read's in the page's directory,

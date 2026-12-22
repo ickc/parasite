@@ -41,6 +41,11 @@ site. It succeeds the Python generator
   default) and `ink` (para's page in black and white), both tested for
   accessibility (WCAG 2 AA), and a site may carry its own.
 
+Some of Quarto's spellings are read too (callouts, `.panel-tabset`,
+`{{< include >}}`, `fig-alt`, `listing:`, `_metadata.yml`). They are there
+for sites that come from it, and may go in any release before 1.0
+(`DESIGN.md`, "Quarto compatibility").
+
 ## Install
 
 Linux x86_64 (glibc 2.35 or later, with zlib, GMP and libstdc++, as any
