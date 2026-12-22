@@ -98,7 +98,7 @@ impl WebView {
     /// pandoc in the page, seeing `dirs` (the site first) when untrusted,
     /// with the wasm filters among `filters` handed to it. Asks the page
     /// for pandoc's version: a page that does not answer fails it.
-    pub fn new(bridge: Arc<dyn Bridge>, dirs: Vec<PathBuf>, filters: &[&Filter]) -> Result<WebView> {
+    fn new(bridge: Arc<dyn Bridge>, dirs: Vec<PathBuf>, filters: &[&Filter]) -> Result<WebView> {
         let mut wasm = HashMap::new();
         for f in filters {
             if let Filter::Wasm(p) = f

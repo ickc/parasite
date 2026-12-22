@@ -9,6 +9,12 @@
 //! # Ok::<(), parasite::Error>(())
 //! ```
 //!
+//! **What may be relied on** is what this page lists: opening a site,
+//! building, updating, previewing and checking it, and what the builder
+//! decides ([`Options`]). [`Options`] and [`Programs`] may gain fields: make
+//! one with `..Options::default()`. The configuration is a file's
+//! (`parasite.toml`), not this crate's types.
+//!
 //! A site is a graph: each source is read once into a document and its
 //! [`Record`] (source → read), each page rendered from its document, the
 //! records of the pages it links to and the site inputs (render), and written
@@ -18,10 +24,11 @@
 
 mod avif;
 mod callout;
+#[doc(hidden)] // (the tests')
 pub mod check;
-pub mod config;
+mod config;
 mod derive;
-pub mod engine;
+mod engine;
 mod files;
 mod gallery;
 mod graph;
@@ -56,19 +63,18 @@ use serde::{Deserialize, Serialize};
 use config::{Collection, Config};
 use derive::{Derived, derive, segment, year, years};
 #[cfg(feature = "libpandoc")]
-pub use engine::Libpandoc;
-pub use engine::{
-    Cwd, Document, Engine, Filter, MakeEngine, Program, Programs, Reader, Trust, Writer, may_run, programs,
-};
+use engine::Libpandoc;
+use engine::{Document, Engine, Filter, Program, Reader, Writer, may_run, programs};
+pub use engine::{MakeEngine, Programs, Trust};
 use files::{confined, copy_file, io, output_dir, walk, write_file};
 pub use images::default_jobs;
-pub use listing::Listing;
-pub use record::Record;
+use listing::Listing;
+use record::Record;
 use record::{collection, flag, href, is_dir, local_page, out_file, page_dir, place, record, relative};
 
-/// What went wrong, said for a person.
+/// What went wrong, said for a person (its `Display`).
 #[derive(Debug)]
-pub struct Error(pub String);
+pub struct Error(String);
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -267,6 +273,7 @@ const PREVIEW: &str = "preview";
 /// previewed page asks for, resolved in memory and from the site's
 /// sources.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Resource {
     /// Bytes the library holds or makes (a built-in theme's asset, the
     /// MathJax config).
@@ -307,6 +314,7 @@ pub struct Options {
 
 /// The nodes that ran.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Stats {
     pub read: usize,
     pub render: usize,
@@ -324,6 +332,7 @@ pub struct Stats {
 /// What a check found: how many HTML files it read, and each that does
 /// not parse as XML, with its first fault.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Checked {
     pub files: usize,
     pub faults: Vec<(String, String)>,

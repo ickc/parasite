@@ -129,12 +129,16 @@ fn warned(site: &Site) -> Vec<String> {
 }
 
 fn stats(read: usize, render: usize, write: usize) -> Stats {
-    Stats {
-        read,
-        render,
-        write,
-        ..Stats::default()
-    }
+    let mut s = Stats::default();
+    (s.read, s.render, s.write) = (read, render, write);
+    s
+}
+
+/// `s` without the search step's count.
+fn nodes(s: &Stats) -> Stats {
+    let mut s = *s;
+    s.search = 0;
+    s
 }
 
 #[test]
@@ -489,7 +493,6 @@ fn one_more_post_costs_the_same() {
         );
     }
     eprintln!("one more post: {counts:?}; in two profiles: {two:?}; retitled: {retitled:?}");
-    let nodes = |s: &Stats| Stats { search: 0, ..*s };
     assert!(counts.iter().all(|c| nodes(c) == stats(1, 12, 12)), "{counts:?}");
     assert!(two.iter().all(|c| nodes(c) == stats(1, 13, 13)), "{two:?}");
     assert!(
@@ -586,12 +589,7 @@ fn one_more_post_naming_an_image_costs_the_same() {
         assert_eq!(f.out(&format!("media/{n}.png")), "PNG");
     }
     eprintln!("one more post naming an image: {counts:?}");
-    assert!(
-        counts
-            .iter()
-            .all(|c| Stats { search: 0, ..*c } == stats(1, 12, 13)),
-        "{counts:?}"
-    );
+    assert!(counts.iter().all(|c| nodes(c) == stats(1, 12, 13)), "{counts:?}");
 }
 
 /// A notebook (pannb's transform built in, its image beside its page),
@@ -848,7 +846,7 @@ fn a_gallery_from_a_folder() {
         let mut opened = f.open(Trust::Untrusted).unwrap();
         fs::write(site.join("media/photos/e.png"), png(5, 5)).unwrap();
         let s = opened.update(&[site.join("media/photos/e.png")]).unwrap();
-        assert_eq!(Stats { search: 0, ..s }, stats(1, 1, 2));
+        assert_eq!(nodes(&s), stats(1, 1, 2));
         // a folder that is not there
         fs::write(site.join("pages/gone.md"), "::: {gallery=nowhere}\n:::\n").unwrap();
         let e = build().err().unwrap().to_string();
@@ -858,7 +856,6 @@ fn a_gallery_from_a_folder() {
         );
     }
     eprintln!("a picture added: {added:?}; removed: {removed:?}");
-    let nodes = |s: &Stats| Stats { search: 0, ..*s };
     assert!(added.iter().all(|c| nodes(c) == stats(1, 1, 2)), "{added:?}");
     assert!(removed.iter().all(|c| nodes(c) == stats(1, 1, 1)), "{removed:?}");
 }
@@ -2633,7 +2630,7 @@ fn translations() {
     );
     let converted = if cfg!(feature = "opencc") { 2 } else { 1 };
     let s = f.open(Trust::Untrusted).unwrap().build().unwrap();
-    assert_eq!(Stats { search: 0, ..s }, stats(1, converted, converted));
+    assert_eq!(nodes(&s), stats(1, converted, converted));
     // a page is searched by the text of its written versions too: a change
     // to one makes the index again (and only the index)
     post(
@@ -2662,7 +2659,7 @@ fn the_config_is_typed() {
     let f = Fixture::new();
     fs::write(f.site().join("parasite.toml"), "[site]\ntitel = \"x\"\n").unwrap();
     let e = f.open(Trust::Untrusted).err().unwrap();
-    assert!(e.0.contains("unknown field `titel`"), "{e}");
+    assert!(e.to_string().contains("unknown field `titel`"), "{e}");
 }
 
 #[cfg(unix)]
@@ -2679,7 +2676,10 @@ mod links {
         symlink(&served, f.site().join("output")).unwrap();
         // untrusted: refused, unless the builder names the output
         let e = f.open(Trust::Untrusted).err().unwrap();
-        assert!(e.0.contains("is a symbolic link in an untrusted site"), "{e}");
+        assert!(
+            e.to_string().contains("is a symbolic link in an untrusted site"),
+            "{e}"
+        );
         let mut site = f
             .open_with(Trust::Untrusted, Some(f.site().join("output")))
             .unwrap();
@@ -2705,7 +2705,8 @@ mod links {
         symlink(&elsewhere, f.site().join("output/a")).unwrap();
         let e = f.open(Trust::Untrusted).unwrap().build().err().unwrap();
         assert!(
-            e.0.contains("a symbolic link in an untrusted site's output"),
+            e.to_string()
+                .contains("a symbolic link in an untrusted site's output"),
             "{e}"
         );
         assert!(!elsewhere.join("index.html").exists());
@@ -2750,7 +2751,7 @@ mod links {
             page(partial);
             fs::remove_dir_all(f.site().join("output")).unwrap();
             let e = f.open(Trust::Untrusted).unwrap().build().err().unwrap();
-            assert!(e.0.contains("permission denied"), "{e}");
+            assert!(e.to_string().contains("permission denied"), "{e}");
             assert!(!f.site().join("output/index.html").exists());
             f.open(Trust::Trusted).unwrap().build().unwrap();
             assert!(f.out("index.html").contains("SECRET"));

@@ -257,6 +257,8 @@ pub struct Writer {
     pub slide_level: Option<u8>,
     /// The page's source's directory: where its own external filters run
     /// by default (Quarto's), and those with `cwd = "page"`.
+    // (a build without libpandoc in it starts no filter: a web view's)
+    #[cfg_attr(not(feature = "libpandoc"), allow(dead_code))]
     pub dir: Option<PathBuf>,
     /// A transform after the filters, before citeproc: the theme's own,
     /// as Quarto's processing follows the user's filters.
@@ -275,10 +277,10 @@ pub trait Engine: Send + Sync {
 /// the directories pandoc may read in an untrusted site (the site first,
 /// then the theme) and every filter the site names (those that may run).
 #[derive(Clone)]
-pub struct MakeEngine(pub Arc<MakeEngineFn>);
+pub struct MakeEngine(pub(crate) Arc<MakeEngineFn>);
 
 /// [`MakeEngine`]'s function.
-pub type MakeEngineFn = dyn Fn(Vec<PathBuf>, &[&Filter]) -> Result<Box<dyn Engine>> + Send + Sync;
+pub(crate) type MakeEngineFn = dyn Fn(Vec<PathBuf>, &[&Filter]) -> Result<Box<dyn Engine>> + Send + Sync;
 
 impl std::fmt::Debug for MakeEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
