@@ -257,6 +257,8 @@ pub struct Writer {
     pub slide_level: Option<u8>,
     /// The page's source's directory: where its own external filters run
     /// by default (Quarto's), and those with `cwd = "page"`.
+    // (a build without libpandoc in it starts no filter: a web view's)
+    #[cfg_attr(not(feature = "libpandoc"), allow(dead_code))]
     pub dir: Option<PathBuf>,
     /// A transform after the filters, before citeproc: the theme's own,
     /// as Quarto's processing follows the user's filters.
