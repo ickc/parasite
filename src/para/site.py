@@ -1038,9 +1038,16 @@ class Config(LiveConfig):
         self.live(all_pages)
 
 
+DEPRECATED = (
+    "parasite: this is the last release of para.site in Python (pandoc-para); "
+    "its successor is para, in Rust: https://github.com/ickc/parasite"
+)
+
+
 def cli(Config: type[Config] | None = None) -> None:
     """Build the site in the working directory, configured by its parasite.toml (or by
     ``Config``, from a site's own script)."""
+    print(DEPRECATED, file=sys.stderr)
     if Config is None:
         from .settings import FILE, load
 

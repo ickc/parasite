@@ -3,6 +3,9 @@ title: para.site
 subtitle: A pandoc-first static site generator
 ---
 
+**Deprecated:** this describes para.site in Python, whose last release is v0.4.3. Its
+successor is `para`, in Rust: <https://github.com/ickc/parasite>.
+
 para.site builds websites from documents pandoc can read: Markdown, Jupyter notebooks,
 and anything else pandoc has a reader for. Its documents, metadata and templates are
 pandoc's own. It adds what a site needs around them: listings, categories and tags, an

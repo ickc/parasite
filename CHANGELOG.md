@@ -1,5 +1,12 @@
 # Revision history for `para`
 
+## v0.4.3
+
+- **The last release of the Python para.site.** It is succeeded by a new one written in
+  Rust, the command `para`, in the same repository (<https://github.com/ickc/parasite>)
+  from v0.5.0. Its `parasite.toml` is not the same: a site is moved by hand. The
+  `parasite` command says so, once a build, on standard error; nothing else changed.
+
 ## v0.4.2
 
 - **Requirements:** pandoc ≥ 3.1.2 (was 3.1): PDFs are typeset by Typst by default, and

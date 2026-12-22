@@ -5,14 +5,14 @@ build-backend = "hatchling.build"
 [project]
 # the import package is para; on PyPI as pandoc-para until the name para is free
 name = "pandoc-para"
-version = "0.4.2"
-description = "para.site: a pandoc-first static site generator"
+version = "0.4.3"
+description = "Deprecated: para.site in Python, a pandoc-first static site generator; succeeded by para, in Rust"
 readme = "README.md"
 license = "BSD-3-Clause"
 authors = [{ name = "Kolen Cheung", email = "christian.kolen@gmail.com" }]
 keywords = ["pandoc", "static site generator"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 7 - Inactive",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "Topic :: Software Development :: Build Tools",

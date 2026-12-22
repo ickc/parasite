@@ -1,5 +1,11 @@
 # para.site
 
+> **Deprecated.** v0.4.3 is the last release of para.site in Python (`pandoc-para`). It
+> is succeeded by a new one in Rust, the command `para`, developed in the same
+> repository, <https://github.com/ickc/parasite>, from v0.5.0. The new one's
+> `parasite.toml` is not the same, so a site is moved by hand. This version keeps
+> working as it is, and gets no fixes.
+
 A pandoc-first static site generator: websites from documents pandoc can read, with
 listings, categories and tags, feeds, a sitemap, search, a graph of how the pages link,
 and builds that redo only what changed. A site is configured by one file,
