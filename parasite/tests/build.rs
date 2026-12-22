@@ -1210,6 +1210,30 @@ file = "{stem}-slides.html"
     assert!(e.contains(r#"<a href="../talks/d-article.html">D</a>"#), "{e}");
 }
 
+/// A blog with a front page of its own: it, and not the listing, is at the
+/// root, once in the sitemap; the archive is there as ever.
+#[test]
+fn a_blog_with_a_front_page_of_its_own() {
+    let f = Fixture::blog(3);
+    fs::write(
+        f.site().join("pages/index.md"),
+        "---\ntitle: Welcome\nlisting:\n  contents: /posts/**\n---\n\nMy own words.\n",
+    )
+    .unwrap();
+    let mut site = f.open(Trust::Untrusted).unwrap();
+    site.build().unwrap();
+    let front = f.out("index.html");
+    assert!(front.contains("My own words."), "{front}");
+    assert!(front.contains(r#"href="c/p2/""#), "{front}");
+    assert!(f.out("archive/index.html").contains("2000"));
+    let pieces = f.out("sitemap-undated.xml") + &f.out("sitemap-2000.xml");
+    assert_eq!(
+        pieces.matches("<loc>https://example.org/blog/</loc>").count(),
+        1,
+        "{pieces}"
+    );
+}
+
 #[test]
 fn a_blog() {
     let f = Fixture::blog(12);

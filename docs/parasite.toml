@@ -1,0 +1,51 @@
+# para's own documentation, built by para: https://ickc.github.io/parasite
+# (`para build docs`; CI builds it with the package it has just made).
+sidebar = [
+    { href = "index.md" },
+    { href = "install.md" },
+    { text = "Writing", menu = [
+        { href = "front-matter.md" },
+        { href = "profiles.md" },
+        { href = "listings.md" },
+        { href = "images.md" },
+        { href = "languages.md" },
+    ] },
+    { text = "The site", menu = [
+        { href = "configuration.md" },
+        { href = "themes.md" },
+        { href = "filters.md" },
+        { href = "trust.md" },
+        { href = "builds.md" },
+    ] },
+    { href = "reference.md" },
+    { href = "library.md" },
+    { href = "migrating.md" },
+]
+
+[site]
+title = "para"
+url = "https://ickc.github.io/parasite"
+description = "A static site generator on pandoc, in Rust"
+page-navigation = true
+open-graph = true
+sitemap = true
+nojekyll = true
+footer = '<p>© 2026 Kolen Cheung · GPL-2.0-or-later</p>'
+
+[site.repo]
+url = "https://github.com/ickc/parasite"
+subdir = "docs"
+actions = ["source", "issue"]
+
+[read]
+from = "pfm"
+
+[[collections]]
+dir = ""
+
+[[nav]]
+icon = "github"
+text = "The repository"
+href = "https://github.com/ickc/parasite"
+
+[search]

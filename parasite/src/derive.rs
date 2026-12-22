@@ -54,20 +54,24 @@ pub(crate) fn derive<'a>(
     // newest first; posts of a day by URL
     posts.sort_by(|a, b| b.date.cmp(&a.date).then(a.url.cmp(&b.url)));
     let k = site.newest;
+    let own_front = (records.iter()).any(|r| r.url.is_empty() || r.url == "index.html");
     let mut out = Vec::new();
     if !posts.is_empty() {
         let older = (posts.len() > k).then(|| "archive/".to_string());
         let more = older.as_ref().map(|_| hook(Some("archive/"), false, &site.lang));
-        let front = head(
-            "",
-            &site.title,
-            &posts,
-            site,
-            previews,
-            older,
-            more.into_iter().collect(),
-        );
-        out.push(script(front));
+        // a site's own front page is in place of the listings'
+        if !own_front {
+            let front = head(
+                "",
+                &site.title,
+                &posts,
+                site,
+                previews,
+                older,
+                more.into_iter().collect(),
+            );
+            out.push(script(front));
+        }
         let years = by_year(&posts);
         let links = years.keys().rev().map(|y| (format!("{y}/"), y.to_string()));
         let blocks = vec![hook(Some(""), true, &site.lang), list(links)];
@@ -112,7 +116,7 @@ pub(crate) fn derive<'a>(
         ));
     }
     if site.sitemap {
-        out.extend(sitemap(&records, &base, !posts.is_empty()));
+        out.extend(sitemap(&records, &base, !posts.is_empty() && !own_front));
     }
     out.extend(aliases(&records, &site.lang));
     out
@@ -584,11 +588,11 @@ pub(crate) fn redirect(url: &str, lang: &str) -> Vec<u8> {
 /// the rest) behind an index, `sitemap.xml`, so that one more page changes
 /// one piece; and `robots.txt`, naming the index. Every version of a page
 /// is in it, and the listings' front page when `front` (the site has
-/// posts), not `404.html`.
+/// posts and no front page of its own), not `404.html`.
 fn sitemap(records: &[&Record], base: &str, front: bool) -> Vec<(String, Derived)> {
     let mut pieces: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    // the front page the listings make, where no source is
-    if front && !records.iter().any(|r| r.url.is_empty()) {
+    // the front page the listings make
+    if front {
         pieces.entry("undated").or_default().push(String::new());
     }
     // not the page a server shows for a missing URL
