@@ -198,9 +198,9 @@ pub(crate) fn record(path: &str, doc: &Document) -> Record {
     panir::Visit::visit_pandoc(&mut seen, &shown);
     let text = |v: &MetaValue| !matches!(v, MetaValue::MetaMap(_) | MetaValue::MetaList(_));
     let meta = (doc.meta.iter())
-        .filter(|(k, v)| match v {
+        .filter(|(_, v)| match v {
             MetaValue::MetaList(l) => l.iter().all(text),
-            v => text(v) && k.as_str() != "para-input-file",
+            v => text(v),
         })
         .map(|(k, v)| (k.to_string(), v.clone()))
         .collect();

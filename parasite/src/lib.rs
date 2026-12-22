@@ -595,24 +595,14 @@ impl Site {
         let mut code = Vec::new();
         config.profiles.entry(HTML.into()).or_default();
         let read = &config.read;
-        // a Quarto filter (and a Lua one a page names, `quarto`) behind
-        // the shim of Quarto's API (`quarto.doc`)
-        let mut filters = |fs: &[Filter], whose: &str, quarto: bool| -> Result<Vec<Filter>> {
-            let run = runnable(fs, whose, &root, trust, &mut left_out, &mut code)?;
-            let shim = |f| match f {
-                Filter::Quarto(p) => Ok(Filter::Lua(lua_shim(&cache, &root, &p)?)),
-                Filter::Lua(p) if quarto => Ok(Filter::Lua(lua_shim(&cache, &root, &p)?)),
-                f => Ok(f),
-            };
-            run.into_iter().map(shim).collect()
-        };
+        let mut filters =
+            |fs: &[Filter], whose: &str| runnable(fs, whose, &root, trust, &mut left_out, &mut code);
         let reader = Reader {
             format: read.from.clone().unwrap_or(FROM.into()),
-            filters: filters(&read.filters, "read", false)?,
+            filters: filters(&read.filters, "read")?,
             default_image_extension: read.default_image_extension.clone(),
             ipynb_output: read.ipynb.output.clone(),
             include: None,
-            dir: None,
             input: None,
             metadata_file: None,
         };
@@ -640,7 +630,7 @@ impl Site {
                 file: p.file.clone(),
                 label: p.label.clone().unwrap_or_else(|| name.clone()),
                 css: p.css.clone(),
-                filters: filters(&p.filters, &format!("profile `{name}`"), false)?,
+                filters: filters(&p.filters, &format!("profile `{name}`"))?,
                 include_after: p.include_after.clone(),
                 email_obfuscation: p.email_obfuscation,
                 show_image: p.show_image,
@@ -649,11 +639,10 @@ impl Site {
             };
             profiles.insert(name.clone(), profile);
         }
-        // the filters a page may name, by that name; a Lua one with
-        // Quarto's `quarto.doc` (the shim, in the cache)
+        // the filters a page may name, by that name
         let mut named = BTreeMap::new();
         for (n, f) in &config.filters {
-            for f in filters(std::slice::from_ref(f), &format!("filters.\"{n}\""), true)? {
+            for f in filters(std::slice::from_ref(f), &format!("filters.\"{n}\""))? {
                 named.insert(n.clone(), f);
             }
         }
@@ -887,7 +876,7 @@ impl Site {
             number_sections: false,
             top_level_division: None,
             slide_level: None,
-            dir: None,
+            input: None,
             post: None,
         };
         let json = self.engine.write(&doc, &writer, self.trust)?;
@@ -1220,12 +1209,12 @@ impl Site {
                 reader.ipynb_output = Some("all".into());
             }
         }
-        let dir = self.root.join(path).parent().map(Path::to_path_buf);
+        let input = self.root.join(path);
         if let Some(roots) = &self.includes {
-            reader.include = Some((roots.clone(), dir.clone().unwrap_or(self.root.clone())));
+            let dir = input.parent().unwrap_or(&self.root);
+            reader.include = Some((roots.clone(), dir.to_path_buf()));
         }
-        reader.dir = dir;
-        reader.input = Some(self.root.join(path));
+        reader.input = Some(input);
         reader
     }
 
@@ -2181,7 +2170,7 @@ impl Site {
             number_sections: false,
             top_level_division: None,
             slide_level: None,
-            dir: None,
+            input: None,
             post: None,
         };
         let html = self.engine.write(&doc, &writer, self.trust)?;
@@ -2223,7 +2212,7 @@ impl Site {
             number_sections: false,
             top_level_division: None,
             slide_level: None,
-            dir: None,
+            input: None,
             post: None,
         };
         self.engine.write(&doc, &writer, self.trust)
@@ -2696,17 +2685,13 @@ impl Site {
             let depth = doc.meta.get("toc-depth").map(panir::stringify);
             depth.and_then(|d| d.parse().ok()).unwrap_or(3)
         });
-        // the filters it names, those this build runs; a Lua one finds
-        // the source in `para-input-file` (the shim's `quarto.doc`)
+        // the filters it names, those this build runs
         let filters = record
             .filters
             .iter()
             .filter_map(|n| self.named.get(n).cloned())
             .collect();
         let source = self.root.join(path);
-        doc.meta
-            .insert("para-input-file".into(), meta(&source.to_string_lossy()));
-        let dir = source.parent().map(Path::to_path_buf);
         let bibliography = self.bibliographies(path, doc.meta.get("bibliography"))?;
         // its own citation style (pandoc's `csl`, from its directory), in
         // place of the site's
@@ -2714,7 +2699,7 @@ impl Site {
         let page = Page {
             toc,
             filters,
-            dir,
+            input: Some(source),
             bibliography,
             csl,
             pictures,
@@ -2935,12 +2920,12 @@ impl Site {
         if pdf.is_some() {
             variables.clear();
         }
-        let (toc, page_filters, dir, own, own_csl, pictures, gallery, avif) =
+        let (toc, page_filters, input, own, own_csl, pictures, gallery, avif) =
             page.map_or_else(Default::default, |p| {
                 (
                     p.toc,
                     p.filters,
-                    p.dir,
+                    p.input,
                     p.bibliography,
                     p.csl,
                     p.pictures,
@@ -2955,7 +2940,7 @@ impl Site {
         // a source's page: citeproc, with its own bibliography or the
         // site's (a derived page cites nothing)
         let bibliography = match own.is_empty() {
-            true => dir.as_ref().and(self.citeproc[0].clone()).into_iter().collect(),
+            true => input.as_ref().and(self.citeproc[0].clone()).into_iter().collect(),
             false => own,
         };
         let division = doc.meta.get("top-level-division").map(panir::stringify);
@@ -2967,7 +2952,7 @@ impl Site {
             filters: profile.filters.clone(),
             toc,
             bibliography,
-            csl: own_csl.or_else(|| dir.as_ref().and(self.citeproc[1].clone())),
+            csl: own_csl.or_else(|| input.as_ref().and(self.citeproc[1].clone())),
             email_obfuscation: profile.email_obfuscation,
             number_sections: flag(&doc.meta, "number-sections"),
             top_level_division: division,
@@ -2975,7 +2960,7 @@ impl Site {
                 .meta
                 .get("slide-level")
                 .and_then(|l| panir::stringify(l).parse().ok()),
-            dir,
+            input,
             // the theme's transforms, after the page's filters
             post: self.para().then_some(theme_transforms as fn(&mut Document)),
         };
@@ -3086,18 +3071,17 @@ fn runnable(
 ) -> Result<Vec<Filter>> {
     let mut run = Vec::new();
     for f in fs {
-        let (Filter::Wasm(p) | Filter::Lua(p) | Filter::Quarto(p) | Filter::External(p, _)) = f;
+        let (Filter::Wasm(p) | Filter::Lua(p) | Filter::External(p, _)) = f;
         if let Err(why) = may_run(f, trust) {
             left_out.push(format!("{whose}: filter `{}`: {why}: skipped", p.display()));
             continue;
         }
         let f = match f {
-            Filter::Wasm(_) | Filter::Lua(_) | Filter::Quarto(_) => {
+            Filter::Wasm(_) | Filter::Lua(_) => {
                 let real = confined(root, &root.join(p), trust)?;
                 code.push(fs::read(&real).map_err(io(&real))?);
                 match f {
                     Filter::Wasm(_) => Filter::Wasm(real),
-                    Filter::Quarto(_) => Filter::Quarto(real),
                     _ => Filter::Lua(real),
                 }
             }
@@ -3217,7 +3201,8 @@ fn copy(src: PathBuf, out: String) -> Option<(String, String, Job<'static>)> {
 struct Page {
     toc: Option<u8>,
     filters: Vec<Filter>,
-    dir: Option<PathBuf>,
+    /// Its source.
+    input: Option<PathBuf>,
     /// Its own `bibliography` (Quarto's, from its directory), in place of
     /// the site's.
     bibliography: Vec<PathBuf>,
@@ -3238,60 +3223,6 @@ struct Page {
 fn theme_transforms(doc: &mut Document) {
     callout::callouts(doc);
     quarto::render(doc);
-}
-
-/// A Lua filter of the site's, with Quarto's API its filters use
-/// (`quarto.doc.input_file`, the page's source; `is_format`;
-/// `quarto.project.directory`, the site; `quarto.log`), as the Python
-/// build gave them: a file in the cache running it.
-fn lua_shim(cache: &Path, root: &Path, filter: &Path) -> Result<PathBuf> {
-    let q = |p: &Path| format!("{:?}", p.to_string_lossy());
-    let lua = format!(
-        r#"-- para.site: Quarto's quarto.doc for {path}, then it
-PANDOC_SCRIPT_FILE = {path}
-local function is_format(name)
-  if FORMAT == "latex" then return name == "latex" or name == "pdf" end
-  if FORMAT == "typst" then return name == "typst" end
-  return name == "html" or name == "html:js"
-end
-local function log(...)
-  local words = {{}}
-  for i = 1, select('#', ...) do words[i] = tostring((select(i, ...))) end
-  io.stderr:write(table.concat(words, " "), "\n")
-end
-quarto = {{
-  doc = {{ input_file = "", is_format = is_format }},
-  project = {{ directory = {root} }},
-  log = {{ output = log, warning = log, error = log }},
-}}
--- a program it runs, in the page's folder (Quarto ran the filter there)
-local pipe = pandoc.pipe
-pandoc.pipe = function(command, args, input)
-  local dir = quarto.doc.input_file:match("^(.*)/") or "."
-  return pipe("sh", {{ "-c", 'cd "$0" && exec "$@"', dir, command, table.unpack(args) }}, input)
-end
-local filters = dofile({path})
-if filters == nil then
-  local own = {{}}
-  for name, f in pairs(_G) do
-    if type(f) == "function" and name:match("^%u") then own[name] = f end
-  end
-  filters = {{ own }}
-elseif filters[1] == nil then
-  filters = {{ filters }}
-end
-table.insert(filters, 1, {{ Meta = function(m)
-  quarto.doc.input_file = pandoc.utils.stringify(m["para-input-file"] or "")
-end }})
-return filters
-"#,
-        path = q(filter),
-        root = q(root)
-    );
-    let file = cache.join("lua").join(format!("{}.lua", key(&[&lua])));
-    fs::create_dir_all(cache.join("lua")).map_err(io(cache))?;
-    write_file(&file, lua.as_bytes())?;
-    Ok(file)
 }
 
 /// What a render, copy and write node does.

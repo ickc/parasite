@@ -124,8 +124,8 @@ pub fn programs(p: Program, trust: Trust) -> Result<(), &'static str> {
 pub fn may_run(f: &Filter, trust: Trust) -> Result<(), &'static str> {
     match f {
         Filter::Wasm(_) => Ok(()),
-        Filter::Lua(_) | Filter::Quarto(_) if trust == Trust::Trusted => Ok(()),
-        Filter::Lua(_) | Filter::Quarto(_) => Err("an untrusted site's Lua filters are not run"),
+        Filter::Lua(_) if trust == Trust::Trusted => Ok(()),
+        Filter::Lua(_) => Err("an untrusted site's Lua filters are not run"),
         Filter::External(..) => programs(Program::Steered, trust),
     }
 }
@@ -140,10 +140,6 @@ pub enum Filter {
     Wasm(PathBuf),
     /// A Lua filter, run by pandoc: trusted sites only.
     Lua(PathBuf),
-    /// A Lua filter written for Quarto (`{ quarto = "f.lua" }`), run
-    /// behind the shim of Quarto's API its filters use, as a filter a
-    /// page names is: trusted sites only.
-    Quarto(PathBuf),
     /// A program reading and writing pandoc's JSON (a name without `/` is
     /// found on `PATH`), run in the directory its `cwd` says, else in the
     /// site's for the read's and a profile's filters and in the page's for
@@ -168,7 +164,6 @@ pub enum Cwd {
 struct FilterEntry {
     wasm: Option<PathBuf>,
     lua: Option<PathBuf>,
-    quarto: Option<PathBuf>,
     external: Option<PathBuf>,
     cwd: Option<Cwd>,
 }
@@ -176,14 +171,11 @@ struct FilterEntry {
 impl TryFrom<FilterEntry> for Filter {
     type Error = &'static str;
     fn try_from(e: FilterEntry) -> Result<Filter, Self::Error> {
-        match (e.wasm, e.lua, e.quarto, e.external, e.cwd) {
-            (Some(p), None, None, None, None) => Ok(Filter::Wasm(p)),
-            (None, Some(p), None, None, None) => Ok(Filter::Lua(p)),
-            (None, None, Some(p), None, None) => Ok(Filter::Quarto(p)),
-            (None, None, None, Some(p), cwd) => Ok(Filter::External(p, cwd)),
-            _ => {
-                Err("a filter is one of `wasm`, `lua`, `quarto` or `external`; `cwd` is an external filter's")
-            }
+        match (e.wasm, e.lua, e.external, e.cwd) {
+            (Some(p), None, None, None) => Ok(Filter::Wasm(p)),
+            (None, Some(p), None, None) => Ok(Filter::Lua(p)),
+            (None, None, Some(p), cwd) => Ok(Filter::External(p, cwd)),
+            _ => Err("a filter is one of `wasm`, `lua` or `external`; `cwd` is an external filter's"),
         }
     }
 }
@@ -202,11 +194,9 @@ pub struct Reader {
     /// first the site, from which an `include` starting with `/` is read);
     /// and the source's directory, from which another is read.
     pub include: Option<(Vec<PathBuf>, PathBuf)>,
-    /// The source's directory, where an external filter with `cwd =
-    /// "page"` runs (none: the site's).
-    pub dir: Option<PathBuf>,
-    /// The source, as its metadata's `para-input-file` (the Lua shim's
-    /// `quarto.doc.input_file`).
+    /// The source: what a Lua filter finds in `PANDOC_STATE.input_files`;
+    /// an external filter with `cwd = "page"` runs in its directory (none:
+    /// the site's).
     pub input: Option<PathBuf>,
     /// pandoc's `--metadata-file`: its keys under the document's own.
     pub metadata_file: Option<PathBuf>,
@@ -221,7 +211,6 @@ impl Reader {
             default_image_extension: None,
             ipynb_output: None,
             include: None,
-            dir: None,
             input: None,
             metadata_file: None,
         }
@@ -255,11 +244,9 @@ pub struct Writer {
     pub top_level_division: Option<String>,
     /// pandoc's `--slide-level` (a deck's headings: which make slides).
     pub slide_level: Option<u8>,
-    /// The page's source's directory: where its own external filters run
-    /// by default (Quarto's), and those with `cwd = "page"`.
-    // (a build without libpandoc in it starts no filter: a web view's)
-    #[cfg_attr(not(feature = "libpandoc"), allow(dead_code))]
-    pub dir: Option<PathBuf>,
+    /// The page's source, as the [`Reader`]'s: its own external filters run
+    /// in its directory by default (Quarto's), and those with `cwd = "page"`.
+    pub input: Option<PathBuf>,
     /// A transform after the filters, before citeproc: the theme's own,
     /// as Quarto's processing follows the user's filters.
     pub post: Option<fn(&mut Document)>,
@@ -325,7 +312,7 @@ impl Libpandoc {
 
     /// Every pandoc call passes here, so the trust mode holds by
     /// construction. `filters` have passed [`may_run`].
-    /// Each external filter runs in the site's directory or in `page`, as
+    /// Each external filter runs in the site's directory or in `source`'s, as
     /// its `cwd` says, else as given with it; `post` after the filters.
     #[allow(clippy::too_many_arguments)]
     fn pandoc<'a>(
@@ -334,7 +321,7 @@ impl Libpandoc {
         input: &[u8],
         mut run: Vec<libpandoc::Filter<'a>>,
         filters: impl Iterator<Item = (&'a Filter, Cwd)>,
-        page: Option<&Path>,
+        source: Option<&Path>,
         post: Option<fn(&mut Document)>,
         trust: Trust,
     ) -> Result<Vec<u8>> {
@@ -345,10 +332,9 @@ impl Libpandoc {
         for (f, default) in filters {
             run.push(match f {
                 Filter::Wasm(p) => libpandoc::Filter::Wasm(self.wasm[p].clone()),
-                // (a Quarto filter is its shim, a Lua filter, by now)
-                Filter::Lua(p) | Filter::Quarto(p) => libpandoc::Filter::lua(&p.to_string_lossy()),
+                Filter::Lua(p) => libpandoc::Filter::lua(&p.to_string_lossy()),
                 Filter::External(p, cwd) => match cwd.unwrap_or(default) {
-                    Cwd::Page => external(p, page.unwrap_or(site), &self.programs)?,
+                    Cwd::Page => external(p, source.and_then(Path::parent).unwrap_or(site), &self.programs)?,
                     Cwd::Site => external(p, site, &self.programs)?,
                 },
             });
@@ -523,7 +509,7 @@ pub(crate) fn read_options(from: &Reader) -> Value {
         options["metadata-files"] = json!([f]);
     }
     if let Some(i) = &from.input {
-        options["metadata"] = json!({ "para-input-file": i });
+        options["input-name"] = json!(i);
     }
     options
 }
@@ -541,6 +527,9 @@ pub(crate) fn write_options(to: &Writer) -> Value {
         "variables": to.variables,
         "number-sections": to.number_sections,
     });
+    if let Some(i) = &to.input {
+        options["input-name"] = json!(i);
+    }
     if let Some(t) = &to.template {
         options["template"] = json!(t);
     }
@@ -586,7 +575,15 @@ impl Engine for Libpandoc {
             }));
         }
         let filters = from.filters.iter().map(|f| (f, Cwd::Site));
-        let json = self.pandoc(options, source, first, filters, from.dir.as_deref(), None, trust)?;
+        let json = self.pandoc(
+            options,
+            source,
+            first,
+            filters,
+            from.input.as_deref(),
+            None,
+            trust,
+        )?;
         panir::from_slice(&json).map_err(|e| Error(e.to_string()))
     }
 
@@ -611,7 +608,7 @@ impl Engine for Libpandoc {
             input.as_bytes(),
             vec![],
             filters,
-            to.dir.as_deref(),
+            to.input.as_deref(),
             post,
             trust,
         )
@@ -640,7 +637,7 @@ mod tests {
             number_sections: false,
             top_level_division: None,
             slide_level: None,
-            dir: None,
+            input: None,
             post: Some(|doc| doc.blocks.push(panir::Block::HorizontalRule)),
         }
     }

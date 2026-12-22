@@ -717,8 +717,10 @@ warning, and the rest is built.
   "page"` (its source's directory, at the read too), wherever it is
   configured; without `cwd`, a filter a page names runs in the page's
   directory, the read's and the profiles' in the site's.
-- A plain `{ lua = … }` is pandoc's Lua filter, nothing added. `{ quarto =
-  "f.lua" }` runs behind a shim ("Quarto compatibility").
+- `{ lua = … }` is pandoc's Lua filter, nothing added. The page's source is
+  `PANDOC_STATE.input_files[1]`, its absolute path (libpandoc's
+  `input-name`, as para.site gives pandoc a source's bytes); a page with
+  no source (a listing the build makes) has `-`, as pandoc's standard input.
 - `[read] metadata-file` is pandoc's `--metadata-file`, from the site's
   root: its keys under each page's own; its bytes are in the reads'
   settings.
@@ -1298,18 +1300,12 @@ GMP and libstdc++.
 
 para.site's first sites were built with Quarto or with the Python
 generator's Quarto-like theme, so some of Quarto's surface is understood.
-It is compatibility, not design: each item is to be removed once the
-sites no longer need it, or redesigned in pandoc's terms, and an API that
+It is compatibility, not design, and no promise: any of it may go in a
+release before 1.0, whose notes then name what to write instead. Each item
+is to be removed once the sites no longer need it, or redesigned in pandoc's terms, and an API that
 filters need belongs in pandoc or libpandoc, not here. It lives mostly in
-`src/quarto.rs`, `src/callout.rs`, `src/listing.rs` and the Lua shim in
-`src/lib.rs`.
+`src/quarto.rs`, `src/callout.rs` and `src/listing.rs`.
 
-- **The Lua shim.** `{ quarto = "f.lua" }`, and a Lua filter a page names,
-  run behind a shim written to the cache that gives a filter written for
-  Quarto `quarto.doc.input_file`, `quarto.doc.is_format`,
-  `quarto.project.directory`, `quarto.log` (to standard error),
-  `PANDOC_SCRIPT_FILE`, `pandoc.pipe` run in the page's directory, and a
-  file returning one table or none (its global functions) as pandoc does.
 - **Includes.** A paragraph or a code block holding only `{{< include FILE
   >}}` is an include of the step ("Filters"); a paragraph's is unwrapped
   after the step, so filters see the file's blocks among the page's as a
