@@ -174,8 +174,9 @@ Nodes, each a pure function with a key (a hash of its inputs) and a value:
   those fields alone stops there: a node whose value did not change does
   not wake its dependants (`a_change_stops_where_its_value_does`).
 - **Listings are buckets anchored at the oldest page**, and a front page
-  that shows the newest K. The buckets are **years**: a post's year, which
-  no other post moves, so a backdated post changes its year's bucket alone.
+  that shows the newest K (a site's own front page is in its place:
+  `a_blog_with_a_front_page_of_its_own`). The buckets are **years**: a
+  post's year, which no other post moves, so a backdated post changes its year's bucket alone.
   The archive is `archive/` and `archive/YYYY/`; a category's and a tag's
   page shows its newest K and links to its years (`tags/x/YYYY/`). The
   overview of the categories and of the tags (`categories/`, `tags/`) lists

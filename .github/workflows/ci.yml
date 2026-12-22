@@ -10,7 +10,8 @@
 # builds `para` with libpandoc beside it for each platform, on every run,
 # and builds the accessibility fixture with what it packed; `publish`, on
 # main only and once CI has passed, replaces the `continuous` release's
-# files with them.
+# files with them; `docs` builds docs/ with the package and `pages`, on main,
+# serves it.
 name: CI
 
 on:
@@ -185,6 +186,52 @@ jobs:
           path: ${{ runner.temp }}/out/para-${{ matrix.platform }}.tar.gz*
           if-no-files-found: error
           retention-days: 7
+
+  # The documentation (docs/), built untrusted by the package this run made,
+  # so that it says what this commit does; on main, then served by GitHub
+  # Pages (`pages`).
+  docs:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: para-linux-64
+          path: ${{ runner.temp }}/package
+      - name: Build
+        run: |
+          mkdir "$RUNNER_TEMP/para"
+          tar -xzf "$RUNNER_TEMP/package/para-linux-64.tar.gz" -C "$RUNNER_TEMP/para"
+          para="$RUNNER_TEMP/para/bin/para"
+          "$para" build docs -o "$RUNNER_TEMP/site"
+          "$para" check docs -o "$RUNNER_TEMP/site"
+      # what GitHub Pages takes: one tar file, in an artifact of this name
+      - run: tar -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/site" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  pages:
+    needs: [ci-local, docs]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write # what GitHub Pages checks the deployment by
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   # The `continuous` pre-release: replaced on every push to main once CI has
   # passed, never from a pull request. The only job with write access, and it

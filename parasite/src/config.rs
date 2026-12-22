@@ -603,3 +603,82 @@ fn avif_png_quality() -> u8 {
 fn avif_speed() -> u8 {
     6
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The documentation's TOML: each fenced `toml` block of docs/*.md, but
+    /// pixi's.
+    fn blocks() -> Vec<(String, String)> {
+        let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs");
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(docs).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "md") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for block in text.split("\n```toml\n").skip(1) {
+                let block = block.split("\n```").next().unwrap();
+                if !block.contains("[tasks]") {
+                    found.push((path.file_name().unwrap().to_string_lossy().into(), block.into()));
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn the_documentation_s_config_is_read() {
+        let blocks = blocks();
+        assert!(blocks.len() > 30);
+        for (page, block) in blocks {
+            // an example's `{ wasm = … }` is in a comment, never a value
+            toml::from_str::<Config>(&block).unwrap_or_else(|e| panic!("{page}: {e}\n{block}"));
+        }
+    }
+
+    /// Every key is in docs/reference.md: serde names a table's keys when
+    /// it meets one it does not know.
+    #[test]
+    fn the_reference_has_every_key() {
+        let reference: String = (blocks().into_iter())
+            .filter(|(page, _)| page == "reference.md")
+            .map(|(_, block)| block + "\n")
+            .collect();
+        let tables = [
+            "",
+            "[site]\n",
+            "[site.repo]\n",
+            "[[collections]]\n",
+            "[[nav]]\n",
+            "[[sidebars]]\n",
+            "[read]\n",
+            "[read.ipynb]\n",
+            "[profiles.x]\n",
+            "[images]\n",
+            "[images.sizes]\n",
+            "[search]\n",
+            "[graph]\n",
+            "[translations.x]\n",
+            "[build]\n",
+        ];
+        for table in tables {
+            let error = toml::from_str::<Config>(&format!("{table}no-such-key = 1")).unwrap_err();
+            let message = error.message().to_string();
+            let keys: Vec<&str> = message.split('`').skip(3).step_by(2).collect();
+            assert!(!keys.is_empty(), "{table}: {message}");
+            for key in keys {
+                let shown = reference.lines().any(|l| {
+                    l.starts_with(&format!("{key} ="))
+                        || l.starts_with(&format!("[{key}]"))
+                        || l.starts_with(&format!("[{key}."))
+                        || l.starts_with(&format!("[[{key}]]"))
+                        || (l.starts_with('[') && l.contains(&format!(".{key}]")))
+                });
+                assert!(shown, "docs/reference.md lacks `{key}` of {table}");
+            }
+        }
+    }
+}

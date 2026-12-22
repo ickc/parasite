@@ -5,13 +5,15 @@ crate `parasite`, the command `para`. pandoc runs in process through
 [libpandoc](https://github.com/ickc/libpandoc) (by
 [libpandoc-rs](https://github.com/ickc/libpandoc-rs)), or, for a site you
 have not trusted, inside libpandoc's WebAssembly build, which sees only the
-site. The specification is `DESIGN.md`.
+site.
+
+**How to use it: <https://ickc.github.io/parasite>** (its sources are in
+`docs/`). The specification is `DESIGN.md`.
 
 Up to v0.4.3 this repository was the Python generator (`pandoc-para` on PyPI,
 BSD-3-Clause, tag `v0.4.3`), which this one succeeds; its `parasite.toml` was
-another. The first two weeks of this one were in
-[`ickc/parasite-rs`](https://github.com/ickc/parasite-rs), where its first pull
-requests are.
+another. The first two weeks of this one were in another repository, now
+private: `ickc/parasite-rs#N` in a commit's message is a pull request there.
 
 ## What it does
 
@@ -158,9 +160,9 @@ para trust [DIR]                                          # build DIR trusted fr
 para untrust [DIR]
 ```
 
-A site is a directory with a `parasite.toml`; the config's fields are in
-`parasite/src/config.rs` and explained in `DESIGN.md`. The smallest one for
-a new site:
+A site is a directory with a `parasite.toml`: every key is in
+`docs/reference.md` (a test holds it to `parasite/src/config.rs`), its reasons
+in `DESIGN.md`. The smallest one for a new site:
 
 ```toml
 [site]
