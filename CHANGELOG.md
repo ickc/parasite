@@ -7,8 +7,8 @@ repository held before (`pandoc-para` on PyPI), a different program.
 
 - A site opened while another `para` previews it on the same cache no longer
   fails that preview (its theme's templates were deleted and written again).
-- Binaries for Linux on x86-64 and aarch64, macOS on Intel and Apple silicon,
-  and Windows on x86-64. A site builds the same on each.
+- Binaries for Linux on x86-64 and aarch64, macOS 15 or later on Intel and
+  Apple silicon, and Windows on x86-64. A site builds the same on each.
   (On Windows a tag, category or alias that no file there can be named,
   `a:b`, is an error naming it.)
 - The tarball's command, `bin/para`, is the program itself (no launcher, no

@@ -55,8 +55,8 @@ for sites that come from it, and may go in any release before 1.0
 ## Install
 
 Linux x86_64 and aarch64 (glibc 2.35 or later, with zlib, GMP and
-libstdc++, as any desktop or CI image has) and macOS (Intel and Apple
-silicon):
+libstdc++, as any desktop or CI image has) and macOS 15 or later, Intel and
+Apple silicon (libpandoc's library is built for 15):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- ~/.local/opt/para

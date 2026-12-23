@@ -3,8 +3,8 @@ title: Install
 description: The installer, a site's own task, GitHub Actions, and building from source.
 ---
 
-For Linux on x86-64 or aarch64 (glibc 2.35 or later) and macOS (Intel or
-Apple silicon); [Windows](#windows) is below.
+For Linux on x86-64 or aarch64 (glibc 2.35 or later) and macOS 15 or later
+(Intel or Apple silicon); [Windows](#windows) is below.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh

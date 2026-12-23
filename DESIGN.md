@@ -1335,6 +1335,8 @@ resolved), which it gives libpandoc-rs in place of the path built in;
   symbol of GCC 13's libstdc++ with no relocation (the mark `<iostream>`
   leaves): 22.04's loader never looks for it, its linker does, so where the
   runner's libstdc++ is 22.04's (aarch64) it is told to let it be.
+- **macOS**: 15 or later, what libpandoc's release is built for (`para`
+  itself asks less).
 - **Windows**: the C runtime is linked into `para.exe` (`crt-static`), and
   `pandoc.dll` uses only the system's. No installer: the tarball is
   unpacked by hand (README, "Install").
