@@ -372,11 +372,12 @@ fn a_name_holding_a_colon_is_no_scheme() {
 #[test]
 fn a_name_windows_cannot_give_a_file() {
     let f = Fixture::new();
+    // (front matter is read as Markdown: a backslash there is written twice)
     for (front, at) in [
         ("tags: ['a:b']", "tags/a:b/"),
         ("tags: ['etc.']", "tags/etc./"),
         ("aliases: ['/old:name/']", "old:name/"),
-        ("aliases: ['/..%5C..%5Cx/', '/..\\..\\x/']", "x/"),
+        ("aliases: ['/..\\\\..\\\\x/']", r"..\..\x/"),
     ] {
         let page = format!("---\ntitle: T\ndate: 2000-01-01\n{front}\n---\n\nText.\n");
         fs::write(f.site().join("t.md"), page).unwrap();
@@ -400,7 +401,7 @@ fn a_name_windows_cannot_give_a_file() {
         assert!(!f.tmp.path().join("x").exists(), "{front}");
     }
     // an `output-file` that is no file's name is not taken
-    let page = "---\ntitle: T\noutput-file: '..\\..\\x'\n---\n\nText.\n";
+    let page = "---\ntitle: T\noutput-file: '..\\\\..\\\\x'\n---\n\nText.\n";
     fs::write(f.site().join("t.md"), page).unwrap();
     fs::write(f.site().join("parasite.toml"), "").unwrap();
     f.open(Trust::Untrusted).unwrap().build().unwrap();
