@@ -240,7 +240,8 @@ impl Engine for WebView {
 ///
 /// The page's messages, as bytes: a call is a head (JSON) and a body, the
 /// head's length first (4 bytes, little-endian): `{"id": N, "options": …,
-/// "roots": […] or null}` and the input, `{"id": N, "query": …}`, or
+/// "roots": […] or null}` (the directories its pandoc sees: resolved, and
+/// as named where that differs) and the input, `{"id": N, "query": …}`, or
 /// `{"cancel": N}` (stop call N); an answer is the same shape, `{"ok":
 /// true}` and the output, or `{"error": {"kind": …, "message": …}}`.
 pub struct Broker {
@@ -444,6 +445,24 @@ impl Broker {
     }
 }
 
+/// The roots resolved, which a file read for the page must be inside; and
+/// what the page's pandoc is to see: those, then any of `dirs` whose name
+/// differs from its resolved one (a link on the way, as macOS's `/var` to
+/// `/private/var`), as pandoc may be given either.
+fn resolved(dirs: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let found: Vec<(&PathBuf, PathBuf)> = (dirs.iter())
+        .filter_map(|d| Some((d, paths::real(d).ok()?)))
+        .collect();
+    let canonical: Vec<PathBuf> = found.iter().map(|f| f.1.clone()).collect();
+    let mut mounts = canonical.clone();
+    mounts.extend(
+        (found.iter())
+            .filter(|f| !canonical.contains(f.0))
+            .map(|f| f.0.clone()),
+    );
+    (canonical, mounts)
+}
+
 impl Bridge for Broker {
     fn call(&self, request: Request, host: &mut Host<'_>) -> Result<Vec<u8>> {
         let (tx, rx) = mpsc::channel();
@@ -457,8 +476,14 @@ impl Bridge for Broker {
                     input,
                     roots,
                 } => {
-                    let canonical = roots.map(|r| r.iter().filter_map(|d| paths::real(d).ok()).collect());
-                    let head = json!({"id": id, "options": options, "roots": canonical});
+                    let (canonical, mounts) = match roots {
+                        Some(r) => {
+                            let (canonical, mounts) = resolved(&r);
+                            (Some(canonical), Some(mounts))
+                        }
+                        None => (None, None),
+                    };
+                    let head = json!({"id": id, "options": options, "roots": mounts});
                     (frame(&head, &input), canonical)
                 }
                 Request::Query(q) => (frame(&json!({"id": id, "query": q}), b""), Some(vec![])),

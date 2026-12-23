@@ -14,6 +14,8 @@ repository held before (`pandoc-para` on PyPI), a different program.
 - An external filter that is a script without the execute bit is run by the
   interpreter of its extension, as pandoc does.
 - AVIF on macOS no longer looks for libavif in the working directory.
+- An app's web view running pandoc sees an untrusted site reached through a
+  link (macOS's temporary folders): the library names the directory both ways.
 
 ## 0.5.0
 
