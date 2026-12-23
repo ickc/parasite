@@ -1335,7 +1335,10 @@ resolved), which it gives libpandoc-rs in place of the path built in;
   libpandoc's releases are made in, pinned by digest:
   - `linux-64`, `linux-aarch64`: in `manylinux_2_28`, so that they need glibc
     2.28 at most (CI checks the highest `GLIBC_` symbol of every file). An old
-    floor costs nothing at run time: the program uses the system's glibc.
+    floor costs nothing at run time: the program uses the system's glibc. On
+    aarch64 the linker is told `--allow-shlib-undefined`: libpandoc.so names
+    a symbol of GCC 13's libstdc++ with no relocation (the mark `<iostream>`
+    leaves), which no loader looks for and that linker does.
   - `linux-64-musl`, `linux-aarch64-musl`: in `musllinux_1_2`, with
     libpandoc's musl build, for Alpine and the like alone. Dynamic
     (`-crt-static` off, `.cargo/config.toml`): libpandoc is a shared library,

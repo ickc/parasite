@@ -252,8 +252,17 @@ jobs:
           IMAGE: ${{ matrix.image }}
           PARA_COMMIT: ${{ github.sha }}
         run: |
+          # linux-aarch64: libpandoc.so names a symbol of GCC 13's libstdc++
+          # that nothing calls or loads (no relocation: <iostream>'s mark),
+          # which the linker asks of the container's system libstdc++ all the
+          # same. (Given to no other platform: RUSTFLAGS, set even to nothing,
+          # replaces .cargo/config.toml's, musl's.)
+          flags=()
+          if [ "$PLATFORM" = linux-aarch64 ]; then
+            flags=(-e 'RUSTFLAGS=-C link-arg=-Wl,--allow-shlib-undefined')
+          fi
           docker run --rm -v "$PWD:/work" -v "$RUNNER_TEMP/libpandoc:/lp:ro" -w /work \
-            -e PARA_COMMIT -e LIBPANDOC_PREFIX=/lp/prefix -e LIBPANDOC_WASM=/lp/libpandoc.wasm \
+            "${flags[@]}" -e PARA_COMMIT -e LIBPANDOC_PREFIX=/lp/prefix -e LIBPANDOC_WASM=/lp/libpandoc.wasm \
             -e 'LIBPANDOC_RPATH=$ORIGIN/../lib' "$IMAGE" scripts/container-rust sh -c '
               cargo build --release --locked -p para &&
               LD_LIBRARY_PATH=/lp/prefix/lib target/release/para --version > target/release/para.version &&
