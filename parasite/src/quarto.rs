@@ -514,11 +514,7 @@ pub(crate) fn included(doc: &mut Document, dir: &Path, root: &Path) -> Vec<Strin
     }
     let mut files: Vec<String> = match doc.meta.remove(INCLUDED) {
         Some(MetaValue::MetaList(l)) => (l.iter())
-            .map(|f| {
-                from(dir, root, &panir::stringify(f))
-                    .to_string_lossy()
-                    .into_owned()
-            })
+            .map(|f| paths::slashed(&from(dir, root, &panir::stringify(f))))
             .collect(),
         _ => vec![],
     };

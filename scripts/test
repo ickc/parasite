@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 # shellcheck source=SCRIPTDIR/libpandoc.sh
 . scripts/libpandoc.sh
 
-cargo test --workspace
+cargo test --workspace --no-fail-fast
 # the web view's engine gives the pages libpandoc gives (its page played by
 # libpandoc itself)
 cargo test -p parasite --features webview --test webview

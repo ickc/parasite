@@ -285,7 +285,9 @@ jobs:
           else
             para() { env -i HOME="$t/home" PATH=/usr/bin:/bin "$bin" "$@"; }
           fi
-          para --version | tee /dev/stderr | grep -qF "$GITHUB_SHA"
+          version=$(para --version)
+          echo "$version"
+          grep -qF "$GITHUB_SHA" <<< "$version"
           para build scripts/a11y/site --sandbox -o "$t/site/untrusted"
           para check scripts/a11y/site --sandbox -o "$t/site/untrusted"
           para build docs -o "$t/site/docs"
