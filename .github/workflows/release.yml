@@ -1,0 +1,101 @@
+# A numbered release of `para` when a tag vVERSION is pushed: the binaries
+# ci.yml builds and tests, beside its moving `continuous` release, which this
+# leaves alone. Nothing goes to a package registry (RELEASING.md). Started by
+# hand, it is a rehearsal: everything is built and checked, nothing released.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is the crates' version, and the CHANGELOG has it
+        id: v
+        env:
+          RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 |
+            jq -er '[.packages[].version] | unique | if length == 1 then .[0] else error("the crates disagree: \(.)") end')
+          if [ "$RELEASE" = true ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME, but the crates are $version"; exit 1
+          fi
+          awk -v version="$version" '/^## / { if (on) exit; on = ($2 == version); next } on' \
+            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q . "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no entry for $version"; exit 1; }
+          cat "$RUNNER_TEMP/notes.md"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
+          retention-days: 7
+
+  # all of ci.yml; its `package` job makes the binaries
+  ci:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+    # GitHub checks a called workflow's jobs against this before it runs any,
+    # skipped ones too (`publish`, `pages`). Each job there still has only
+    # what it declares.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      pages: write
+
+  # As ci.yml's `publish`: write access, and no code of the repository's run
+  github:
+    needs: [check, ci]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # the release
+      id-token: write # the attestation's signing certificate (Sigstore)
+      attestations: write # the attestation, stored with the repository
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: para-*
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+      - name: Checksums
+        run: |
+          cat para-*.tar.gz.sha256 > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 2
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            para-*.tar.gz
+            SHA256SUMS
+      # never replaced: a release that is there is left as it is
+      - name: The GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2> /dev/null); then
+            [ "$draft" = false ] || { echo "a draft release for $GITHUB_REF_NAME is left over: delete it and run again"; exit 1; }
+            echo "already released"; exit
+          fi
+          flags=()
+          case $VERSION in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "para $VERSION" \
+            --notes-file notes.md "${flags[@]}" para-*.tar.gz SHA256SUMS
