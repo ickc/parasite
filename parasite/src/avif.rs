@@ -71,7 +71,7 @@ pub(crate) struct Pixels {
 #[cfg(feature = "avif")]
 mod ffi {
     use std::ffi::{CStr, c_char, c_int};
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use libloading::Library;
 
@@ -186,41 +186,82 @@ mod ffi {
         rw_data_free: RwDataFree,
     }
 
-    /// libavif's file names, by its major version 1 (SONAME 16).
-    #[cfg(target_os = "macos")]
-    const NAMES: [&str; 1] = ["libavif.16.dylib"];
-    #[cfg(not(target_os = "macos"))]
-    const NAMES: [&str; 1] = ["libavif.so.16"];
+    /// libavif's file names, by its major version 1 (SONAME 16; Windows'
+    /// builds name none: conda's, vcpkg's, MSYS2's).
+    const NAMES: &[&str] = if cfg!(windows) {
+        &["avif.dll", "libavif.dll", "libavif-16.dll"]
+    } else if cfg!(target_os = "macos") {
+        &["libavif.16.dylib"]
+    } else {
+        &["libavif.so.16"]
+    };
 
-    /// Where libavif is looked for: by its name, as the system's loader
-    /// finds it (`LD_LIBRARY_PATH`, the system's directories; on macOS
-    /// `DYLD_LIBRARY_PATH`, `/usr/lib`), then in the environment the
-    /// builder runs in (`CONDA_PREFIX/lib`: `pixi run`, an activated
-    /// conda environment), then Homebrew's. Never in the site.
+    /// Where libavif is looked for. Linux: by its name, as the system's
+    /// loader finds it (`LD_LIBRARY_PATH`, the system's directories), then
+    /// in the environment the builder runs in (`CONDA_PREFIX/lib`: `pixi
+    /// run`, an activated conda environment). macOS and Windows, whose
+    /// loaders also look for a name in the working directory, which may be
+    /// a site: full paths alone, in `DYLD_LIBRARY_PATH`'s directories,
+    /// `CONDA_PREFIX/lib` and Homebrew's; in `CONDA_PREFIX/Library/bin` and
+    /// the `PATH`'s directories. Never in the site.
     fn candidates() -> Vec<PathBuf> {
-        let mut all: Vec<PathBuf> = NAMES.iter().map(PathBuf::from).collect();
-        if let Some(prefix) = std::env::var_os("CONDA_PREFIX").filter(|p| !p.is_empty()) {
-            all.extend(NAMES.iter().map(|n| PathBuf::from(&prefix).join("lib").join(n)));
+        let listed = |var| std::env::var_os(var).unwrap_or_default();
+        let conda = std::env::var_os("CONDA_PREFIX").map(PathBuf::from);
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if cfg!(windows) {
+            dirs.extend(conda.map(|p| p.join("Library").join("bin")));
+            dirs.extend(std::env::split_paths(&listed("PATH")));
+        } else if cfg!(target_os = "macos") {
+            dirs.extend(std::env::split_paths(&listed("DYLD_LIBRARY_PATH")));
+            dirs.extend(conda.map(|p| p.join("lib")));
+            dirs.extend(["/opt/homebrew/lib", "/usr/local/lib"].map(PathBuf::from));
+        } else {
+            dirs.extend(conda.map(|p| p.join("lib")));
         }
-        if cfg!(target_os = "macos") {
-            all.extend(NAMES.iter().map(|n| PathBuf::from("/opt/homebrew/lib").join(n)));
-        }
+        let by_name = !cfg!(any(windows, target_os = "macos"));
+        let mut all: Vec<PathBuf> = match by_name {
+            true => NAMES.iter().map(PathBuf::from).collect(),
+            false => vec![],
+        };
+        let full =
+            (dirs.iter().filter(|d| d.is_absolute())).flat_map(|d| NAMES.iter().map(move |n| d.join(n)));
+        // (a full path the system has not is not asked of it)
+        all.extend(full.filter(|f| by_name || f.is_file()));
         all
+    }
+
+    /// The library at `path`.
+    fn load(path: &Path) -> Result<Library, libloading::Error> {
+        // SAFETY: libavif's initialisers do nothing but set up its codec
+        // table; the library is the builder's (trusted, as a declared
+        // dependency is).
+        #[cfg(not(windows))]
+        unsafe {
+            Library::new(path)
+        }
+        // SAFETY: as above. What it needs (libaom) is looked for beside it
+        // and in the system's directories, not in the working directory.
+        #[cfg(windows)]
+        unsafe {
+            use libloading::os::windows as os;
+            let flags = os::LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | os::LOAD_LIBRARY_SEARCH_DEFAULT_DIRS;
+            os::Library::load_with_flags(path, flags).map(Library::from)
+        }
     }
 
     impl Lib {
         pub(super) fn open() -> Result<Lib, String> {
             let mut tried = Vec::new();
             for c in candidates() {
-                // SAFETY: libavif's initialisers do nothing but set up its
-                // codec table; the library is the builder's (trusted, as
-                // a declared dependency is).
-                match unsafe { Library::new(&c) } {
+                match load(&c) {
                     Ok(lib) => return Lib::bind(lib),
                     Err(_) => tried.push(c.display().to_string()),
                 }
             }
-            Err(format!("libavif not found (tried {})", tried.join(", ")))
+            Err(match tried.is_empty() {
+                true => format!("libavif not found ({})", NAMES.join(", ")),
+                false => format!("libavif not found (tried {})", tried.join(", ")),
+            })
         }
 
         fn bind(lib: Library) -> Result<Lib, String> {
@@ -371,4 +412,17 @@ mod ffi {
     // thread (libavif keeps no global state an encode shares).
     unsafe impl Send for Lib {}
     unsafe impl Sync for Lib {}
+
+    #[cfg(test)]
+    mod tests {
+        /// macOS and Windows look for a name alone in the working directory
+        /// too, which may be a site: nothing is asked of them by name.
+        #[test]
+        fn looked_for_outside_the_site() {
+            let by_name = !cfg!(any(windows, target_os = "macos"));
+            for c in super::candidates() {
+                assert!(c.is_absolute() || by_name && c.components().count() == 1, "{c:?}");
+            }
+        }
+    }
 }

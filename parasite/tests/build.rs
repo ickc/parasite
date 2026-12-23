@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use parasite::{Options, Site, Stats, Trust};
 use tempfile::TempDir;
 
+mod common;
+
 /// A copy of `tests/site` in a temporary directory, with a cache beside it.
 struct Fixture {
     tmp: TempDir,
@@ -315,7 +317,9 @@ fn a_site_or_a_page_is_read_as_pfm() {
 /// relative link para.site writes starts `./` then. A term, a category and
 /// a page named so are linked from the overviews, the front page and the
 /// archive; a name with a space is linked percent-encoded, as pandoc's
-/// reader writes a link holding one.
+/// reader writes a link holding one. (Not on Windows, where no file's name
+/// holds a `:`: the next test.)
+#[cfg(unix)]
 #[test]
 fn a_name_holding_a_colon_is_no_scheme() {
     let f = Fixture::blog(2);
@@ -358,6 +362,46 @@ fn a_name_holding_a_colon_is_no_scheme() {
     assert!(f.site().join("output/tags/a b/index.html").is_file());
     assert!(f.out("sitemap-2001.xml").contains("/blog/x:y/p/"));
     assert_eq!(s.check().unwrap().faults, vec![]);
+}
+
+/// Windows gives no file a name holding `:` or ending in a dot, and takes
+/// `\` in one for a folder: a tag, an alias or a page's `output-file` that
+/// asks for one is an error naming it, and nothing is written outside the
+/// output; the rest is built.
+#[cfg(windows)]
+#[test]
+fn a_name_windows_cannot_give_a_file() {
+    let f = Fixture::new();
+    for (front, at) in [
+        ("tags: ['a:b']", "tags/a:b/"),
+        ("tags: ['etc.']", "tags/etc./"),
+        ("aliases: ['/old:name/']", "old:name/"),
+        ("aliases: ['/..%5C..%5Cx/', '/..\\..\\x/']", "x/"),
+    ] {
+        let page = format!("---\ntitle: T\ndate: 2000-01-01\n{front}\n---\n\nText.\n");
+        fs::write(f.site().join("t.md"), page).unwrap();
+        fs::write(f.site().join("parasite.toml"), "[[collections]]\nlisted = true\n").unwrap();
+        let e = f
+            .open(Trust::Untrusted)
+            .unwrap()
+            .build()
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            e.contains("not a name Windows can give a file") && e.contains(at),
+            "{front}: {e}"
+        );
+        assert!(f.site().join("output/index.html").is_file(), "{front}");
+        assert!(!f.tmp.path().join("x").exists(), "{front}");
+    }
+    // an `output-file` that is no file's name is not taken
+    let page = "---\ntitle: T\noutput-file: '..\\..\\x'\n---\n\nText.\n";
+    fs::write(f.site().join("t.md"), page).unwrap();
+    fs::write(f.site().join("parasite.toml"), "").unwrap();
+    f.open(Trust::Untrusted).unwrap().build().unwrap();
+    assert!(f.site().join("output/t/index.html").is_file());
+    assert!(!f.tmp.path().join("x.html").exists());
 }
 
 /// Every file under `dir`, from it, sorted.
@@ -1507,18 +1551,18 @@ fn profiles_and_filters() {
     let config = format!(
         r#"{BLOG}
 [read]
-filters = [{{ wasm = "f/q.wasm" }}, {{ lua = "f/l.lua" }}, {{ lua = "f/ql.lua" }}, {{ external = "f/ext.sh" }}]
+filters = [{{ wasm = "f/q.wasm" }}, {{ lua = "f/l.lua" }}, {{ lua = "f/ql.lua" }}, {{ external = "f/ext.py" }}]
 bibliography = "refs.yaml"
 metadata-file = "m.yml"
 
 [filters]
-"here.sh" = {{ external = "f/ext.sh" }}
+"here.py" = {{ external = "f/ext.py" }}
 
 [profiles.html]
 label = "Report"
 css = ["https://example.org/x.css"]
 email-obfuscation = "javascript"
-filters = [{{ external = "f/ext.sh" }}]
+filters = [{{ external = "f/ext.py" }}]
 
 [profiles.slides.filters]
 
@@ -1554,14 +1598,18 @@ tex.packages = ["physics"]
     fs::write(site.join("m.yml"), "who: Meta\n").unwrap();
     // (each run marks the first mark left with the directory it runs in)
     fs::write(
-        site.join("f/ext.sh"),
-        "#!/bin/sh\nexec sed \"s/extmark/EXT-$(basename \"$PWD\")/\"\n",
+        site.join("f/ext.py"),
+        "#!/usr/bin/env python3\n\
+         import os, sys\n\
+         mark = ('EXT-' + os.path.basename(os.getcwd())).encode()\n\
+         sys.stdout.buffer.write(sys.stdin.buffer.read().replace(b'extmark', mark, 1))\n",
     )
     .unwrap();
+    // (on Windows no script is a program: para runs it with `python`)
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(site.join("f/ext.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(site.join("f/ext.py"), fs::Permissions::from_mode(0o755)).unwrap();
     }
     fs::write(
         site.join("refs.yaml"),
@@ -1570,7 +1618,7 @@ tex.packages = ["physics"]
     .unwrap();
     fs::write(
         site.join("posts/c/two.md"),
-        "---\ntitle: Two\ndate: 2001-01-01\nformat:\n  html: default\n  slides:\n    metadata:\n      author: Slide Author\nnocite: |\n  @*\nfilters: [here.sh]\n---\n\n# One\n\nquiet lua extmark extmark extmark $x^2$ <me@example.org>\n\n::: {.content-visible when-format=\"html\"}\nonly-html\n:::\n\n::: {.content-hidden when-format=\"html\"}\nonly-slides\n:::\n",
+        "---\ntitle: Two\ndate: 2001-01-01\nformat:\n  html: default\n  slides:\n    metadata:\n      author: Slide Author\nnocite: |\n  @*\nfilters: [here.py]\n---\n\n# One\n\nquiet lua extmark extmark extmark $x^2$ <me@example.org>\n\n::: {.content-visible when-format=\"html\"}\nonly-html\n:::\n\n::: {.content-hidden when-format=\"html\"}\nonly-slides\n:::\n",
     )
     .unwrap();
 
@@ -1586,10 +1634,10 @@ tex.packages = ["physics"]
     assert_eq!(
         warnings,
         [
-            format!("filters.\"here.sh\": filter `f/ext.sh`: {programs}: skipped"),
-            format!("profile `html`: filter `f/ext.sh`: {programs}: skipped"),
+            format!("filters.\"here.py\": filter `f/ext.py`: {programs}: skipped"),
+            format!("profile `html`: filter `f/ext.py`: {programs}: skipped"),
             format!("profile `pdf`: PDF: {programs}: skipped"),
-            format!("read: filter `f/ext.sh`: {programs}: skipped"),
+            format!("read: filter `f/ext.py`: {programs}: skipped"),
             "read: filter `f/l.lua`: an untrusted site's Lua filters are not run: skipped".into(),
             "read: filter `f/ql.lua`: an untrusted site's Lua filters are not run: skipped".into(),
         ]
@@ -1639,7 +1687,7 @@ tex.packages = ["physics"]
     site.build().unwrap();
     let page = f.out("c/two/index.html");
     assert!(page.contains("Quiet LUA"), "{page}");
-    if cfg!(all(unix, feature = "subprocess")) {
+    if cfg!(feature = "subprocess") {
         // the read's and the profile's in the site's directory (the
         // Python generator's), the page's own in its (Quarto's)
         let here = site
@@ -1659,14 +1707,14 @@ tex.packages = ["physics"]
         let config = fs::read_to_string(f.site().join("parasite.toml")).unwrap();
         let config = config
             .replace(
-                r#"{ external = "f/ext.sh" }]
+                r#"{ external = "f/ext.py" }]
 bibliography"#,
-                r#"{ external = "f/ext.sh", cwd = "page" }]
+                r#"{ external = "f/ext.py", cwd = "page" }]
 bibliography"#,
             )
             .replace(
-                r#""here.sh" = { external = "f/ext.sh" }"#,
-                r#""here.sh" = { external = "f/ext.sh", cwd = "site" }"#,
+                r#""here.py" = { external = "f/ext.py" }"#,
+                r#""here.py" = { external = "f/ext.py", cwd = "site" }"#,
             );
         fs::write(f.site().join("parasite.toml"), config).unwrap();
         f.open(Trust::Trusted).unwrap().build().unwrap();
@@ -2724,18 +2772,56 @@ fn the_config_is_typed() {
     assert!(e.to_string().contains("unknown field `titel`"), "{e}");
 }
 
-#[cfg(unix)]
 mod links {
-    use std::os::unix::fs::symlink;
-
+    use super::common::symlink;
     use super::*;
+
+    /// A junction, which Windows lets anyone make (a link to a directory):
+    /// followed by no walk, and nothing read through it, untrusted.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_out_of_the_site() {
+        let f = Fixture::new();
+        let elsewhere = f.tmp.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        fs::write(elsewhere.join("secret.md"), "SECRET").unwrap();
+        fs::write(elsewhere.join("s.png"), "SECRET").unwrap();
+        let junction = |at: PathBuf| {
+            let made = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(&at)
+                .arg(&elsewhere)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        };
+        junction(f.site().join("in"));
+        fs::write(f.site().join("pic.md"), "![s](in/s.png)\n").unwrap();
+        for trust in [Trust::Untrusted, Trust::Trusted] {
+            f.open(trust).unwrap().build().unwrap();
+            // (a folder reached through a link is not walked, trusted or not)
+            assert!(!f.site().join("output/in/secret").exists(), "{trust:?}");
+        }
+        fs::remove_dir_all(f.site().join("output")).unwrap();
+        f.open(Trust::Untrusted).unwrap().build().unwrap();
+        assert!(!f.site().join("output/in/s.png").exists());
+        // an output through a junction: refused
+        junction(f.site().join("out"));
+        fs::write(f.site().join("parasite.toml"), "[site]\noutput = \"out\"\n").unwrap();
+        let e = f.open(Trust::Untrusted).err().unwrap().to_string();
+        assert!(e.contains("symbolic link"), "{e}");
+        fs::write(f.site().join("parasite.toml"), "[site]\noutput = \"out/sub\"\n").unwrap();
+        assert!(f.open(Trust::Untrusted).is_err());
+    }
 
     #[test]
     fn an_output_that_is_a_link() {
         let f = Fixture::new();
         let served = f.tmp.path().join("served");
         fs::create_dir(&served).unwrap();
-        symlink(&served, f.site().join("output")).unwrap();
+        if !symlink(&served, f.site().join("output")) {
+            return;
+        }
         // untrusted: refused, unless the builder names the output
         let e = f.open(Trust::Untrusted).err().unwrap();
         assert!(
@@ -2764,7 +2850,9 @@ mod links {
         let elsewhere = f.tmp.path().join("elsewhere");
         fs::create_dir(&elsewhere).unwrap();
         fs::create_dir(f.site().join("output")).unwrap();
-        symlink(&elsewhere, f.site().join("output/a")).unwrap();
+        if !symlink(&elsewhere, f.site().join("output").join("a")) {
+            return;
+        }
         let e = f.open(Trust::Untrusted).unwrap().build().err().unwrap();
         assert!(
             e.to_string()
@@ -2779,8 +2867,10 @@ mod links {
         let f = Fixture::new();
         let secret = f.tmp.path().join("secret.md");
         fs::write(&secret, "SECRET").unwrap();
-        symlink(&secret, f.site().join("leak.md")).unwrap();
-        symlink(f.site().join("a.md"), f.site().join("alias.md")).unwrap();
+        if !symlink(&secret, f.site().join("leak.md")) {
+            return;
+        }
+        symlink(f.site().join("a.md"), f.site().join("alias.md"));
         // untrusted: a link inside the site is read, one leading out is not
         f.open(Trust::Untrusted).unwrap().build().unwrap();
         assert!(!f.site().join("output/leak").exists());
@@ -2800,7 +2890,9 @@ mod links {
         let theme = f.site().join("theme");
         fs::create_dir(&theme).unwrap();
         fs::write(theme.join("inside.html"), "INSIDE").unwrap();
-        symlink(&secret, theme.join("link.html")).unwrap();
+        if !symlink(&secret, theme.join("link.html")) {
+            return;
+        }
         fs::write(f.site().join("parasite.toml"), "[site]\ntheme = \"theme\"\n").unwrap();
         let page = |partial: &str| {
             let t = format!("<html><body>${{ {partial}() }}$body$</body></html>\n");

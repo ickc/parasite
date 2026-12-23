@@ -1,0 +1,3 @@
+# The same bytes on every system: the files built into the binary and the
+# tests' are compared as they are.
+* text=auto eol=lf

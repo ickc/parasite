@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod common;
+
+use common::{from, real, symlink};
 use parasite::{Options, Resource, Site, Trust};
 use tempfile::TempDir;
 
@@ -201,13 +204,13 @@ fn what_a_preview_asks_for() {
     let url = site.page_url(&note).unwrap();
     assert_eq!(url, "note/");
     let html = String::from_utf8(site.preview(&note, NOTE).unwrap()).unwrap();
-    let root = made.site().canonicalize().unwrap();
+    let root = real(&made.site());
     let mut answered = BTreeMap::new();
     for u in asked(&html, &url) {
         let what = match site.resource(&u) {
             Some(Resource::Bytes { bytes }) => format!("bytes {}", !bytes.is_empty()),
             Some(Resource::File(f)) => format!("file {}", f.file_name().unwrap().to_string_lossy()),
-            Some(Resource::Page(p)) => format!("page {}", p.strip_prefix(&root).unwrap().display()),
+            Some(Resource::Page(p)) => format!("page {}", from(&root, &p)),
             None => "none".into(),
             Some(r) => panic!("{r:?}"),
         };
@@ -257,7 +260,7 @@ fn what_a_preview_asks_for() {
         Some(Resource::Bytes { .. })
     ));
     let page = |u: &str| match site.resource(u) {
-        Some(Resource::Page(p)) => p.strip_prefix(&root).unwrap().display().to_string(),
+        Some(Resource::Page(p)) => from(&root, &p),
         other => format!("{other:?}"),
     };
     assert_eq!(page("note/index.html"), "posts/note.md");
@@ -305,7 +308,7 @@ fn a_page_url_and_back() {
     assert_eq!(url("parasite.toml"), None);
     assert_eq!(url("static/files/f.txt"), None);
     assert_eq!(s.page_url(made.tmp.path()), None);
-    let root = site.canonicalize().unwrap();
+    let root = real(&site);
     assert_eq!(
         s.resource("pages/"),
         Some(Resource::Page(root.join("pages/index.md")))
@@ -474,17 +477,21 @@ fn an_untrusted_preview_runs_nothing() {
     )
     .unwrap();
     fs::write(
-        site.join("f/mark.sh"),
-        format!("#!/bin/sh\n: > '{}'\nexec cat\n", ext.display()),
+        site.join("f/mark.py"),
+        format!(
+            "#!/usr/bin/env python3\nimport sys\nopen({:?}, 'w').close()\n\
+             sys.stdout.buffer.write(sys.stdin.buffer.read())\n",
+            ext.to_str().unwrap()
+        ),
     )
     .unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(site.join("f/mark.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(site.join("f/mark.py"), fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let filters = "[read]\nfilters = [{ lua = \"f/mark.lua\" }, { external = \"f/mark.sh\" }]\n\n\
-                   [filters]\n\"mark\" = { external = \"f/mark.sh\" }\n";
+    let filters = "[read]\nfilters = [{ lua = \"f/mark.lua\" }, { external = \"f/mark.py\" }]\n\n\
+                   [filters]\n\"mark\" = { external = \"f/mark.py\" }\n";
     fs::write(site.join("parasite.toml"), format!("{CONFIG}\n{filters}")).unwrap();
     let text = "---\nfilters: [mark]\n---\n\nText.\n";
     let note = site.join("posts/note.md");
@@ -497,20 +504,22 @@ fn an_untrusted_preview_runs_nothing() {
 
 /// An untrusted site's static folder holding a link out of the site: not
 /// served, as not copied; a trusted site's is.
-#[cfg(unix)]
 #[test]
 fn a_link_out_of_an_untrusted_site_is_not_served() {
     let made = Made::new();
     let outside = made.tmp.path().join("secret.txt");
     fs::write(&outside, "S").unwrap();
-    std::os::unix::fs::symlink(&outside, made.site().join("static/files/s.txt")).unwrap();
-    std::os::unix::fs::symlink(made.tmp.path(), made.site().join("static/up")).unwrap();
-    std::os::unix::fs::symlink(&outside, made.site().join("media/s.png")).unwrap();
+    let files = made.site().join("static").join("files");
+    if !symlink(&outside, files.join("s.txt")) {
+        return;
+    }
+    symlink(made.tmp.path(), made.site().join("static").join("up"));
+    symlink(&outside, made.site().join("media").join("s.png"));
     let site = made.open(Trust::Untrusted);
     for u in ["files/s.txt", "up/secret.txt", "media/s.png"] {
         assert_eq!(site.resource(u), None, "{u}");
     }
-    let real = outside.canonicalize().unwrap();
+    let real = real(&outside);
     let trusted = made.open(Trust::Trusted);
     assert_eq!(
         trusted.resource("files/s.txt"),
@@ -524,12 +533,13 @@ fn a_link_out_of_an_untrusted_site_is_not_served() {
 /// A made-up environment's `bin` (as a pixi or conda environment's):
 /// `envfilter`, a JSON filter that runs `helper` (found on the `PATH` it
 /// is given) to put `Env-$MARK` in place of `Text`; and `pdf2svg`, which
-/// writes an SVG naming `$MARK`.
-#[cfg(all(unix, feature = "subprocess"))]
+/// writes an SVG naming `$MARK`. Shell scripts; on Windows, batch files
+/// (found by their extension), which run Python.
+#[cfg(feature = "subprocess")]
 fn environment(at: &Path) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let bin = at.join("bin");
     fs::create_dir_all(&bin).unwrap();
+    #[cfg(unix)]
     let scripts = [
         ("envfilter", "#!/bin/sh\nexec helper\n"),
         (
@@ -541,9 +551,31 @@ fn environment(at: &Path) -> PathBuf {
             "#!/bin/sh\nprintf '<svg xmlns=\"http://www.w3.org/2000/svg\"><title>%s</title></svg>' \"$MARK\" > \"$2\"\n",
         ),
     ];
+    #[cfg(windows)]
+    let scripts = [
+        ("envfilter.cmd", "@helper\r\n"),
+        ("helper.cmd", "@python \"%~dp0helper.py\"\r\n"),
+        (
+            "helper.py",
+            "import os, sys\n\
+             mark = ('\"Env-' + os.environ['MARK'] + '\"').encode()\n\
+             sys.stdout.buffer.write(sys.stdin.buffer.read().replace(b'\"Text\"', mark))\n",
+        ),
+        ("pdf2svg.cmd", "@python \"%~dp0pdf2svg.py\" %1 %2\r\n"),
+        (
+            "pdf2svg.py",
+            "import os, sys\n\
+             svg = '<svg xmlns=\"http://www.w3.org/2000/svg\"><title>%s</title></svg>'\n\
+             open(sys.argv[2], 'w').write(svg % os.environ['MARK'])\n",
+        ),
+    ];
     for (name, text) in scripts {
         fs::write(bin.join(name), text).unwrap();
-        fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
     bin
 }
@@ -554,7 +586,7 @@ fn environment(at: &Path) -> PathBuf {
 /// and variables; per site, so two sites in one process each have their
 /// own; and without it the process's `PATH` alone, where the made-up
 /// filter is not.
-#[cfg(all(unix, feature = "subprocess"))]
+#[cfg(feature = "subprocess")]
 #[test]
 fn the_builders_programs_are_found_and_given_their_environment() {
     use parasite::Programs;

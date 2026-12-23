@@ -234,6 +234,8 @@ pub(crate) fn normal(dir: &str, path: &str) -> Option<String> {
             ".." => {
                 parts.pop()?;
             }
+            // (Windows: `\` or `:` in a name, a device: no file of the site's)
+            c if !crate::paths::nameable(c) => return None,
             c => parts.push(c),
         }
     }
