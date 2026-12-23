@@ -1338,7 +1338,9 @@ resolved), which it gives libpandoc-rs in place of the path built in;
 - **Windows**: the C runtime is linked into `para.exe` (`crt-static`), and
   `pandoc.dll` uses only the system's. No installer: the tarball is
   unpacked by hand (README, "Install").
-- **What CI checks**: clippy and the tests on each platform; the tarball
+- **What CI checks**: clippy and the tests on each platform (the Intel Mac
+  leaves clippy and the tests without features to the Apple silicon one,
+  whose code is the same, being slow); the tarball
   unpacked elsewhere and building the accessibility fixture and `docs/`,
   and those the same bytes on every platform as on Linux x86_64; the library
   compiling for iOS and Android with the web view's engine.

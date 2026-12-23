@@ -7,8 +7,9 @@
 # and the network.
 #
 # `ci-local` is linux-64's; `test` runs clippy and the tests on the other
-# platforms (linux-aarch64, osx-64, osx-arm64, win-64), and `mobile` checks
-# that the library compiles for iOS and Android.
+# platforms (linux-aarch64, osx-64, osx-arm64, win-64; osx-64 only what
+# differs by processor), and `mobile` checks that the library compiles for
+# iOS and Android.
 #
 # Then the release (README, "Install"; DESIGN, "Distribution"): `package`
 # builds `para` with libpandoc beside it for each platform, on every run,
