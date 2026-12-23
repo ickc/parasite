@@ -3,6 +3,7 @@
 //! [`Libpandoc`] (pandoc in this process) and, with the `webview` feature,
 //! [`crate::webview::WebView`] (pandoc in a page, libpandoc.wasm).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 #[cfg(feature = "libpandoc")]
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::config::{EmailObfuscation, PdfEngine};
-use crate::{Error, Result};
+use crate::{Error, Result, paths};
 
 /// A document: pandoc's AST.
 pub type Document = panir::Pandoc;
@@ -67,16 +68,16 @@ impl Programs {
     /// The command that starts `program` (a name without `/` found in
     /// [`Programs::path`] first, else as given), with this environment.
     pub fn command(&self, program: &Path) -> std::process::Command {
-        let found = (program.components().count() == 1)
-            .then(|| self.path.iter().find_map(|d| executable(&d.join(program))))
-            .flatten();
+        let bare = program.components().count() == 1;
+        let found = bare.then(|| {
+            let own = self.path.iter().find_map(|d| executable(&d.join(program)));
+            own.or_else(|| self.on_windows_path(program))
+        });
+        let found = found.flatten();
         let mut c = std::process::Command::new(found.as_deref().unwrap_or(program));
         c.envs(self.env.iter().map(|(k, v)| (k, v)));
         if !self.path.is_empty() {
-            let base = (self.env.iter().rev().find(|(k, _)| k == "PATH"))
-                .map(|(_, v)| v.clone())
-                .or_else(|| std::env::var_os("PATH"))
-                .unwrap_or_default();
+            let base = self.base_path();
             let dirs = self.path.iter().cloned().chain(std::env::split_paths(&base));
             if let Ok(joined) = std::env::join_paths(dirs) {
                 c.env("PATH", joined);
@@ -84,10 +85,44 @@ impl Programs {
         }
         c
     }
+
+    /// The `PATH` a program is given, before [`Programs::path`] is put
+    /// first: the environment's here, else the process's.
+    fn base_path(&self) -> std::ffi::OsString {
+        // (Windows: `Path`, `PATH`, one variable)
+        let path = |k: &std::ffi::OsStr| match cfg!(windows) {
+            true => k.eq_ignore_ascii_case("PATH"),
+            false => k == "PATH",
+        };
+        (self.env.iter().rev().find(|(k, _)| path(k)))
+            .map(|(_, v)| v.clone())
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_default()
+    }
+
+    /// Windows looks only for `NAME.exe` on the `PATH`; a script of the
+    /// kinds it also starts (`.cmd`, as npm installs) is looked for here,
+    /// and never in the working directory, which is the site's.
+    fn on_windows_path(&self, program: &Path) -> Option<PathBuf> {
+        if !cfg!(windows) {
+            return None;
+        }
+        std::env::split_paths(&self.base_path())
+            .filter(|d| d.is_absolute())
+            .find_map(|d| executable(&d.join(program)))
+    }
 }
 
-/// `p` if it is a program that can be started (a file; on Unix, one with
-/// an execute bit; on Windows, also with `.exe`, `.cmd` or `.bat` added).
+/// What Windows starts as a program, by its extension, in the order it
+/// looks for them (`PATHEXT`'s, of those a process is made from).
+#[cfg(any(not(unix), all(feature = "subprocess", feature = "libpandoc")))]
+const WINDOWS_PROGRAMS: [&str; 4] = ["com", "exe", "bat", "cmd"];
+
+/// `p` if it is a program that can be started: a file, on Unix one with an
+/// execute bit; on Windows one of [`WINDOWS_PROGRAMS`], whose extension is
+/// added if `p` has none of them. A `.bat` or `.cmd` file is run by
+/// `cmd.exe`, for which Rust's `Command` quotes each argument, and fails
+/// rather than pass one it cannot quote.
 fn executable(p: &Path) -> Option<PathBuf> {
     #[cfg(unix)]
     {
@@ -97,15 +132,45 @@ fn executable(p: &Path) -> Option<PathBuf> {
     }
     #[cfg(not(unix))]
     {
-        ["", "exe", "cmd", "bat"].iter().find_map(|ext| {
-            let q = if ext.is_empty() {
-                p.to_path_buf()
-            } else {
-                p.with_extension(ext)
-            };
+        let extension = p.extension().and_then(|e| e.to_str());
+        if extension.is_some_and(|e| WINDOWS_PROGRAMS.iter().any(|w| e.eq_ignore_ascii_case(w))) {
+            return p.is_file().then(|| p.to_path_buf());
+        }
+        WINDOWS_PROGRAMS.iter().find_map(|w| {
+            let mut name = p.as_os_str().to_owned();
+            name.push(".");
+            name.push(w);
+            let q = PathBuf::from(name);
             q.is_file().then_some(q)
         })
     }
+}
+
+/// pandoc's rule for a filter that is a script and no program (on Windows
+/// no script is one): the file `program` run by the interpreter of its
+/// extension.
+#[cfg(all(feature = "subprocess", feature = "libpandoc"))]
+fn interpreter(program: &Path) -> Option<&'static str> {
+    let runs = match cfg!(windows) {
+        true => (program.extension().and_then(|e| e.to_str()))
+            .is_some_and(|e| WINDOWS_PROGRAMS.iter().any(|w| e.eq_ignore_ascii_case(w))),
+        false => executable(program).is_some(),
+    };
+    // (a name alone is looked for on the `PATH`, as it is)
+    if program.components().count() == 1 || runs || !program.is_file() {
+        return None;
+    }
+    let extension = program.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "py" => "python",
+        "hs" => "runhaskell",
+        "pl" => "perl",
+        "rb" => "ruby",
+        "php" => "php",
+        "js" => "node",
+        "r" => "Rscript",
+        _ => return None,
+    })
 }
 
 /// Whether this build may start a program of the class `p`, and if not,
@@ -217,6 +282,24 @@ impl Reader {
     }
 }
 
+impl Reader {
+    /// The same, its paths as libpandoc.wasm names them ([`paths::guest`]).
+    #[cfg(any(feature = "libpandoc", feature = "webview"))]
+    pub(crate) fn in_wasm(&self) -> Cow<'_, Reader> {
+        if !cfg!(windows) {
+            return Cow::Borrowed(self);
+        }
+        let guest = |p: &PathBuf| paths::guest(p);
+        Cow::Owned(Reader {
+            include: (self.include.as_ref())
+                .map(|(roots, dir)| (roots.iter().map(guest).collect(), guest(dir))),
+            input: self.input.as_ref().map(guest),
+            metadata_file: self.metadata_file.as_ref().map(guest),
+            ..self.clone()
+        })
+    }
+}
+
 /// How a document is written.
 #[derive(Clone, Debug)]
 pub struct Writer {
@@ -250,6 +333,24 @@ pub struct Writer {
     /// A transform after the filters, before citeproc: the theme's own,
     /// as Quarto's processing follows the user's filters.
     pub post: Option<fn(&mut Document)>,
+}
+
+impl Writer {
+    /// The same, its paths as libpandoc.wasm names them ([`paths::guest`]).
+    #[cfg(any(feature = "libpandoc", feature = "webview"))]
+    pub(crate) fn in_wasm(&self) -> Cow<'_, Writer> {
+        if !cfg!(windows) {
+            return Cow::Borrowed(self);
+        }
+        let guest = |p: &PathBuf| paths::guest(p);
+        Cow::Owned(Writer {
+            template: self.template.as_ref().map(guest),
+            bibliography: self.bibliography.iter().map(guest).collect(),
+            csl: self.csl.as_ref().map(guest),
+            input: self.input.as_ref().map(guest),
+            ..self.clone()
+        })
+    }
 }
 
 pub trait Engine: Send + Sync {
@@ -363,8 +464,15 @@ fn external<'a>(program: &Path, dir: &Path, programs: &Programs) -> Result<libpa
     let (program, dir, programs) = (program.to_path_buf(), dir.to_path_buf(), programs.clone());
     Ok(libpandoc::Filter::raw(move |json, conversion| {
         let name = program.display();
-        let mut child = programs
-            .command(&program)
+        let mut command = match interpreter(&program) {
+            Some(with) => {
+                let mut c = programs.command(Path::new(with));
+                c.arg(&program);
+                c
+            }
+            None => programs.command(&program),
+        };
+        let mut child = command
             .arg(conversion.format.as_deref().unwrap_or_default())
             .current_dir(&dir)
             .env("PANDOC_VERSION", libpandoc::pandoc_version()?)
@@ -400,7 +508,7 @@ fn external<'a>(_: &Path, _: &Path, _: &Programs) -> Result<libpandoc::Filter<'a
 /// given its environment as `programs` says.
 #[cfg(feature = "subprocess")]
 pub(crate) fn pdf2svg(pdf: &Path, svg: &Path, empty: &Path, programs: &Programs) -> Result<()> {
-    let pdf = pdf.canonicalize().map_err(crate::files::io(pdf))?;
+    let pdf = crate::paths::real(pdf).map_err(crate::files::io(pdf))?;
     let out = programs
         .command(Path::new("pdf2svg"))
         .arg(&pdf)
@@ -560,7 +668,12 @@ pub(crate) fn write_options(to: &Writer) -> Value {
 #[cfg(feature = "libpandoc")]
 impl Engine for Libpandoc {
     fn read(&self, source: &[u8], from: &Reader, trust: Trust) -> Result<Document> {
-        let options = read_options(from);
+        // (untrusted, pandoc is libpandoc.wasm)
+        let from = match trust {
+            Trust::Untrusted => from.in_wasm(),
+            Trust::Trusted => Cow::Borrowed(from),
+        };
+        let options = read_options(&from);
         let mut first = Vec::new();
         if let Some((roots, dir)) = &from.include {
             first.push(libpandoc::Filter::func(move |doc, _| {
@@ -588,7 +701,11 @@ impl Engine for Libpandoc {
     }
 
     fn write(&self, doc: &Document, to: &Writer, trust: Trust) -> Result<Vec<u8>> {
-        let options = write_options(to);
+        let to = match trust {
+            Trust::Untrusted => to.in_wasm(),
+            Trust::Trusted => Cow::Borrowed(to),
+        };
+        let options = write_options(&to);
         // With no filter before it, `post` runs here, on the document before
         // it goes in, not as a filter inside the call: the same document,
         // without pandoc writing it out and reading it back (on 1.4 MB of

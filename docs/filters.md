@@ -44,4 +44,4 @@ you share: whoever uses it need not trust it with their files.
 `para` sees when a filter's own file changes, but not the files a filter reads
 by itself, nor a new version of a program of the same name. To rebuild after
 such a change, delete the build cache (`~/.cache/para` on Linux,
-`~/Library/Caches/para` on macOS).
+`~/Library/Caches/para` on macOS, `%LOCALAPPDATA%\para` on Windows).

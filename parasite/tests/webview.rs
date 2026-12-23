@@ -95,7 +95,21 @@ fn page(broker: Arc<Broker>) {
                 assert!(matches!(found, FileAnswer::File(_)), "{path:?}: {found:?}");
             }
             assert_eq!(broker.file(id, FileOp::Open, "/etc/passwd"), FileAnswer::Refused);
+            // (Windows: the page's pandoc names `C:\a` as `/c/a`)
+            if cfg!(windows) {
+                let host = roots[0].as_str().unwrap().replace('\\', "/");
+                let (drive, rest) = host.split_once(":/").unwrap();
+                let guest = format!("/{}/{rest}/refs.json", drive.to_ascii_lowercase());
+                let found = broker.file(id, FileOp::Open, &guest);
+                assert!(matches!(found, FileAnswer::File(_)), "{guest}: {found:?}");
+            }
             options["sandbox"] = json!({ "read": roots });
+        } else if cfg!(windows) {
+            // a page's pandoc is libpandoc.wasm for a trusted site too,
+            // and reads what the broker gives it: here, the whole drive
+            let temp = std::env::temp_dir();
+            let drive: std::path::PathBuf = temp.components().take(2).collect();
+            options["sandbox"] = json!({ "read": [drive] });
         }
         let answer = match libpandoc::convert_with(&options, Some(input), filters) {
             Ok(out) => frame(&json!({"ok": true}), &out.bytes),

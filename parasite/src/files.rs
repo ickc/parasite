@@ -4,6 +4,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 
+use crate::paths::{self, nameable};
 use crate::{Error, Result, Trust};
 
 pub(crate) fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
@@ -12,9 +13,15 @@ pub(crate) fn io(path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
 
 /// `path` resolved; untrusted, only inside `root`.
 pub(crate) fn confined(root: &Path, path: &Path, trust: Trust) -> Result<PathBuf> {
-    let real = path.canonicalize().map_err(io(path))?;
-    match trust == Trust::Untrusted && !real.starts_with(root) {
-        true => Err(Error(format!("{}: outside the site directory", path.display()))),
+    let untrusted = trust == Trust::Untrusted;
+    let outside = || Error(format!("{}: outside the site directory", path.display()));
+    // before the system is asked: a server or a device (Windows)
+    if untrusted && !paths::same_volume(root, path) {
+        return Err(outside());
+    }
+    let real = paths::real(path).map_err(io(path))?;
+    match untrusted && !paths::inside(&real, root) {
+        true => Err(outside()),
         false => Ok(real),
     }
 }
@@ -80,7 +87,7 @@ pub(crate) fn walked_file(
     let names: Vec<&str> = rel.split('/').collect();
     let mut path = dir.to_path_buf();
     for (i, name) in names.iter().enumerate() {
-        if name.is_empty() || name.starts_with('.') {
+        if name.is_empty() || name.starts_with('.') || !nameable(name) {
             return None;
         }
         path.push(name);
@@ -90,7 +97,7 @@ pub(crate) fn walked_file(
             return None;
         }
     }
-    path.canonicalize().ok()
+    paths::real(&path).ok()
 }
 
 /// The output directory (DESIGN, "Trust"): the builder's if given;
@@ -108,7 +115,9 @@ pub(crate) fn output_dir(
         (None, Trust::Untrusted) => {
             let mut p = root.to_path_buf();
             for c in configured.components() {
-                let Component::Normal(name) = c else {
+                let ours =
+                    |c: &Component| matches!(c, Component::Normal(n) if n.to_str().is_some_and(nameable));
+                let Some(name) = Some(c).filter(ours).map(|c| c.as_os_str()) else {
                     return Err(Error(format!(
                         "output: {} leaves the untrusted site: trust it (para trust), or give the output (-o)",
                         configured.display()
@@ -128,7 +137,7 @@ pub(crate) fn output_dir(
     // resolved, not made: a build makes it (an editor's preview writes
     // nothing into the site)
     let out = resolved(&out)?;
-    if root.starts_with(&out) {
+    if paths::inside(root, &out) {
         return Err(Error(format!("output: {} holds the site", out.display())));
     }
     Ok(out)
@@ -152,7 +161,7 @@ fn resolved(path: &Path) -> Result<PathBuf> {
     } else {
         there
     };
-    let mut out = base.canonicalize().map_err(io(path))?;
+    let mut out = paths::real(base).map_err(io(path))?;
     for c in rest.into_iter().rev() {
         match c {
             Component::ParentDir => drop(out.pop()),
@@ -182,7 +191,14 @@ pub(crate) fn write_once(path: &Path, bytes: &[u8]) -> Result<()> {
     }
     let tmp = beside(path);
     fs::write(&tmp, bytes).map_err(io(&tmp))?;
-    fs::rename(&tmp, path).map_err(io(path))
+    match paths::rename(&tmp, path) {
+        // another has written it meanwhile: the same bytes (its name says so)
+        Err(_) if path.is_file() => {
+            let _ = fs::remove_file(&tmp);
+            Ok(())
+        }
+        done => done.map_err(io(path)),
+    }
 }
 
 /// Write `bytes` to `path` whole or not at all (a new file renamed over
@@ -195,7 +211,7 @@ pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut f = fs::File::create_new(&tmp).map_err(io(&tmp))?;
     f.write_all(bytes).map_err(io(&tmp))?;
     drop(f);
-    fs::rename(&tmp, path).map_err(io(path))
+    paths::rename(&tmp, path).map_err(io(path))
 }
 
 /// Copy `src` to `dest` whole or not at all, as [`write_file`].
@@ -208,5 +224,17 @@ pub(crate) fn copy_file(src: &Path, dest: &Path) -> Result<()> {
     let tmp = PathBuf::from(tmp);
     let _ = fs::remove_file(&tmp);
     fs::copy(src, &tmp).map_err(io(src))?;
-    fs::rename(&tmp, dest).map_err(io(dest))
+    // Windows copies the read-only attribute, and renames nothing over a
+    // file that has it: the next build could not write its output
+    #[cfg(windows)]
+    {
+        let mut may = fs::metadata(&tmp).map_err(io(&tmp))?.permissions();
+        if may.readonly() {
+            // (Windows' attribute alone: no Unix mode here)
+            #[allow(clippy::permissions_set_readonly_false)]
+            may.set_readonly(false);
+            fs::set_permissions(&tmp, may).map_err(io(&tmp))?;
+        }
+    }
+    paths::rename(&tmp, dest).map_err(io(dest))
 }

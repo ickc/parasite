@@ -39,6 +39,7 @@ mod listing;
 mod media;
 mod nav;
 mod notebook;
+mod paths;
 mod pixels;
 mod profile;
 mod quarto;
@@ -493,7 +494,7 @@ impl Site {
     /// either: open it again).
     pub fn open(dir: impl AsRef<Path>, trust: Trust, options: Options) -> Result<Site> {
         let dir = dir.as_ref();
-        let root = dir.canonicalize().map_err(io(dir))?;
+        let root = paths::real(dir).map_err(io(dir))?;
         let config_path = options
             .config
             .clone()
@@ -582,7 +583,7 @@ impl Site {
                 // fonts in its `assets/`, written to the output's `assets/`
                 // as a `[files]` entry would
                 if dir.join("assets").is_dir() {
-                    let from = t.join("assets").to_string_lossy().into_owned();
+                    let from = paths::slashed(&t.join("assets"));
                     config.files.entry(from).or_insert_with(|| "assets".into());
                 }
                 dir
@@ -942,7 +943,7 @@ impl Site {
         let mut stat = BTreeSet::new();
         for c in changed {
             // a file a page includes (or a folder's metadata): that page
-            let file = fs::canonicalize(self.root.join(c)).unwrap_or(self.root.join(c));
+            let file = paths::real(&self.root.join(c)).unwrap_or(self.root.join(c));
             // (a folder a page shows, a gallery's: a file in it)
             let into = |i: &str| Path::new(i) == file || file.parent() == Some(Path::new(i));
             let includes = |s: &&Source| s.includes.iter().any(|i| into(&i.0));
@@ -1009,7 +1010,8 @@ impl Site {
         let url = url.trim_start_matches('/');
         // a path below the output's root (as the write node's rule)
         let names = url.strip_suffix('/').unwrap_or(url);
-        if !names.is_empty() && names.split('/').any(|n| matches!(n, "" | "." | "..")) {
+        let odd = |n: &str| matches!(n, "" | "." | "..") || !paths::nameable(n);
+        if !names.is_empty() && names.split('/').any(odd) {
             return None;
         }
         if let Some(source) = self.page_at(url) {
@@ -1182,7 +1184,7 @@ impl Site {
     fn source_of(&self, path: &Path) -> Option<String> {
         // (an absolute path as its folder resolves: the site's root is)
         let real = match path.is_absolute() && !path.starts_with(&self.root) {
-            true => path.parent()?.canonicalize().ok()?.join(path.file_name()?),
+            true => paths::real(path.parent()?).ok()?.join(path.file_name()?),
             false => path.to_path_buf(),
         };
         let rel = match real.is_absolute() {
@@ -1192,7 +1194,7 @@ impl Site {
         let abs = self.root.join(rel);
         let names: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
         let names = names?;
-        let hidden = names.iter().any(|n| n.starts_with('.'));
+        let hidden = names.iter().any(|n| n.starts_with('.') || !paths::nameable(n));
         let skipped = self.skip.iter().any(|s| abs.starts_with(s));
         let rel = names.join("/");
         let ours = collection(&self.config.collections, &rel).is_some();
@@ -1968,8 +1970,7 @@ impl Site {
         }
         let included: Vec<PathBuf> = match (&reader.include, &self.includes) {
             (Some((_, dir)), Some(roots)) => (quarto::included(&mut doc, dir, &roots[0]).iter())
-                .filter_map(|p| fs::canonicalize(p).ok())
-                .filter(|p| roots.iter().any(|r| p.starts_with(r)))
+                .filter_map(|p| paths::real_within(roots, Path::new(p)))
                 .collect(),
             _ => vec![],
         };
@@ -2036,7 +2037,7 @@ impl Site {
             if !svg.is_file() {
                 let tmp = files::beside(&svg);
                 engine::pdf2svg(&dir.join(&name), &tmp, &self.cache.join("empty"), &self.programs)?;
-                fs::rename(&tmp, &svg).map_err(io(&svg))?;
+                paths::rename(&tmp, &svg).map_err(io(&svg))?;
             }
             own.insert(format!("{stem}.svg"));
             Ok(format!("{stem}.svg"))
@@ -3045,6 +3046,10 @@ impl Site {
     fn below_output(&self, out: &str) -> Result<()> {
         if out.split('/').any(|n| matches!(n, "" | "." | "..")) {
             return Err(Error(format!("{out}: not a path below the output")));
+        }
+        // (Windows: a tag or an alias may hold what no file's name can)
+        if !out.split('/').all(paths::nameable) {
+            return Err(Error(format!("{out}: not a name Windows can give a file")));
         }
         if self.trust == Trust::Trusted {
             return Ok(());

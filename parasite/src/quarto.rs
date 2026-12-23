@@ -9,7 +9,7 @@ use std::path::Path;
 
 use panir::{Attr, Block, Div, Inline, MetaValue, RawBlock, VisitMut};
 
-use crate::Document;
+use crate::{Document, paths};
 
 /// The attribute that keeps, through the read, the file an element
 /// includes as written (its `include` goes when the include step fills
@@ -288,7 +288,7 @@ pub(crate) fn includes(doc: &mut Document, dir: &Path, root: &Path) {
                 _ => return panir::walk_block(self, x),
             };
             if let Some(file) = attr.get("include").map(String::from) {
-                let path = from(self.0, self.1, &file).to_string_lossy().to_string();
+                let path = paths::slashed(&from(self.0, self.1, &file));
                 attr.attributes.retain(|a| a.0 != "include");
                 attr.attributes.push(("include".into(), path.into()));
                 attr.attributes.push((INCLUDED.into(), file.as_str().into()));
@@ -343,6 +343,19 @@ pub(crate) fn includes(doc: &mut Document, dir: &Path, root: &Path) {
     }
 }
 
+/// The rest of `url` below the directory `dir`, if it is an absolute path
+/// there, as the include step makes one: on Windows `C:/…`, or in
+/// libpandoc.wasm `/c/…` ([`paths::guest`]).
+fn below(url: &str, dir: &Path) -> Option<String> {
+    let path = Path::new(url);
+    if !url.starts_with('/') && !path.is_absolute() {
+        return None;
+    }
+    let rest = path.strip_prefix(dir).ok();
+    let guest = paths::guest(dir);
+    Some(paths::slashed(rest.or_else(|| path.strip_prefix(&guest).ok())?))
+}
+
 /// An included `file`, from `dir`, or from `root` if it starts with `/`.
 fn from(dir: &Path, root: &Path, file: &str) -> std::path::PathBuf {
     match file.strip_prefix('/') {
@@ -371,10 +384,8 @@ pub(crate) fn unwrap(doc: &mut Document, dir: &Path, root: &Path) {
                 Inline::Link(l) => &mut l.target,
                 _ => return panir::walk_inline(self, x),
             };
-            if let Ok(rest) = Path::new(&*target.url).strip_prefix(self.0)
-                && target.url.starts_with('/')
-            {
-                target.url = rest.to_string_lossy().into_owned().into();
+            if let Some(rest) = below(&target.url, self.0) {
+                target.url = rest.into();
             }
             panir::walk_inline(self, x);
         }
@@ -474,10 +485,9 @@ pub(crate) fn included(doc: &mut Document, dir: &Path, root: &Path) -> Vec<Strin
                 Inline::Link(l) => &mut l.target,
                 _ => return panir::walk_inline(self, x),
             };
-            let inside = Path::new(&*target.url).strip_prefix(self.1).ok();
-            if let (true, Some(rest)) = (target.url.starts_with('/'), inside) {
+            if let Some(rest) = below(&target.url, self.1) {
                 let depth = self.0.strip_prefix(self.1).map_or(0, |d| d.components().count());
-                target.url = format!("{}{}", "../".repeat(depth), rest.to_string_lossy()).into();
+                target.url = format!("{}{rest}", "../".repeat(depth)).into();
             }
             panir::walk_inline(self, x);
         }
@@ -504,11 +514,7 @@ pub(crate) fn included(doc: &mut Document, dir: &Path, root: &Path) -> Vec<Strin
     }
     let mut files: Vec<String> = match doc.meta.remove(INCLUDED) {
         Some(MetaValue::MetaList(l)) => (l.iter())
-            .map(|f| {
-                from(dir, root, &panir::stringify(f))
-                    .to_string_lossy()
-                    .into_owned()
-            })
+            .map(|f| paths::slashed(&from(dir, root, &panir::stringify(f))))
             .collect(),
         _ => vec![],
     };

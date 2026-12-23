@@ -27,6 +27,7 @@ the source PAGE, as a build would make it, to standard output (-o: to FILE),
 building nothing.";
 
 fn main() -> ExitCode {
+    give_module();
     match run(std::env::args().skip(1).collect()) {
         Ok(code) => code,
         Err(e) => {
@@ -34,6 +35,27 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The libpandoc.wasm unpacked with this `para` (the sandbox an untrusted
+/// site builds in): `share/libpandoc/` beside the directory it is in, as a
+/// release is laid out, wherever that was unpacked. It stands for the one
+/// whose path was built in; `LIBPANDOC_WASM` still names another.
+fn give_module() {
+    // (resolved: `para` started through a link to it)
+    let Ok(exe) = std::env::current_exe().and_then(|e| e.canonicalize()) else {
+        return;
+    };
+    if let Some(module) = module_beside(&exe) {
+        libpandoc::binding::sandboxed::give_wasm(module);
+    }
+}
+
+/// The module of the release holding the program `exe`, if there is one.
+fn module_beside(exe: &Path) -> Option<PathBuf> {
+    let root = exe.parent()?.parent()?;
+    let module = root.join("share").join("libpandoc").join("libpandoc.wasm");
+    module.is_file().then_some(module)
 }
 
 fn run(args: Vec<String>) -> Result<ExitCode, String> {
@@ -199,6 +221,17 @@ fn real(dir: &Path) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_module_beside_the_program() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join("bin").join("para");
+        assert_eq!(module_beside(&exe), None);
+        let share = tmp.path().join("share/libpandoc");
+        fs::create_dir_all(&share).unwrap();
+        fs::write(share.join("libpandoc.wasm"), "").unwrap();
+        assert_eq!(module_beside(&exe), Some(share.join("libpandoc.wasm")));
+    }
 
     #[test]
     fn check_says_what_it_read() {

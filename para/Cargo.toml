@@ -19,6 +19,8 @@ avif = ["parasite/avif"]
 # libpandoc always: `para` has no other engine (the web view's is an
 # application's)
 parasite = { workspace = true, features = ["libpandoc"] }
+# to say where libpandoc.wasm was unpacked (`give_wasm`)
+libpandoc.workspace = true
 # for DEP_PANDOC_RPATH in build.rs
 libpandoc-sys.workspace = true
 # the system's config directory, for the trust record

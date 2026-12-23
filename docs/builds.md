@@ -30,7 +30,7 @@ build already holds.
 # The cache
 
 What was read and rendered is kept outside the site, in `~/.cache/para` on
-Linux and `~/Library/Caches/para` on macOS. Deleting it is always safe; the
+Linux, `~/Library/Caches/para` on macOS and `%LOCALAPPDATA%\para` on Windows. Deleting it is always safe; the
 next build is a whole one.
 
 A page that is gone is removed from the output. A file `para` did not write is

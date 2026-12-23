@@ -4,7 +4,8 @@
 # for the directory sandbox untrusted sites build in). Unset, libpandoc's
 # release below is fetched once into .libpandoc/ (git-ignored) and checked:
 # its SHA256SUMS against the checksum here, and the files against that. (CI
-# reads the two lines too.)
+# reads the two lines too.) On Windows (Git's bash) the library's directory
+# is put on PATH, where its DLL is found.
 libpandoc_release=v0.1.0
 libpandoc_sums=0cf10e980495099a682f304f364653815455487c5e7978ee0f81965189fa6e9e
 if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
@@ -13,6 +14,7 @@ if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
         Linux-aarch64) subdir=linux-aarch64 ;;
         Darwin-x86_64) subdir=osx-64 ;;
         Darwin-arm64) subdir=osx-arm64 ;;
+        MINGW64_NT-*-x86_64 | MSYS_NT-*-x86_64) subdir=win-64 ;;
         *) echo "libpandoc.sh: set LIBPANDOC_PREFIX" >&2; exit 1 ;;
     esac
     if [ ! -d ".libpandoc/$libpandoc_release/$subdir" ]; then
@@ -29,6 +31,12 @@ if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
             mv "$subdir.tmp" "$subdir"
         )
     fi
-    export LIBPANDOC_PREFIX="$PWD/.libpandoc/$libpandoc_release/$subdir"
-    export LIBPANDOC_WASM="${LIBPANDOC_WASM:-$PWD/.libpandoc/$libpandoc_release/libpandoc.wasm}"
+    here=$PWD
+    # as a Windows program reads it (`D:/…`, not `/d/…`)
+    if [ "$subdir" = win-64 ]; then here=$(cygpath -m "$PWD"); fi
+    export LIBPANDOC_PREFIX="$here/.libpandoc/$libpandoc_release/$subdir"
+    export LIBPANDOC_WASM="${LIBPANDOC_WASM:-$here/.libpandoc/$libpandoc_release/libpandoc.wasm}"
+    if [ "$subdir" = win-64 ]; then
+        PATH="$(cygpath -u "$LIBPANDOC_PREFIX")/bin:$PATH"
+    fi
 fi

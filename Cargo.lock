@@ -1918,6 +1918,7 @@ name = "para"
 version = "0.5.0"
 dependencies = [
  "dirs",
+ "libpandoc",
  "libpandoc-sys",
  "parasite",
  "tempfile",

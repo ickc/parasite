@@ -3,7 +3,8 @@ title: Install
 description: The installer, a site's own task, GitHub Actions, and building from source.
 ---
 
-For Linux on x86-64 (glibc 2.35 or later) and macOS on Apple silicon:
+For Linux on x86-64 or aarch64 (glibc 2.35 or later) and macOS 15 or later
+(Intel or Apple silicon); [Windows](#windows) is below.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh
@@ -18,10 +19,30 @@ The download, about 75 MB, holds everything `para` needs, pandoc included. It
 is the newest build of the main branch (`continuous`); there are no numbered
 releases yet.
 
+# Windows
+
+For Windows 10 or later on x86-64, download the newest build, check it, and
+unpack it, in PowerShell:
+
+```powershell
+$url = "https://github.com/ickc/parasite/releases/download/continuous"
+curl.exe -fL -O "$url/para-win-64.tar.gz" -O "$url/SHA256SUMS"
+$sum = (Get-FileHash para-win-64.tar.gz).Hash.ToLower()
+Select-String -Quiet -SimpleMatch "$sum  para-win-64.tar.gz" SHA256SUMS   # True
+mkdir "$env:LOCALAPPDATA\Programs\para"
+tar -xzf para-win-64.tar.gz -C "$env:LOCALAPPDATA\Programs\para"
+```
+
+Then add `%LOCALAPPDATA%\Programs\para\bin` to your `PATH` ("Edit
+environment variables for your account" in the Start menu) and open a new
+terminal. To update, delete the folder and unpack the new tarball in its
+place.
+
 # Programs a site may want
 
 None is needed for a plain site. `para` finds these on `PATH` when a site asks
-for them:
+for them (on Windows as `.exe`, `.com`, `.bat` or `.cmd` files; a filter that
+is a `.py` script is run by `python`, as pandoc runs it):
 
 | Program | For |
 |---|---|

@@ -142,7 +142,13 @@ can write one can write the others.
   beside a trusted site, found by reading files). The library knows
   nothing of pixi. What `Programs` changes is not in the build's keys (as
   the `PATH` never was): a build after another environment rebuilds only
-  what changed.
+  what changed. On Windows a program is `.com`, `.exe`, `.bat` or `.cmd`
+  (the extension added where the name has none), and only the `PATH`'s
+  absolute directories are searched, never the working directory, which may
+  be the site. A `.bat` or `.cmd` file is run by `cmd.exe`, whose quoting
+  is not the system's: it is left to Rust's `Command`, which escapes each
+  argument and fails rather than pass one it cannot; para.site gives such a
+  program only the output format's name or paths of its own making.
 - **Search is not a program.** Pagefind is linked in as a Rust library: it
   reads no file of the site's and starts no process, so search is built
   untrusted and without `subprocess` too ("Search and the post graph"). It
@@ -330,6 +336,36 @@ cache is para.site's own and small: the documents read, by key
 file (each source's size, time, read key and record; each output's render
 key); kept in the builder's cache directory (`para/<hash of the site's
 path>`, from `dirs`), never in the site. Deleting it is always safe.
+
+## Paths
+
+A site means the same on every system, and builds the same bytes.
+
+- **What a site and its output name is `/`-separated**: links, cache keys,
+  the sitemap, the search index, the graph. What is given to the system is
+  the system's; a resolved path is used without the `\\?\` Windows'
+  `canonicalize` puts in front, which pandoc and the programs a site starts
+  would not take.
+- **A name from a site may mean more on Windows** than a file in a folder:
+  `\` separates; `C:x` is another drive; `\\server\share` is a server,
+  which is sent the user's credentials when a file there is opened; `nul`,
+  `con` and `com1.txt` are devices; `a.md:x` is a stream of `a.md`; a dot or
+  a space at the end is dropped. A path of an untrusted site's that is on
+  another drive or share than the site, or holds such a name, is left out
+  before the system is asked about it, and then, as everywhere, it must
+  resolve inside the site. A junction is a link (a walk follows none; an
+  untrusted build writes through none).
+- **A tag, a category, an alias or a source that Windows cannot give a
+  file** (`a:b`, `etc.`) is an error there naming it, not another URL: the
+  site would otherwise differ by the system that built it.
+- **The sandbox's names.** libpandoc.wasm sees `C:\a` as `/c/a` (what
+  libpandoc-rs mounts): the paths para.site gives it in an untrusted build
+  (the template, the bibliography, the include roots) are given so.
+- **A write** is a new file renamed over the old. Windows refuses while
+  another program holds the old one open without sharing its deletion (a
+  virus scanner, an indexer): tried again for about a second.
+- **Names differing only in case** are one file on Windows and macOS (by
+  default) and two on Linux: a site should not have both.
 
 ## Engine
 
@@ -715,7 +751,9 @@ warning, and the rest is built.
 - **An external filter** is run by para.site, not by pandoc (pandoc would
   run it in the process's working directory, which a library does not
   choose), with the output format as its argument and `PANDOC_VERSION`, as
-  pandoc does. Where it runs: `cwd = "site"` (the site's root) or `cwd =
+  pandoc does; and, as pandoc does, a file that is no program (on Windows
+  no script is one) is run by the interpreter of its extension (`.py`
+  `python`, `.pl`, `.rb`, `.php`, `.js`, `.hs`, `.r`). Where it runs: `cwd = "site"` (the site's root) or `cwd =
   "page"` (its source's directory, at the read too), wherever it is
   configured; without `cwd`, a filter a page names runs in the page's
   directory, the read's and the profiles' in the site's.
@@ -965,9 +1003,13 @@ image's share (one larger image takes it all, alone).
 
 **AVIF** is libavif's C API through our own few declarations
 (`src/avif.rs`), the library loaded with `libloading` when a build with
-`avif = true` starts: `libavif.so.16` (macOS `libavif.16.dylib`) from the
-system's library path, then `$CONDA_PREFIX/lib`, then (macOS)
-`/opt/homebrew/lib`; never from the site. Version 1.x is required, and
+`avif = true` starts: on Linux `libavif.so.16`, from the system's library
+path, then `$CONDA_PREFIX/lib`; on macOS `libavif.16.dylib`, in
+`$DYLD_LIBRARY_PATH`, `$CONDA_PREFIX/lib`, `/opt/homebrew/lib` or
+`/usr/local/lib`; on Windows `avif.dll` (or `libavif.dll`,
+`libavif-16.dll`), in `%CONDA_PREFIX%\Library\bin` or on the `PATH`. Never
+from the site: macOS and Windows look for a name alone in the working
+directory too, so there only full paths are loaded. Version 1.x is required, and
 the AOM encoder is asked for by name (conda-forge's libavif also links
 rav1e and SVT-AV1). Missing either library: one warning, JPEG and PNG
 alone. No `-sys` crate (nothing to build) and no program started. libavif
@@ -1274,19 +1316,36 @@ line.
 
 ## Distribution
 
-`para` is one tarball per platform (Linux x86_64, macOS arm64) on this
-repository's GitHub releases, made by CI's `package` and `publish` jobs:
-the binary built with its default features, and the libpandoc it was
-built against beside it, its shared library and `libpandoc.wasm`, so that
-the two always match and nothing else is installed. The binary
-(`libexec/para`) finds the library by a relative rpath (`$ORIGIN/../lib`,
-libpandoc-rs's `LIBPANDOC_RPATH`); a four-line launcher (`bin/para`) sets
-`LIBPANDOC_WASM` to the module beside it, as libpandoc-rs builds in the
-module's absolute path at compile time and looks nowhere else. The
-programs a site may start (`pixi.toml`) are not in it: they are the
-builder's ("Trust"). Linux builds on the oldest Ubuntu GitHub offers
-(22.04), so the binary needs glibc 2.35, and libpandoc the system's zlib,
-GMP and libstdc++.
+`para` is one tarball per platform (Linux x86_64 and aarch64, macOS x86_64
+and arm64, Windows x86_64) on this repository's GitHub releases, made by
+CI's `package` and `publish` jobs: the binary built with its default
+features, and the libpandoc it was built against beside it, its shared
+library and `libpandoc.wasm`, so that the two always match and nothing else
+is installed. The binary is `bin/para`. It finds the library by a relative
+rpath (`$ORIGIN/../lib`, libpandoc-rs's `LIBPANDOC_RPATH`; Windows looks
+beside the program, where `pandoc.dll` is), and the module by its own place
+(`../share/libpandoc/libpandoc.wasm` from the directory it is in, links
+resolved), which it gives libpandoc-rs in place of the path built in;
+`LIBPANDOC_WASM` still names another. The programs a site may start
+(`pixi.toml`) are not in it: they are the builder's ("Trust").
+
+- **Linux** builds on Ubuntu 22.04, the oldest GitHub offers, so the binary
+  needs glibc 2.35 (libpandoc's library needs 2.28), and libpandoc the
+  system's zlib, GMP and libstdc++. No musl build. libpandoc.so names a
+  symbol of GCC 13's libstdc++ with no relocation (the mark `<iostream>`
+  leaves): 22.04's loader never looks for it, its linker does, so where the
+  runner's libstdc++ is 22.04's (aarch64) it is told to let it be.
+- **macOS**: 15 or later, what libpandoc's release is built for (`para`
+  itself asks less).
+- **Windows**: the C runtime is linked into `para.exe` (`crt-static`), and
+  `pandoc.dll` uses only the system's. No installer: the tarball is
+  unpacked by hand (README, "Install").
+- **What CI checks**: clippy and the tests on each platform (the Intel Mac
+  leaves clippy and the tests without features to the Apple silicon one,
+  whose code is the same, being slow); the tarball
+  unpacked elsewhere and building the accessibility fixture and `docs/`,
+  and those the same bytes on every platform as on Linux x86_64; the library
+  compiling for iOS and Android with the web view's engine.
 
 - **`continuous`**, the only release for now, is replaced on every push to
   `main` once CI has passed; its tag follows the commit built, and `para
@@ -1298,8 +1357,8 @@ GMP and libstdc++.
   catches a download cut short or a release half-replaced, not a release
   replaced on purpose: the attestation does that.
 - **No release tooling.** Two jobs and one script are smaller than
-  cargo-dist's generated workflow, and the tarball's shape (a library
-  beside the binary, a launcher) is not one it makes.
+  cargo-dist's generated workflow, and the tarball's shape (a library and
+  a module beside the binary) is not one it makes.
 - A conda package (pandoc-forge) would serve pixi users better, from a
   tagged release: "Later".
 
@@ -1383,10 +1442,10 @@ What is not built yet, one line each, with why it waits.
 - reveal.js beyond pandoc's writer: Quarto's menu, chalkboard, footer and logo; a deck's own theme (a profile's `css` instead).
 - A page's bibliography heading: pandoc's list has none (a pandoc default kept).
 - paragraphic's local graph card fails axe (`nested-interactive`, `target-size`, contrast in the dark): paragraphic's markup, to be fixed there.
-- Windows: untried (paths are `/`-separated in the site; the link tests are Unix only).
-- Releases for Linux aarch64, macOS x86_64 and Windows, and a musl build: no site builds there yet.
+- A musl build: no site builds there yet.
+- Windows: a link inside a site pointing to a server (`\\server\share`) is contacted when it is resolved, before it is refused; only a checkout made with symbolic links on could hold one.
+- Windows and Android: the library is not built into an app there; CI only checks that it compiles for Android and iOS.
 - A conda package of `para` on pandoc-forge (its libpandoc and the programs as dependencies): from a tagged release, by the channel's owner.
-- `libpandoc.wasm` found relative to the executable by libpandoc-rs itself, which would retire the launcher.
 - Hooks (a program a site runs before or after a build) are not run: see "Decisions".
 - A gallery's captions from a file in its folder: no site has one; the file's name is the `alt`.
 - A preview's images in the cache (`preview/`) are never pruned: one file per distinct image previewed; deleting the cache is safe.

@@ -32,7 +32,7 @@
 //! them; in a trusted one any file this process may read.
 
 use std::collections::{HashMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
@@ -41,7 +41,7 @@ use serde_json::{Value, json};
 use crate::engine::{
     Document, Engine, Filter, MakeEngine, Reader, Trust, Writer, read_options, write_options,
 };
-use crate::{Error, Result};
+use crate::{Error, Result, paths};
 
 /// What the page is asked for.
 pub enum Request {
@@ -146,7 +146,7 @@ impl WebView {
         for f in filters {
             entries.push(match f {
                 Filter::Wasm(p) => json!({"type": "wasm", "blob": self.wasm[p]}),
-                Filter::Lua(p) => json!({"type": "lua", "path": p}),
+                Filter::Lua(p) => json!({"type": "lua", "path": paths::guest(p)}),
                 Filter::External(p, _) => {
                     return Err(Error(format!(
                         "{}: an external filter cannot run with pandoc in a web view",
@@ -189,6 +189,7 @@ fn no_host(_: usize, _: &[u8]) -> std::result::Result<Vec<u8>, String> {
 
 impl Engine for WebView {
     fn read(&self, source: &[u8], from: &Reader, trust: Trust) -> Result<Document> {
+        let from = &*from.in_wasm();
         let options = read_options(from);
         let mut entries = vec![];
         let mut steps: Vec<Step<'_>> = vec![];
@@ -212,6 +213,7 @@ impl Engine for WebView {
     }
 
     fn write(&self, doc: &Document, to: &Writer, trust: Trust) -> Result<Vec<u8>> {
+        let to = &*to.in_wasm();
         let options = write_options(to);
         // `post` before the call when no filter comes before it (as
         // Libpandoc does: the same document)
@@ -238,7 +240,8 @@ impl Engine for WebView {
 ///
 /// The page's messages, as bytes: a call is a head (JSON) and a body, the
 /// head's length first (4 bytes, little-endian): `{"id": N, "options": …,
-/// "roots": […] or null}` and the input, `{"id": N, "query": …}`, or
+/// "roots": […] or null}` (the directories its pandoc sees: resolved, and
+/// as named where that differs) and the input, `{"id": N, "query": …}`, or
 /// `{"cancel": N}` (stop call N); an answer is the same shape, `{"ok":
 /// true}` and the output, or `{"error": {"kind": …, "message": …}}`.
 pub struct Broker {
@@ -397,16 +400,22 @@ impl Broker {
             Some(live) => live.roots.clone(),
             None => return FileAnswer::Refused,
         };
-        let path = Path::new(path);
+        // (the page's pandoc names Windows' `C:\a` as `/c/a`)
+        let path = paths::host(path);
         if !path.is_absolute() || path.as_os_str().as_encoded_bytes().contains(&0) {
             return FileAnswer::Refused;
         }
-        let real = match path.canonicalize() {
+        if let Some(roots) = &roots
+            && !roots.iter().any(|r| paths::same_volume(r, &path))
+        {
+            return FileAnswer::Refused;
+        }
+        let real = match paths::real(&path) {
             Ok(real) => real,
             Err(_) => return FileAnswer::Missing,
         };
         if let Some(roots) = &roots
-            && !roots.iter().any(|r| real.starts_with(r))
+            && !roots.iter().any(|r| paths::inside(&real, r))
         {
             return FileAnswer::Refused;
         }
@@ -436,6 +445,24 @@ impl Broker {
     }
 }
 
+/// The roots resolved, which a file read for the page must be inside; and
+/// what the page's pandoc is to see: those, then any of `dirs` whose name
+/// differs from its resolved one (a link on the way, as macOS's `/var` to
+/// `/private/var`), as pandoc may be given either.
+fn resolved(dirs: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let found: Vec<(&PathBuf, PathBuf)> = (dirs.iter())
+        .filter_map(|d| Some((d, paths::real(d).ok()?)))
+        .collect();
+    let canonical: Vec<PathBuf> = found.iter().map(|f| f.1.clone()).collect();
+    let mut mounts = canonical.clone();
+    mounts.extend(
+        (found.iter())
+            .filter(|f| !canonical.contains(f.0))
+            .map(|f| f.0.clone()),
+    );
+    (canonical, mounts)
+}
+
 impl Bridge for Broker {
     fn call(&self, request: Request, host: &mut Host<'_>) -> Result<Vec<u8>> {
         let (tx, rx) = mpsc::channel();
@@ -449,8 +476,14 @@ impl Bridge for Broker {
                     input,
                     roots,
                 } => {
-                    let canonical = roots.map(|r| r.iter().filter_map(|d| d.canonicalize().ok()).collect());
-                    let head = json!({"id": id, "options": options, "roots": canonical});
+                    let (canonical, mounts) = match roots {
+                        Some(r) => {
+                            let (canonical, mounts) = resolved(&r);
+                            (Some(canonical), Some(mounts))
+                        }
+                        None => (None, None),
+                    };
+                    let head = json!({"id": id, "options": options, "roots": mounts});
                     (frame(&head, &input), canonical)
                 }
                 Request::Query(q) => (frame(&json!({"id": id, "query": q}), b""), Some(vec![])),

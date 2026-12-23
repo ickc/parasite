@@ -6,9 +6,15 @@
 # (scripts/a11y/run) is not run here: it needs podman, Playwright's image
 # and the network.
 #
+# `ci-local` is linux-64's; `test` runs clippy and the tests on the other
+# platforms (linux-aarch64, osx-64, osx-arm64, win-64; osx-64 only what
+# differs by processor), and `mobile` checks that the library compiles for
+# iOS and Android.
+#
 # Then the release (README, "Install"; DESIGN, "Distribution"): `package`
 # builds `para` with libpandoc beside it for each platform, on every run,
-# and builds the accessibility fixture with what it packed; `publish`, on
+# and builds the accessibility fixture and docs/ with what it packed
+# (`same-site`: each platform's output is linux-64's); `publish`, on
 # main only and once CI has passed, replaces the `continuous` release's
 # files with them; `docs` builds docs/ with the package and `pages`, on main,
 # serves it.
@@ -60,23 +66,106 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci-local
 
-  # para-PLATFORM.tar.gz: bin/para (a launcher pointing at libpandoc.wasm),
-  # libexec/para (the binary, default features, finding libpandoc by the
-  # relative rpath $ORIGIN/../lib), lib/ (libpandoc's shared library),
-  # share/libpandoc/libpandoc.wasm, share/doc/para/ (licences, notices:
-  # para's own THIRD-PARTY-NOTICES.txt and libpandoc's, BUILDINFO); and its
-  # checksum, made here. No build cache: a release is built from the commit
-  # alone. Linux on Ubuntu 22.04, so that the binary
-  # needs glibc 2.35 at most.
+  # What scripts/ci-local checks of the code, on the other platforms: clippy
+  # (the code for each system is compiled there alone) and the tests.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04-arm, platform: linux-aarch64 }
+          - { os: macos-15-intel, platform: osx-64 }
+          - { os: macos-15, platform: osx-arm64 }
+          - { os: windows-2022, platform: win-64 }
+    name: test (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    # (libpandoc.wasm is compiled by each test program that sandboxes, and the
+    # build's tests take half an hour on the Intel Macs' runners)
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # for the AVIF tests' libraries, as in `ci-local`
+      - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
+        with:
+          run-install: false
+      # (no code of para's is for one processor: osx-arm64's clippy compiles
+      # what osx-64's would, and that runner is slow)
+      - name: scripts/clippy
+        if: matrix.platform != 'osx-64'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/clippy
+      - name: scripts/test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARA_TEST_WITHOUT_FEATURES: ${{ matrix.platform == 'osx-64' && 'no' || 'yes' }}
+        run: scripts/test
+
+  # The library without libpandoc and without programs, the web view's page
+  # its pandoc (an app's build), compiles for the phones' systems.
+  mobile:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-ios }
+          - { os: ubuntu-24.04, target: aarch64-linux-android }
+    name: check (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+          rustc --version
+      # the C some crates compile: the runner's NDK
+      - name: Android's C compiler
+        if: matrix.target == 'aarch64-linux-android'
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$bin/llvm-ar" >> "$GITHUB_ENV"
+      - run: cargo check --locked -p parasite --no-default-features --features webview --target ${{ matrix.target }}
+
+  # para-PLATFORM.tar.gz: bin/para (the binary, default features; para.exe
+  # on Windows), libpandoc's shared library (lib/, found by the relative
+  # rpath $ORIGIN/../lib; bin/pandoc.dll on Windows, found beside para.exe),
+  # share/libpandoc/libpandoc.wasm (which para finds from where it is),
+  # share/doc/para/ (licences, notices: para's own THIRD-PARTY-NOTICES.txt
+  # and libpandoc's, BUILDINFO); and its checksum, made here. No build cache:
+  # a release is built from the commit alone. Linux on Ubuntu 22.04, so that
+  # the binary needs glibc 2.35 at most.
   package:
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-22.04, platform: linux-64 }
+          - { os: ubuntu-22.04-arm, platform: linux-aarch64 }
+          - { os: macos-15-intel, platform: osx-64 }
           - { os: macos-15, platform: osx-arm64 }
+          - { os: windows-2022, platform: win-64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
     env:
       PLATFORM: ${{ matrix.platform }}
     steps:
@@ -111,6 +200,15 @@ jobs:
           LIBPANDOC_WASM: ${{ runner.temp }}/libpandoc/libpandoc.wasm
           # libpandoc found beside the binary, wherever the tree is unpacked
           LIBPANDOC_RPATH: $ORIGIN/../lib
+          # Windows: the C runtime in para.exe (a fresh system has no
+          # vcruntime140.dll). linux-aarch64: libpandoc.so names a symbol of
+          # GCC 13's libstdc++ that nothing calls or loads (no relocation:
+          # <iostream>'s mark), which the linker of Ubuntu 22.04 asks for
+          # all the same; "Test the package" runs on that libstdc++.
+          RUSTFLAGS: >-
+            ${{ matrix.platform == 'win-64' && '-C target-feature=+crt-static'
+            || matrix.platform == 'linux-aarch64' && '-C link-arg=-Wl,--allow-shlib-undefined'
+            || '' }}
           PARA_COMMIT: ${{ github.sha }}
         run: cargo build --release --locked -p para
       # cargo-about's release binary, by checksum (seconds; `cargo install`
@@ -120,7 +218,10 @@ jobs:
           v=0.8.4
           case "$PLATFORM" in
             linux-64) t=x86_64-unknown-linux-musl; sum=c7381aa0cdc41fc0ee662cec8daa260da7817ad8ddea04cd4ddad425460adf14 ;;
+            linux-aarch64) t=aarch64-unknown-linux-musl; sum=33e0d54c0366308095fdb9101642d281b224131299e1c62001f43aa02bb3573e ;;
+            osx-64) t=x86_64-apple-darwin; sum=e918d49c481f43eb17da92c406839d5c01d480261d8026a017f3d23706009d0d ;;
             osx-arm64) t=aarch64-apple-darwin; sum=d5255ead3ac861a11c785bf19d4f70f16e59ac8b9519c312da61213d3d57351d ;;
+            win-64) t=x86_64-pc-windows-msvc; sum=d5c38fb914bbad57c6a7d58c4847315bc3fe11efbe4fb51b3c515f997a56ceb7 ;;
           esac
           f="cargo-about-$v-$t.tar.gz"
           mkdir -p "$RUNNER_TEMP/about"
@@ -129,28 +230,26 @@ jobs:
           echo "$sum  $f" > "$f.sha256"
           if command -v sha256sum > /dev/null; then sha256sum -c "$f.sha256"
           else shasum -a 256 -c "$f.sha256"; fi
-          tar -xzf "$f" --strip-components=1 "cargo-about-$v-$t/cargo-about"
+          exe=; if [ "$PLATFORM" = win-64 ]; then exe=.exe; fi
+          tar -xzf "$f" --strip-components=1 "cargo-about-$v-$t/cargo-about$exe"
           echo "$RUNNER_TEMP/about" >> "$GITHUB_PATH"
       - name: Package
         run: |
-          lp="$RUNNER_TEMP/libpandoc" pkg="$RUNNER_TEMP/pkg" out="$RUNNER_TEMP/out"
-          mkdir -p "$pkg/bin" "$pkg/libexec" "$pkg/share/libpandoc" "$pkg/share/doc/para" "$out"
-          cp target/release/para "$pkg/libexec/para"
-          cp -R "$lp/prefix/lib" "$pkg/lib"
-          rm -r "$pkg/lib/pkgconfig"
+          temp=$RUNNER_TEMP exe=
+          # (Git's bash: `/d/…`, not `D:\…`, which tar reads as a host)
+          if [ "$PLATFORM" = win-64 ]; then temp=$(cygpath -u "$RUNNER_TEMP") exe=.exe; fi
+          lp="$temp/libpandoc" pkg="$temp/pkg" out="$temp/out"
+          mkdir -p "$pkg/bin" "$pkg/share/libpandoc" "$pkg/share/doc/para" "$out"
+          cp "target/release/para$exe" "$pkg/bin/"
+          if [ "$PLATFORM" = win-64 ]; then
+            cp "$lp/prefix/bin/pandoc.dll" "$pkg/bin/"
+            dirs="bin share"
+          else
+            cp -R "$lp/prefix/lib" "$pkg/lib"
+            rm -r "$pkg/lib/pkgconfig"
+            dirs="bin lib share"
+          fi
           cp "$lp/libpandoc.wasm" "$pkg/share/libpandoc/"
-          # libpandoc.wasm's path is built in at compile time (libpandoc-rs);
-          # the launcher gives the one beside it instead
-          cat > "$pkg/bin/para" <<'EOF'
-          #!/bin/sh
-          # para, with the libpandoc.wasm unpacked beside it (the sandbox an
-          # untrusted site builds in), unless LIBPANDOC_WASM names another
-          root=$(dirname "$(dirname "$(readlink -f "$0")")")
-          LIBPANDOC_WASM=${LIBPANDOC_WASM:-$root/share/libpandoc/libpandoc.wasm}
-          export LIBPANDOC_WASM
-          exec "$root/libexec/para" "$@"
-          EOF
-          chmod 755 "$pkg/bin/para"
           doc="$pkg/share/doc/para"
           cp LICENSE.md README.md "$doc/"
           # the Rust crates linked in and the web assets compiled in
@@ -159,7 +258,7 @@ jobs:
           cp "$lp/prefix/THIRD-PARTY-NOTICES" "$doc/libpandoc-THIRD-PARTY-NOTICES"
           cp "$lp/libpandoc-wasm-THIRD-PARTY-NOTICES.txt" "$doc/"
           {
-            echo "para $("$pkg/libexec/para" --version | cut -d' ' -f2-) for $PLATFORM"
+            echo "para $("$pkg/bin/para$exe" --version | cut -d' ' -f2-) for $PLATFORM"
             echo "source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
             echo "built by: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             echo "rustc: $(rustc --version)"
@@ -167,35 +266,108 @@ jobs:
             cat "$lp/fetched.sha256"
           } > "$doc/BUILDINFO"
           cat "$doc/BUILDINFO"
-          tar -czf "$out/para-$PLATFORM.tar.gz" -C "$pkg" bin libexec lib share
+          tar -czf "$out/para-$PLATFORM.tar.gz" -C "$pkg" $dirs
           cd "$out"
           if command -v sha256sum > /dev/null; then sha256sum "para-$PLATFORM.tar.gz"
-          else shasum -a 256 "para-$PLATFORM.tar.gz"; fi > "para-$PLATFORM.tar.gz.sha256"
+          else shasum -a 256 "para-$PLATFORM.tar.gz"; fi |
+            sed 's/ \*/  /' > "para-$PLATFORM.tar.gz.sha256" # (Windows marks it binary)
           cat "para-$PLATFORM.tar.gz.sha256"
           ls -l
-      # the tarball unpacked elsewhere, in an empty environment, with the
-      # libpandoc it was built against moved away: the fixture built
-      # untrusted (libpandoc.wasm) and trusted (libpandoc in process)
+      # the tarball unpacked elsewhere, in an empty environment (Windows:
+      # with no more on PATH than Git's tools), with the libpandoc it was
+      # built against moved away: the fixture and docs/ built untrusted
+      # (libpandoc.wasm) and the fixture trusted (libpandoc in process); what
+      # was built is listed with each file's hash, for `same-site`
       - name: Test the package
         run: |
-          mv "$RUNNER_TEMP/libpandoc" "$RUNNER_TEMP/libpandoc-away"
-          t="$RUNNER_TEMP/try"
-          mkdir -p "$t/home" "$t/opt"
-          tar -xzf "$RUNNER_TEMP/out/para-$PLATFORM.tar.gz" -C "$t/opt"
-          para() { env -i HOME="$t/home" PATH=/usr/bin:/bin "$t/opt/bin/para" "$@"; }
-          para --version | tee /dev/stderr | grep -qF "$GITHUB_SHA"
-          para build scripts/a11y/site --sandbox -o "$t/untrusted"
-          para check scripts/a11y/site --sandbox -o "$t/untrusted"
+          temp=$RUNNER_TEMP exe=
+          if [ "$PLATFORM" = win-64 ]; then temp=$(cygpath -u "$RUNNER_TEMP") exe=.exe; fi
+          mv "$temp/libpandoc" "$temp/libpandoc-away"
+          t="$temp/try"
+          mkdir -p "$t/home" "$t/opt" "$t/site"
+          tar -xzf "$temp/out/para-$PLATFORM.tar.gz" -C "$t/opt"
+          bin="$t/opt/bin/para$exe"
+          if [ "$PLATFORM" = win-64 ]; then
+            para() { PATH=/usr/bin:/bin "$bin" "$@"; }
+          else
+            para() { env -i HOME="$t/home" PATH=/usr/bin:/bin "$bin" "$@"; }
+          fi
+          version=$(para --version)
+          echo "$version"
+          grep -qF "$GITHUB_SHA" <<< "$version"
+          para build scripts/a11y/site --sandbox -o "$t/site/untrusted"
+          para check scripts/a11y/site --sandbox -o "$t/site/untrusted"
+          para build docs -o "$t/site/docs"
+          para check docs -o "$t/site/docs"
           para trust scripts/a11y/site
-          para build scripts/a11y/site -o "$t/trusted"
-          para check scripts/a11y/site -o "$t/trusted"
-          test -s "$t/untrusted/index.html" && test -s "$t/trusted/index.html"
+          para build scripts/a11y/site -o "$t/site/trusted"
+          para check scripts/a11y/site -o "$t/site/trusted"
+          test -s "$t/site/untrusted/index.html" && test -s "$t/site/trusted/index.html"
+          # started through a link, as from a directory of links on PATH
+          if [ "$PLATFORM" != win-64 ]; then
+            mkdir "$t/links"
+            ln -s "$bin" "$t/links/para"
+            bin="$t/links/para"
+            para build scripts/a11y/site --sandbox -o "$t/linked"
+            diff -r "$t/site/untrusted" "$t/linked"
+          fi
+          cd "$t/site"
+          find . -type f -print0 | LC_ALL=C sort -z |
+            if command -v sha256sum > /dev/null; then xargs -0 sha256sum
+            else xargs -0 shasum -a 256; fi |
+            sed 's/ \*/  /' > "$temp/out/site-$PLATFORM.txt"
+          wc -l "$temp/out/site-$PLATFORM.txt"
+      # and as a Windows user would (README, "Install"): no Git bash, Windows'
+      # own tar, unpacked in a folder with a space in its name
+      - name: Unpack in PowerShell
+        if: matrix.platform == 'win-64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$env:RUNNER_TEMP\out"
+          $sum = (Get-FileHash para-win-64.tar.gz).Hash.ToLower()
+          if (-not (Select-String -Quiet -SimpleMatch "$sum  para-win-64.tar.gz" para-win-64.tar.gz.sha256)) { throw 'checksum' }
+          $dir = "$env:RUNNER_TEMP\unpacked here"
+          New-Item -ItemType Directory $dir | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xzf para-win-64.tar.gz -C $dir
+          Set-Location $env:GITHUB_WORKSPACE
+          $env:PATH = "$dir\bin;$env:SystemRoot\System32"
+          para build scripts\a11y\site --sandbox -o "$env:RUNNER_TEMP\from powershell"
+          if ($LASTEXITCODE) { throw 'para build failed' }
+          para check scripts\a11y\site --sandbox -o "$env:RUNNER_TEMP\from powershell"
+          if ($LASTEXITCODE) { throw 'para check failed' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: para-${{ matrix.platform }}
           path: ${{ runner.temp }}/out/para-${{ matrix.platform }}.tar.gz*
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-${{ matrix.platform }}
+          path: ${{ runner.temp }}/out/site-${{ matrix.platform }}.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  # A site is the same whichever platform built it: the files and their bytes,
+  # each platform's list against linux-64's.
+  same-site:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: site-*
+          merge-multiple: true
+      - name: Compare with linux-64
+        run: |
+          test "$(ls site-*.txt | wc -l)" -eq 5
+          status=0
+          for f in site-*.txt; do
+            diff -u site-linux-64.txt "$f" || status=1
+          done
+          exit $status
 
   # The documentation (docs/), built untrusted by the package this run made,
   # so that it says what this commit does; on main, then served by GitHub
@@ -248,7 +420,7 @@ jobs:
   # runs no code of the repository's (no checkout): the tarballs, their
   # checksums made where they were built, a build provenance attestation.
   publish:
-    needs: [ci-local, package]
+    needs: [ci-local, test, mobile, package, same-site]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.called
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -268,7 +440,7 @@ jobs:
         run: |
           cat para-*.tar.gz.sha256 > SHA256SUMS
           sha256sum -c SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 2
+          test "$(wc -l < SHA256SUMS)" -eq 5
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

@@ -368,9 +368,9 @@ impl Record {
     }
 }
 
-/// Whether `name` is a file's name in a directory: no `/`, not hidden.
+/// Whether `name` is a file's name in a directory: no `/` or `\`, not hidden.
 fn segment_name(name: &str) -> bool {
-    !name.is_empty() && !name.contains('/') && !name.starts_with('.')
+    !name.is_empty() && !name.contains(['/', '\\']) && !name.starts_with('.')
 }
 
 /// The directory of the page at `url`, from the output's root.
