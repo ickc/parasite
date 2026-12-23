@@ -22,8 +22,16 @@ if [ "${PARA_TEST_WITHOUT_FEATURES:-yes}" = yes ]; then
     cargo test --workspace --no-default-features --features parasite/libpandoc
 fi
 # AVIF (`[images] avif`) with libavif and libaom from pixi.toml's `avif`
-# environment, found where a site's would be: CONDA_PREFIX
-if command -v pixi > /dev/null; then
+# environment, found where a site's would be: CONDA_PREFIX. On musl (Alpine)
+# conda's libraries, built for glibc, cannot be loaded: the system's
+# (`apk add libavif`)
+if ldd --version 2>&1 | grep -qi musl; then
+    if [ -e /usr/lib/libavif.so.16 ]; then
+        PARA_TEST_AVIF=1 cargo test -p parasite --test images
+    else
+        echo "scripts/test: libavif not installed: AVIF not tested" >&2
+    fi
+elif command -v pixi > /dev/null; then
     pixi install --locked -e avif
     case "$(uname -s)" in
         # (pixi's shell on Windows has no `printenv`)

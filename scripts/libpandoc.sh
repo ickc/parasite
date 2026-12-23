@@ -5,7 +5,9 @@
 # release below is fetched once into .libpandoc/ (git-ignored) and checked:
 # its SHA256SUMS against the checksum here, and the files against that. (CI
 # reads the two lines too.) On Windows (Git's bash) the library's directory
-# is put on PATH, where its DLL is found.
+# is put on PATH, where its DLL is found. On musl (Alpine) it is the musl
+# build. LIBPANDOC_SUBDIR names another platform's to fetch (CI, for a
+# container without `gh`).
 libpandoc_release=v0.1.0
 libpandoc_sums=0cf10e980495099a682f304f364653815455487c5e7978ee0f81965189fa6e9e
 if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
@@ -17,6 +19,10 @@ if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
         MINGW64_NT-*-x86_64 | MSYS_NT-*-x86_64) subdir=win-64 ;;
         *) echo "libpandoc.sh: set LIBPANDOC_PREFIX" >&2; exit 1 ;;
     esac
+    case "$subdir" in
+        linux-*) if ldd --version 2>&1 | grep -qi musl; then subdir="$subdir-musl"; fi ;;
+    esac
+    subdir=${LIBPANDOC_SUBDIR:-$subdir}
     if [ ! -d ".libpandoc/$libpandoc_release/$subdir" ]; then
         mkdir -p ".libpandoc/$libpandoc_release"
         (

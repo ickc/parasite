@@ -11,8 +11,8 @@
 # Downloads the platform's tarball and the release's SHA256SUMS, checks one
 # against the other, unpacks it beside DIR and swaps it in whole: an
 # install is never left half-written. DIR must be empty, absent, or an
-# earlier install. Needs curl, tar, and sha256sum or shasum. For Linux and
-# macOS; on Windows the tarball is unpacked by hand (README, "Install").
+# earlier install. Needs curl, tar, and sha256sum or shasum. For Linux (the
+# build for its C library, glibc or musl) and macOS; on Windows the tarball is unpacked by hand (README, "Install").
 #
 # Everything is in main, called on the last line: a download cut short runs
 # nothing.
@@ -23,8 +23,8 @@ main() {
     release=${2:-continuous}
     url=${PARA_RELEASE_URL:-https://github.com/ickc/parasite/releases/download/$release}
     case "$(uname -s)-$(uname -m)" in
-        Linux-x86_64) platform=linux-64 ;;
-        Linux-aarch64 | Linux-arm64) platform=linux-aarch64 ;;
+        Linux-x86_64) platform=linux-64$(libc_suffix) ;;
+        Linux-aarch64 | Linux-arm64) platform=linux-aarch64$(libc_suffix) ;;
         Darwin-x86_64) platform=osx-64 ;;
         Darwin-arm64) platform=osx-arm64 ;;
         *) die "no build for $(uname -s) $(uname -m): build from source (README)" ;;
@@ -59,7 +59,12 @@ main() {
 
     mkdir "$tmp/new"
     tar -xzf "$tmp/$tarball" -C "$tmp/new"
-    "$tmp/new/bin/para" --version > /dev/null || die "the new para does not run here"
+    "$tmp/new/bin/para" --version > /dev/null || {
+        case "$platform" in
+            *-musl) die "the new para does not run here: on Alpine, run \`apk add gmp libstdc++\` first" ;;
+            *) die "the new para does not run here: it needs the system's zlib, GMP and libstdc++" ;;
+        esac
+    }
 
     if [ -e "$dir" ]; then
         mv "$dir" "$tmp/old"
@@ -70,6 +75,26 @@ main() {
     say "installed $("$dir/bin/para" --version) in $dir"
     say "the command: $dir/bin/para"
     say "licences and notices: $dir/share/doc/para/"
+}
+
+# Which of Linux's two builds runs here: nothing for glibc (2.28 or later),
+# `-musl` for musl (Alpine and the like), which are not each other's. (A
+# glibc system may have musl's loader installed too: glibc is asked first.)
+libc_suffix() {
+    if glibc=$(getconf GNU_LIBC_VERSION 2> /dev/null); then
+        version=${glibc#glibc }
+        major=${version%%.*}
+        minor=${version#*.}
+        minor=${minor%%.*}
+        if [ "$major" -gt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -ge 28 ]; }; then
+            return 0
+        fi
+        die "this system's glibc is $version, and para's build needs 2.28 or later: build from source (README)"
+    fi
+    case "$(ldd --version 2>&1 || :)" in
+        *musl*) echo -musl ;;
+        *) die "no build for this system's C library (glibc 2.28 or later, or musl): build from source (README)" ;;
+    esac
 }
 
 # A download, tried again twice, 5 then 10 s later, after a failure that

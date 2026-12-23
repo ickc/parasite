@@ -7,6 +7,12 @@ use std::process::ExitCode;
 
 use parasite::{Checked, Options, Site, Trust};
 
+/// musl's allocator serialises threads; a build runs one page a thread. The
+/// command's alone: a program using the library chooses its own.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const USAGE: &str = "\
 usage: para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE] [-j N]
        para check [DIR] [--all] [--sandbox] [-o OUTPUT] [--config FILE]

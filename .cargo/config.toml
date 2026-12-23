@@ -1,0 +1,5 @@
+# On musl (Alpine and the like) `para` is a dynamic program: it loads
+# libpandoc, a shared library, which a static one cannot. Rust's musl
+# targets link statically unless told.
+[target.'cfg(target_env = "musl")']
+rustflags = ["-C", "target-feature=-crt-static"]
