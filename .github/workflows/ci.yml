@@ -19,6 +19,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # by release.yml, before a numbered release: everything runs, and neither
+  # `publish` nor `pages`, wherever it was called from
+  workflow_call:
+    inputs:
+      called:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -223,7 +230,7 @@ jobs:
 
   pages:
     needs: [ci-local, docs]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.called
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -242,7 +249,7 @@ jobs:
   # checksums made where they were built, a build provenance attestation.
   publish:
     needs: [ci-local, package]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.called
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     concurrency:
