@@ -11,7 +11,8 @@
 # Downloads the platform's tarball and the release's SHA256SUMS, checks one
 # against the other, unpacks it beside DIR and swaps it in whole: an
 # install is never left half-written. DIR must be empty, absent, or an
-# earlier install. Needs curl, tar, and sha256sum or shasum.
+# earlier install. Needs curl, tar, and sha256sum or shasum. For Linux and
+# macOS; on Windows the tarball is unpacked by hand (README, "Install").
 #
 # Everything is in main, called on the last line: a download cut short runs
 # nothing.
@@ -23,13 +24,17 @@ main() {
     url=${PARA_RELEASE_URL:-https://github.com/ickc/parasite/releases/download/$release}
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64) platform=linux-64 ;;
+        Linux-aarch64 | Linux-arm64) platform=linux-aarch64 ;;
+        Darwin-x86_64) platform=osx-64 ;;
         Darwin-arm64) platform=osx-arm64 ;;
         *) die "no build for $(uname -s) $(uname -m): build from source (README)" ;;
     esac
     tarball="para-$platform.tar.gz"
 
     # not a directory of something else's: it is replaced whole
-    if [ -e "$dir" ] && [ ! -f "$dir/libexec/para" ] && [ -n "$(ls -A "$dir")" ]; then
+    # (libexec/para: an install before 0.5.0 had no BUILDINFO to know it by)
+    if [ -e "$dir" ] && [ ! -f "$dir/share/doc/para/BUILDINFO" ] &&
+        [ ! -f "$dir/libexec/para" ] && [ -n "$(ls -A "$dir")" ]; then
         die "$dir: not empty and not an earlier install of para"
     fi
     case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac

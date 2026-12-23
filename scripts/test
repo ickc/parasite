@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# The tests: with the default features, the web view's engine, without any,
+# and AVIF's. scripts/ci-local runs it on linux-64, CI on the other
+# platforms. Tests needing a program the machine lacks (LaTeX) skip that
+# part.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# shellcheck source=SCRIPTDIR/libpandoc.sh
+. scripts/libpandoc.sh
+
+cargo test --workspace
+# the web view's engine gives the pages libpandoc gives (its page played by
+# libpandoc itself)
+cargo test -p parasite --features webview --test webview
+# and its tests (no search, no OpenCC, no programs)
+cargo test --workspace --no-default-features --features parasite/libpandoc
+# AVIF (`[images] avif`) with libavif and libaom from pixi.toml's `avif`
+# environment, found where a site's would be: CONDA_PREFIX
+if command -v pixi > /dev/null; then
+    pixi install --locked -e avif
+    case "$(uname -s)" in
+        # (pixi's shell on Windows has no `printenv`)
+        MINGW* | MSYS*) conda=$(cygpath -m "$PWD")/.pixi/envs/avif ;;
+        *) conda=$(pixi run --locked -e avif printenv CONDA_PREFIX) ;;
+    esac
+    CONDA_PREFIX="$conda" PARA_TEST_AVIF=1 cargo test -p parasite --test images
+else
+    echo "scripts/test: pixi not installed: AVIF not tested" >&2
+fi
