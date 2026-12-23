@@ -3,8 +3,8 @@ title: Install
 description: The installer, a site's own task, GitHub Actions, and building from source.
 ---
 
-For Linux on x86-64 or aarch64 (glibc 2.35 or later) and macOS 15 or later
-(Intel or Apple silicon); [Windows](#windows) is below.
+For Linux on x86-64 or aarch64 and macOS 15 or later (Intel or Apple
+silicon); [Windows](#windows) is below.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh
@@ -14,6 +14,15 @@ curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install 
 Put `~/.local/opt/para/bin` on your `PATH`, or link `para` from a folder that
 is. Run the same line again to update. To install somewhere else, name the
 folder: `… | sh -s -- DIR`; it must be absent, empty, or an earlier install.
+
+On Linux the installer takes the build for the system's C library. Most
+systems use glibc: its build needs glibc 2.28 or later (RHEL and AlmaLinux 8,
+Debian 10, Ubuntu 20.04, or later). The musl build is for Alpine and the like
+only, which need two libraries and `curl` first:
+
+```sh
+apk add curl gmp libstdc++
+```
 
 The download, about 75 MB, holds everything `para` needs, pandoc included. It
 is the newest build of the main branch (`continuous`); there are no numbered

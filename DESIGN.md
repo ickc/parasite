@@ -1004,7 +1004,9 @@ image's share (one larger image takes it all, alone).
 **AVIF** is libavif's C API through our own few declarations
 (`src/avif.rs`), the library loaded with `libloading` when a build with
 `avif = true` starts: on Linux `libavif.so.16`, from the system's library
-path, then `$CONDA_PREFIX/lib`; on macOS `libavif.16.dylib`, in
+path, then `$CONDA_PREFIX/lib` (on Alpine the system's, from `apk add
+libavif`, which brings libaom: conda's are built for glibc and do not load
+there); on macOS `libavif.16.dylib`, in
 `$DYLD_LIBRARY_PATH`, `$CONDA_PREFIX/lib`, `/opt/homebrew/lib` or
 `/usr/local/lib`; on Windows `avif.dll` (or `libavif.dll`,
 `libavif-16.dll`), in `%CONDA_PREFIX%\Library\bin` or on the `PATH`. Never
@@ -1316,9 +1318,9 @@ line.
 
 ## Distribution
 
-`para` is one tarball per platform (Linux x86_64 and aarch64, macOS x86_64
-and arm64, Windows x86_64) on this repository's GitHub releases, made by
-CI's `package` and `publish` jobs: the binary built with its default
+`para` is one tarball per platform (Linux x86_64 and aarch64, each for glibc
+and for musl, macOS x86_64 and arm64, Windows x86_64) on this repository's
+GitHub releases, made by CI's `package` and `publish` jobs: the binary built with its default
 features, and the libpandoc it was built against beside it, its shared
 library and `libpandoc.wasm`, so that the two always match and nothing else
 is installed. The binary is `bin/para`. It finds the library by a relative
@@ -1329,12 +1331,25 @@ resolved), which it gives libpandoc-rs in place of the path built in;
 `LIBPANDOC_WASM` still names another. The programs a site may start
 (`pixi.toml`) are not in it: they are the builder's ("Trust").
 
-- **Linux** builds on Ubuntu 22.04, the oldest GitHub offers, so the binary
-  needs glibc 2.35 (libpandoc's library needs 2.28), and libpandoc the
-  system's zlib, GMP and libstdc++. No musl build. libpandoc.so names a
-  symbol of GCC 13's libstdc++ with no relocation (the mark `<iostream>`
-  leaves): 22.04's loader never looks for it, its linker does, so where the
-  runner's libstdc++ is 22.04's (aarch64) it is told to let it be.
+- **Linux** has two builds for each processor, both made in the containers
+  libpandoc's releases are made in, pinned by digest:
+  - `linux-64`, `linux-aarch64`: in `manylinux_2_28`, so that they need glibc
+    2.28 at most (CI checks the highest `GLIBC_` symbol of every file). An old
+    floor costs nothing at run time: the program uses the system's glibc. On
+    aarch64 the linker is told `--allow-shlib-undefined`: libpandoc.so names
+    a symbol of GCC 13's libstdc++ with no relocation (the mark `<iostream>`
+    leaves), which no loader looks for and that linker does.
+  - `linux-64-musl`, `linux-aarch64-musl`: in `musllinux_1_2`, with
+    libpandoc's musl build, for Alpine and the like alone. Dynamic
+    (`-crt-static` off, `.cargo/config.toml`): libpandoc is a shared library,
+    with GHC's beside it, which a static program cannot load. So it is not
+    one file for any Linux. The command's allocator is mimalloc: musl's makes
+    threads wait for one another, and a build runs a page a thread. The
+    library chooses none.
+
+  The tarball carries GHC's libraries and libffi; the system has zlib, GMP,
+  libstdc++ and libgcc (glibc systems do; Alpine wants `apk add gmp
+  libstdc++`). No OpenSSL.
 - **macOS**: 15 or later, what libpandoc's release is built for (`para`
   itself asks less).
 - **Windows**: the C runtime is linked into `para.exe` (`crt-static`), and
@@ -1342,9 +1357,11 @@ resolved), which it gives libpandoc-rs in place of the path built in;
   unpacked by hand (README, "Install").
 - **What CI checks**: clippy and the tests on each platform (the Intel Mac
   leaves clippy and the tests without features to the Apple silicon one,
-  whose code is the same, being slow); the tarball
-  unpacked elsewhere and building the accessibility fixture and `docs/`,
-  and those the same bytes on every platform as on Linux x86_64; the library
+  whose code is the same, being slow; musl's are run once, on x86_64); the
+  tarball unpacked elsewhere and building the accessibility fixture and
+  `docs/`, Linux's in plain containers (AlmaLinux 8 and 9, Debian 12,
+  Ubuntu 24.04; Alpine) and installed there by `scripts/install`; those the
+  same bytes on every platform as on Linux x86_64; the library
   compiling for iOS and Android with the web view's engine.
 
 - **`continuous`**, the only release for now, is replaced on every push to
@@ -1442,7 +1459,6 @@ What is not built yet, one line each, with why it waits.
 - reveal.js beyond pandoc's writer: Quarto's menu, chalkboard, footer and logo; a deck's own theme (a profile's `css` instead).
 - A page's bibliography heading: pandoc's list has none (a pandoc default kept).
 - paragraphic's local graph card fails axe (`nested-interactive`, `target-size`, contrast in the dark): paragraphic's markup, to be fixed there.
-- A musl build: no site builds there yet.
 - Windows: a link inside a site pointing to a server (`\\server\share`) is contacted when it is resolved, before it is refused; only a checkout made with symbolic links on could hold one.
 - Windows and Android: the library is not built into an app there; CI only checks that it compiles for Android and iOS.
 - A conda package of `para` on pandoc-forge (its libpandoc and the programs as dependencies): from a tagged release, by the channel's owner.

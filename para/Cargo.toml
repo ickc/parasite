@@ -26,5 +26,10 @@ libpandoc-sys.workspace = true
 # the system's config directory, for the trust record
 dirs = "6"
 
+# musl's allocator makes threads wait for one another (a build's run one page
+# each): mimalloc instead, in the command, never in the library
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = "0.1"
+
 [dev-dependencies]
 tempfile = "3"

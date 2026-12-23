@@ -1,0 +1,25 @@
+#!/bin/sh
+# CI, "package": a Linux release tried in a plain container of a system it is
+# for, the repository at the working directory (read only). The release's
+# files (the tarball and SHA256SUMS) are in /release; PLATFORM, GITHUB_SHA
+# and LIST (the name in /out of the list of what was built) come from the
+# caller.
+set -eu
+
+# what README, "Install", says Alpine must be given; the others have it all
+case "$PLATFORM" in *-musl) apk add -q gmp libstdc++ ;; esac
+sh scripts/try-package "/release/para-$PLATFORM.tar.gz" /tmp/try "$GITHUB_SHA" "/out/$LIST"
+
+# then installed, as a person would (the installer needs curl, which not every
+# image has)
+if ! command -v curl > /dev/null; then
+    if command -v apk > /dev/null; then
+        apk add -q curl
+    else
+        apt-get update -qq
+        apt-get install -qq -y curl ca-certificates > /dev/null
+    fi
+fi
+PARA_RELEASE_URL=file:///release sh scripts/install /tmp/installed
+/tmp/installed/bin/para --version
+test -f /tmp/installed/share/doc/para/BUILDINFO

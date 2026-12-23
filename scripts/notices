@@ -9,6 +9,8 @@
 #    not accepted fails the run: read it, then add it to about.toml.
 # 2. the web assets compiled into the binary, from their LICENSE files in
 #    parasite/src/theme/.
+# 3. mimalloc (the `-musl` builds' allocator): the C library in
+#    libmimalloc-sys has its own licence, which cargo-about does not read.
 # libpandoc's own notices come with its release (CI, "package").
 #
 # Needs cargo-about (`cargo install --locked cargo-about@0.8.4`; CI's
@@ -26,6 +28,9 @@ trap 'rm -f "$tmp"' EXIT
 
 cargo fetch --locked
 cargo about generate --locked --offline --fail -m para/Cargo.toml -o "$tmp" about.hbs
+# (the version locked, and the C library's version its crate builds: v3)
+sys=$(awk '/^name = "libmimalloc-sys"/ { getline; gsub(/version = |"|\r/, ""); print }' Cargo.lock)
+mimalloc=("${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"libmimalloc-sys-$sys"/c_src/mimalloc/v3/LICENSE)
 
 # name, licence and files of each vendored asset: the theme's directory, its
 # LICENSE (the one in the directory, kept with the files)
@@ -37,6 +42,8 @@ asset() {
 }
 {
     cat "$tmp"
+    printf '\n\nmimalloc (MIT), the memory allocator of the -musl builds\n\n'
+    cat "${mimalloc[0]}"
     printf '\n\nWeb assets compiled into para\n=============================\n\n'
     printf 'Copies of other projects (parasite/src/theme/*/README.md say which\n'
     printf 'version, from where), written into the sites that use them.\n'

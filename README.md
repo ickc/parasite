@@ -54,9 +54,20 @@ for sites that come from it, and may go in any release before 1.0
 
 ## Install
 
-Linux x86_64 and aarch64 (glibc 2.35 or later, with zlib, GMP and
-libstdc++, as any desktop or CI image has) and macOS 15 or later, Intel and
-Apple silicon (libpandoc's library is built for 15):
+Linux x86_64 and aarch64 and macOS 15 or later, Intel and Apple silicon
+(libpandoc's library is built for 15). On Linux there are two builds, and the
+installer takes the one for the system's C library:
+
+- `linux-64`, `linux-aarch64`, for glibc 2.28 or later: RHEL and AlmaLinux 8,
+  Debian 10, Ubuntu 20.04, or later. They use the system's zlib, GMP and
+  libstdc++, which those systems' images have.
+- `linux-64-musl`, `linux-aarch64-musl`, for Alpine and the like only: a
+  program for musl, which does not run on a glibc system. Alpine needs
+  libraries its base does not have, and the installer needs `curl`:
+
+  ```sh
+  apk add curl gmp libstdc++
+  ```
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- ~/.local/opt/para
@@ -64,8 +75,8 @@ curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install 
 ```
 
 `scripts/install [DIR [RELEASE]]` downloads the release's tarball for the
-platform (`para-linux-64.tar.gz`, `para-osx-arm64.tar.gz` and the like,
-about 75 MB) and its `SHA256SUMS`, checks one against the other, and puts
+platform (`para-linux-64.tar.gz`, `para-linux-64-musl.tar.gz`,
+`para-osx-arm64.tar.gz` and the like, about 75 MB) and its `SHA256SUMS`, checks one against the other, and puts
 the whole tree in `DIR` (default `~/.local/opt/para`) in one swap; the
 command is `DIR/bin/para`, which can be linked from a directory on `PATH`.
 `DIR` must be absent, empty or an earlier install. Running it again
@@ -167,8 +178,9 @@ libpandoc-rs finds it (`LIBPANDOC_PREFIX`, an unpacked release; see its
 README, "Finding libpandoc"), and `libpandoc.wasm` for untrusted sites
 (`LIBPANDOC_WASM`). `scripts/ci-local` fetches both from libpandoc's
 release `v0.1.0` into `.libpandoc/` when they are unset (it needs the
-GitHub CLI, `gh`; on Windows, Git's bash). On Windows libpandoc's `bin`
-must be on `PATH` to run what was built, and `bash scripts/test` sees to
+GitHub CLI, `gh`; on Windows, Git's bash), its musl build on Alpine, where
+`para` is linked dynamically (`.cargo/config.toml`). On Windows libpandoc's
+`bin` must be on `PATH` to run what was built, and `bash scripts/test` sees to
 it. On a Linux whose libstdc++ is older than GCC 13's (Ubuntu 22.04), the
 linker asks for a symbol libpandoc's library names and never loads:
 `RUSTFLAGS="-C link-arg=-Wl,--allow-shlib-undefined"`.
@@ -257,6 +269,10 @@ starts no program. With pixi, the site's `pixi.toml`:
 libavif = "*"
 aom = "*"
 ```
+
+On Alpine it is the system's: `apk add libavif`, which brings libaom (conda's
+libraries are built for glibc and do not load on musl, so neither do the
+programs `pixi.toml` declares).
 
 Without them, `avif = true` gives one warning and JPEG and PNG copies
 alone. A JPEG's AVIF copies are 4:2:0 at `avif-quality`; a PNG's (a plot, a

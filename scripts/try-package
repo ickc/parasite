@@ -1,0 +1,65 @@
+#!/bin/sh
+# A release's tarball, tried on the system this runs on (CI, "package": the
+# runner for macOS and Windows, plain containers for Linux):
+#
+#   scripts/try-package TARBALL DIR COMMIT LIST
+#
+# Unpacked into DIR/opt, in an empty environment (Windows: with no more on
+# PATH than Git's tools), it builds the accessibility fixture and docs/
+# untrusted (libpandoc.wasm) and the fixture trusted (libpandoc in process),
+# and writes to LIST what was built, each file with its hash (`same-site`).
+# Run from the repository's root; needs tar and sha256sum or shasum.
+set -eu
+
+tarball=$1 t=$2 commit=$3 list=$4
+exe=
+case "$(uname -s)" in MINGW* | MSYS*) exe=.exe ;; esac
+mkdir -p "$t/home" "$t/opt" "$t/site"
+tar -xzf "$tarball" -C "$t/opt"
+bin="$t/opt/bin/para$exe"
+
+para() {
+    if [ -n "$exe" ]; then
+        PATH=/usr/bin:/bin "$bin" "$@"
+    else
+        env -i HOME="$t/home" PATH=/usr/bin:/bin "$bin" "$@"
+    fi
+}
+
+version=$(para --version)
+echo "$version"
+case "$version" in
+    *"$commit"*) ;;
+    *) echo "try-package: not built from $commit" >&2; exit 1 ;;
+esac
+para build scripts/a11y/site --sandbox -o "$t/site/untrusted"
+para check scripts/a11y/site --sandbox -o "$t/site/untrusted"
+para build docs -o "$t/site/docs"
+para check docs -o "$t/site/docs"
+para trust scripts/a11y/site
+para build scripts/a11y/site -o "$t/site/trusted"
+para check scripts/a11y/site -o "$t/site/trusted"
+test -s "$t/site/untrusted/index.html"
+test -s "$t/site/trusted/index.html"
+# each file under a directory, with its hash
+hashes() {
+    (
+        cd "$1"
+        find . -type f -print0 | LC_ALL=C sort -z |
+            if command -v sha256sum > /dev/null; then xargs -0 sha256sum
+            else xargs -0 shasum -a 256; fi |
+            sed 's/ \*/  /'
+    )
+}
+
+# started through a link, as from a directory of links on PATH (compared by
+# hashes: AlmaLinux's image has no `diff`)
+if [ -z "$exe" ]; then
+    mkdir "$t/links"
+    ln -s "$bin" "$t/links/para"
+    bin="$t/links/para"
+    para build scripts/a11y/site --sandbox -o "$t/linked"
+    test "$(hashes "$t/site/untrusted")" = "$(hashes "$t/linked")"
+fi
+hashes "$t/site" > "$list"
+wc -l "$list"
