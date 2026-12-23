@@ -169,7 +169,9 @@ README, "Finding libpandoc"), and `libpandoc.wasm` for untrusted sites
 release `v0.1.0` into `.libpandoc/` when they are unset (it needs the
 GitHub CLI, `gh`; on Windows, Git's bash). On Windows libpandoc's `bin`
 must be on `PATH` to run what was built, and `bash scripts/test` sees to
-it.
+it. On a Linux whose libstdc++ is older than GCC 13's (Ubuntu 22.04), the
+linker asks for a symbol libpandoc's library names and never loads:
+`RUSTFLAGS="-C link-arg=-Wl,--allow-shlib-undefined"`.
 
 ```sh
 cargo build --release

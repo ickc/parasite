@@ -1331,7 +1331,10 @@ resolved), which it gives libpandoc-rs in place of the path built in;
 
 - **Linux** builds on Ubuntu 22.04, the oldest GitHub offers, so the binary
   needs glibc 2.35 (libpandoc's library needs 2.28), and libpandoc the
-  system's zlib, GMP and libstdc++. No musl build.
+  system's zlib, GMP and libstdc++. No musl build. libpandoc.so names a
+  symbol of GCC 13's libstdc++ with no relocation (the mark `<iostream>`
+  leaves): 22.04's loader never looks for it, its linker does, so where the
+  runner's libstdc++ is 22.04's (aarch64) it is told to let it be.
 - **Windows**: the C runtime is linked into `para.exe` (`crt-static`), and
   `pandoc.dll` uses only the system's. No installer: the tarball is
   unpacked by hand (README, "Install").

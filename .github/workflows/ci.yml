@@ -194,8 +194,14 @@ jobs:
           # libpandoc found beside the binary, wherever the tree is unpacked
           LIBPANDOC_RPATH: $ORIGIN/../lib
           # Windows: the C runtime in para.exe (a fresh system has no
-          # vcruntime140.dll)
-          RUSTFLAGS: ${{ matrix.platform == 'win-64' && '-C target-feature=+crt-static' || '' }}
+          # vcruntime140.dll). linux-aarch64: libpandoc.so names a symbol of
+          # GCC 13's libstdc++ that nothing calls or loads (no relocation:
+          # <iostream>'s mark), which the linker of Ubuntu 22.04 asks for
+          # all the same; "Test the package" runs on that libstdc++.
+          RUSTFLAGS: >-
+            ${{ matrix.platform == 'win-64' && '-C target-feature=+crt-static'
+            || matrix.platform == 'linux-aarch64' && '-C link-arg=-Wl,--allow-shlib-undefined'
+            || '' }}
           PARA_COMMIT: ${{ github.sha }}
         run: cargo build --release --locked -p para
       # cargo-about's release binary, by checksum (seconds; `cargo install`
