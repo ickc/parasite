@@ -76,8 +76,7 @@ curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install 
 
 `scripts/install [DIR [RELEASE]]` downloads the release's tarball for the
 platform (`para-linux-64.tar.gz`, `para-linux-64-musl.tar.gz`,
-`para-osx-arm64.tar.gz` and the like,
-about 75 MB) and its `SHA256SUMS`, checks one against the other, and puts
+`para-osx-arm64.tar.gz` and the like, about 75 MB) and its `SHA256SUMS`, checks one against the other, and puts
 the whole tree in `DIR` (default `~/.local/opt/para`) in one swap; the
 command is `DIR/bin/para`, which can be linked from a directory on `PATH`.
 `DIR` must be absent, empty or an earlier install. Running it again

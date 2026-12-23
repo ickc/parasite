@@ -1319,8 +1319,8 @@ line.
 ## Distribution
 
 `para` is one tarball per platform (Linux x86_64 and aarch64, each for glibc
-and for musl, macOS x86_64 and arm64, Windows x86_64) on this repository's GitHub releases, made by
-CI's `package` and `publish` jobs: the binary built with its default
+and for musl, macOS x86_64 and arm64, Windows x86_64) on this repository's
+GitHub releases, made by CI's `package` and `publish` jobs: the binary built with its default
 features, and the libpandoc it was built against beside it, its shared
 library and `libpandoc.wasm`, so that the two always match and nothing else
 is installed. The binary is `bin/para`. It finds the library by a relative
