@@ -4,7 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- [DIR [RELEASE]]
 #
 # DIR: where para goes (default ~/.local/opt/para); the command is DIR/bin/para.
-# RELEASE: the release's tag (default `continuous`, main's newest build).
+# RELEASE: the release's tag, `v0.5.0`, or `continuous`, main's newest build,
+# which may break (default: the newest numbered release).
 # PARA_RELEASE_URL, if set, is where the release's files are instead (a
 # mirror, or a file:// directory for a test).
 #
@@ -21,8 +22,12 @@ set -eu
 
 main() {
     dir=${1:-$HOME/.local/opt/para}
-    release=${2:-continuous}
-    url=${PARA_RELEASE_URL:-https://github.com/ickc/parasite/releases/download/$release}
+    releases=https://github.com/ickc/parasite/releases
+    case "${2:-}" in
+        "") url=$releases/latest/download ;; # (never a pre-release: not `continuous`)
+        *) url=$releases/download/$2 ;;
+    esac
+    url=${PARA_RELEASE_URL:-$url}
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64) platform=linux-64$(libc_suffix) ;;
         Linux-aarch64 | Linux-arm64) platform=linux-aarch64$(libc_suffix) ;;

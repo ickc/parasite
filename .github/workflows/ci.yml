@@ -523,7 +523,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          notes="para built from $GITHUB_SHA, replaced on every push to main. Install and verify: README.md, \"Install\"."
+          notes="The newest build of main, from $GITHUB_SHA: replaced on every push, and it may break. The numbered releases are the ones to use. Install and verify: README.md, \"Install\"."
           gh release view continuous > /dev/null 2>&1 ||
             gh release create continuous --prerelease --title continuous --target "$GITHUB_SHA" --notes "$notes"
           gh release upload continuous para-*.tar.gz --clobber

@@ -25,16 +25,23 @@ apk add curl gmp libstdc++
 ```
 
 The download, about 75 MB, holds everything `para` needs, pandoc included. It
-is the newest build of the main branch (`continuous`); there are no numbered
-releases yet.
+is the newest numbered release. To name another, give the folder and the
+release:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- ~/.local/opt/para v0.5.0
+```
+
+The release `continuous` is the newest build of the main branch: for trying a
+change before it is released, and it may break.
 
 # Windows
 
-For Windows 10 or later on x86-64, download the newest build, check it, and
+For Windows 10 or later on x86-64, download the newest release, check it, and
 unpack it, in PowerShell:
 
 ```powershell
-$url = "https://github.com/ickc/parasite/releases/download/continuous"
+$url = "https://github.com/ickc/parasite/releases/latest/download"
 curl.exe -fL -O "$url/para-win-64.tar.gz" -O "$url/SHA256SUMS"
 $sum = (Get-FileHash para-win-64.tar.gz).Hash.ToLower()
 Select-String -Quiet -SimpleMatch "$sum  para-win-64.tar.gz" SHA256SUMS   # True
