@@ -32,7 +32,7 @@ main() {
     tarball="para-$platform.tar.gz"
 
     # not a directory of something else's: it is replaced whole
-    # (libexec/para: an install before 0.5.0 had no BUILDINFO to know it by)
+    # (BUILDINFO: in every release; libexec/para: an earlier layout's)
     if [ -e "$dir" ] && [ ! -f "$dir/share/doc/para/BUILDINFO" ] &&
         [ ! -f "$dir/libexec/para" ] && [ -n "$(ls -A "$dir")" ]; then
         die "$dir: not empty and not an earlier install of para"
