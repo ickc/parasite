@@ -13,6 +13,8 @@ cargo test --workspace --no-fail-fast
 # the web view's engine gives the pages libpandoc gives (its page played by
 # libpandoc itself)
 cargo test -p parasite --features webview --test webview
+# its broker, which reads files for the page (their paths the system's)
+cargo test -p parasite --features webview --lib webview::
 # and its tests (no search, no OpenCC, no programs)
 cargo test --workspace --no-default-features --features parasite/libpandoc
 # AVIF (`[images] avif`) with libavif and libaom from pixi.toml's `avif`
