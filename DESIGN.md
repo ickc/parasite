@@ -1217,6 +1217,11 @@ first and what environment they are given ("Trust", "Where programs are
 found"). Opening makes no output directory (a build does). `update` pays the search step after
 each save.
 
+A site may be opened and built again on the cache of one in use, whose
+previews go on (`previews_while_the_site_is_opened_and_built`): an editor
+that keeps the whole site built opens it anew for each build and puts it in
+the old one's place, so that no preview waits for a build.
+
 **An editor's preview** builds nothing and writes nothing into the site
 or its output: it opens the site once (`Site` is `Send + Sync`: one site,
 previews from any thread; `a_site_is_send_and_sync`) and asks for the

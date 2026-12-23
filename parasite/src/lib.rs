@@ -561,16 +561,13 @@ impl Site {
         let theme = match (builtin, &config.site.theme) {
             (Some(t), _) => {
                 let theme = cache.join("theme");
-                let _ = fs::remove_dir_all(&theme);
-                fs::create_dir_all(&theme).map_err(io(&theme))?;
-                for (name, text) in t.templates {
-                    write_file(&theme.join(name), text.as_bytes())?;
-                }
-                if t.name == PARA.name || t.name == INK.name {
-                    for (name, text) in nav_levels() {
-                        write_file(&theme.join(name), text.as_bytes())?;
-                    }
-                }
+                let levels = match t.name == PARA.name || t.name == INK.name {
+                    true => nav_levels(),
+                    false => vec![],
+                };
+                let own = t.templates.iter().map(|(n, text)| (*n, *text));
+                let levels = levels.iter().map(|(n, text)| (n.as_ref(), text.as_ref()));
+                hold(&theme, &own.chain(levels).collect::<Vec<(&str, &str)>>())?;
                 theme
             }
             (None, t) => {
@@ -3289,12 +3286,25 @@ fn deck_or_theme(theme: &Path, cache: &Path, writer: &str, named: Option<&str>) 
         return Ok(mine);
     }
     let dir = cache.join("slides");
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).map_err(io(&dir))?;
-    for (n, text) in decks {
+    hold(&dir, &decks)?;
+    Ok(dir.join(name))
+}
+
+/// Makes the cache's folder `dir` hold these files and nothing else. One
+/// that does is left as it is: another `Site` on the same cache may be
+/// reading them (an editor's preview while it opens the site to build it).
+fn hold(dir: &Path, files: &[(&str, &str)]) -> Result<()> {
+    let same = |(n, text): &(&str, &str)| fs::read(dir.join(n)).is_ok_and(|b| b == text.as_bytes());
+    let there = fs::read_dir(dir).map_or(0, |d| d.count());
+    if there == files.len() && files.iter().all(same) {
+        return Ok(());
+    }
+    let _ = fs::remove_dir_all(dir);
+    fs::create_dir_all(dir).map_err(io(dir))?;
+    for (n, text) in files {
         write_file(&dir.join(n), text.as_bytes())?;
     }
-    Ok(dir.join(name))
+    Ok(())
 }
 
 fn meta(s: &str) -> MetaValue {

@@ -434,6 +434,28 @@ fn previews_at_once() {
     assert_eq!(kept.len(), 2, "{kept:?}");
 }
 
+/// A site opened and built on the cache of one in use takes nothing from
+/// under it (an editor builds the site behind its preview).
+#[test]
+fn previews_while_the_site_is_opened_and_built() {
+    let made = Made::new();
+    let site = made.open(Trust::Untrusted);
+    let note = made.site().join("posts/note.md");
+    let page = site.preview(&note, NOTE).unwrap();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            for _ in 0..20 {
+                made.open(Trust::Untrusted).build().unwrap();
+            }
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        while !done.load(std::sync::atomic::Ordering::SeqCst) {
+            assert!(site.preview(&note, NOTE).unwrap() == page);
+        }
+    });
+}
+
 /// Untrusted, a preview starts no program and runs no Lua: filters that
 /// would leave a marker file leave none. Trusted, they do (so the test
 /// tests something).
