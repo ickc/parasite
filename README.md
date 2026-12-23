@@ -54,8 +54,9 @@ for sites that come from it, and may go in any release before 1.0
 
 ## Install
 
-Linux x86_64 (glibc 2.35 or later, with zlib, GMP and libstdc++, as any
-desktop or CI image has) and macOS arm64:
+Linux x86_64 and aarch64 (glibc 2.35 or later, with zlib, GMP and
+libstdc++, as any desktop or CI image has) and macOS (Intel and Apple
+silicon):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- ~/.local/opt/para
@@ -63,25 +64,41 @@ curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install 
 ```
 
 `scripts/install [DIR [RELEASE]]` downloads the release's tarball for the
-platform (`para-linux-64.tar.gz`, `para-osx-arm64.tar.gz`, about 75 MB)
-and its `SHA256SUMS`, checks one against the other, and puts the whole
-tree in `DIR` (default `~/.local/opt/para`) in one swap; the command is
-`DIR/bin/para`, which can be linked from a directory on `PATH`. `DIR` must
-be absent, empty or an earlier install. Running it again updates. It needs
-`curl`, `tar`, and `sha256sum` or `shasum`. A download that fails in a
-way that may pass (a 5xx answer, a connection refused, dropped or timed
-out) is tried again twice, 5 and 10 s later; any other failure (a 404)
-stops it at once.
+platform (`para-linux-64.tar.gz`, `para-osx-arm64.tar.gz` and the like,
+about 75 MB) and its `SHA256SUMS`, checks one against the other, and puts
+the whole tree in `DIR` (default `~/.local/opt/para`) in one swap; the
+command is `DIR/bin/para`, which can be linked from a directory on `PATH`.
+`DIR` must be absent, empty or an earlier install. Running it again
+updates. It needs `curl`, `tar`, and `sha256sum` or `shasum`. A download
+that fails in a way that may pass (a 5xx answer, a connection refused,
+dropped or timed out) is tried again twice, 5 and 10 s later; any other
+failure (a 404) stops it at once.
 
-The tarball holds `bin/para` (a launcher), `libexec/para` (the binary,
-default features), libpandoc's shared library in `lib/`,
-`share/libpandoc/libpandoc.wasm` (for untrusted sites), and
-`share/doc/para/` (`LICENSE.md`, `THIRD-PARTY-NOTICES.txt`: the Rust crates
-linked in and the web assets compiled in, each with its licence text;
-libpandoc's `libpandoc-COPYING.md` and notices, with the pointer to its
-source; and `BUILDINFO`: the
-commit, the run that built it, and the libpandoc files it holds by
-checksum). The programs a site may start (`pixi.toml`) are not in it.
+**Windows** (x86_64, Windows 10 or later): download, check, unpack and put
+`bin` on `PATH`. In PowerShell:
+
+```powershell
+$url = "https://github.com/ickc/parasite/releases/download/continuous"
+curl.exe -fL -O "$url/para-win-64.tar.gz" -O "$url/SHA256SUMS"
+$sum = (Get-FileHash para-win-64.tar.gz).Hash.ToLower()
+Select-String -Quiet -SimpleMatch "$sum  para-win-64.tar.gz" SHA256SUMS   # True
+mkdir "$env:LOCALAPPDATA\Programs\para"
+tar -xzf para-win-64.tar.gz -C "$env:LOCALAPPDATA\Programs\para"
+```
+
+Then add `%LOCALAPPDATA%\Programs\para\bin` to your `PATH` ("Edit
+environment variables for your account" in the Start menu). To update,
+delete the folder and unpack the new tarball in its place.
+
+The tarball holds `bin/para` (default features; on Windows `bin/para.exe`
+with `bin/pandoc.dll` beside it), libpandoc's shared library in `lib/`,
+`share/libpandoc/libpandoc.wasm` (for untrusted sites, found from where
+`para` is, so the tree can be moved), and `share/doc/para/` (`LICENSE.md`,
+`THIRD-PARTY-NOTICES.txt`: the Rust crates linked in and the web assets
+compiled in, each with its licence text; libpandoc's `libpandoc-COPYING.md`
+and notices, with the pointer to its source; and `BUILDINFO`: the commit,
+the run that built it, and the libpandoc files it holds by checksum). The
+programs a site may start (`pixi.toml`) are not in it.
 
 **Releases.** `continuous` is the newest build of `main`, replaced on every
 push once CI has passed; `para --version` and `BUILDINFO` say which commit
@@ -107,8 +124,9 @@ build = "$HOME/.local/opt/para/bin/para build"
 **In GitHub Actions**, the same line, the cache directories kept between
 runs (`~/.cache/para`, the build cache, so that a run builds what changed
 since the last; and `~/.cache/wasmtime`, where libpandoc.wasm is compiled
-once, for an untrusted build), and `para trust` where the site runs its own
-filters or programs (`DESIGN.md`, "Trust"):
+once, for an untrusted build; on macOS they are under `~/Library/Caches`),
+and `para trust` where the site runs its own filters or programs
+(`DESIGN.md`, "Trust"):
 
 ```yaml
 - uses: actions/cache@v4
@@ -149,7 +167,9 @@ libpandoc-rs finds it (`LIBPANDOC_PREFIX`, an unpacked release; see its
 README, "Finding libpandoc"), and `libpandoc.wasm` for untrusted sites
 (`LIBPANDOC_WASM`). `scripts/ci-local` fetches both from libpandoc's
 release `v0.1.0` into `.libpandoc/` when they are unset (it needs the
-GitHub CLI, `gh`).
+GitHub CLI, `gh`; on Windows, Git's bash). On Windows libpandoc's `bin`
+must be on `PATH` to run what was built, and `bash scripts/test` sees to
+it.
 
 ```sh
 cargo build --release
@@ -283,10 +303,12 @@ with.
 scripts/ci-local
 ```
 
-runs the format check, clippy and the tests, with the default features and
-without any (the build without `subprocess` keeps compiling). Tests that
-need a program the machine lacks (LaTeX) skip that part. CI
-(`.github/workflows/ci.yml`) runs the same script.
+runs the format check, clippy (`scripts/clippy`) and the tests
+(`scripts/test`), with the default features and without any (the build
+without `subprocess` keeps compiling). Tests that need a program the machine
+lacks (LaTeX) skip that part. CI (`.github/workflows/ci.yml`) runs the same
+script on Linux x86_64, and `scripts/clippy` and `scripts/test` on Linux
+aarch64, macOS and Windows.
 
 The accessibility test of the built-in themes (axe-core, WCAG 2 A and AA,
 light and dark, every focus stop, on `scripts/a11y/site` built with each

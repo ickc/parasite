@@ -7,6 +7,13 @@ repository held before (`pandoc-para` on PyPI), a different program.
 
 - A site opened while another `para` previews it on the same cache no longer
   fails that preview (its theme's templates were deleted and written again).
+- Binaries for Linux on x86-64 and aarch64, macOS on Intel and Apple silicon,
+  and Windows on x86-64. A site builds the same on each.
+- The tarball's command, `bin/para`, is the program itself (no launcher, no
+  `libexec/`): it finds `libpandoc.wasm` from where it is.
+- An external filter that is a script without the execute bit is run by the
+  interpreter of its extension, as pandoc does.
+- AVIF on macOS no longer looks for libavif in the working directory.
 
 ## 0.5.0
 

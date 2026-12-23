@@ -21,8 +21,8 @@ No setup is needed: the workflow releases with the repository's own token.
    release.yml`). It runs all of CI; nothing is released, and `continuous` and
    the documentation site are left as they are.
 3. `git tag v0.5.0 && git push origin v0.5.0`. The workflow checks that the tag
-   is the crates' version, runs CI, and makes the release with the two
-   tarballs, their `SHA256SUMS`, a build provenance attestation and the
+   is the crates' version, runs CI, and makes the release with the five
+   tarballs (one per platform), their `SHA256SUMS`, a build provenance attestation and the
    CHANGELOG's entry.
 
 A site installs a numbered release with the installer at that tag:
