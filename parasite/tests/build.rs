@@ -380,7 +380,11 @@ fn a_name_windows_cannot_give_a_file() {
     ] {
         let page = format!("---\ntitle: T\ndate: 2000-01-01\n{front}\n---\n\nText.\n");
         fs::write(f.site().join("t.md"), page).unwrap();
-        fs::write(f.site().join("parasite.toml"), "[[collections]]\nlisted = true\n").unwrap();
+        fs::write(
+            f.site().join("parasite.toml"),
+            "[[collections]]\ndir = \"\"\nlisted = true\n",
+        )
+        .unwrap();
         let e = f
             .open(Trust::Untrusted)
             .unwrap()
@@ -413,7 +417,7 @@ fn files_under(dir: &Path) -> Vec<String> {
             let p = e.unwrap().path();
             match p.is_dir() {
                 true => todo.push(p),
-                false => found.push(p.strip_prefix(dir).unwrap().to_string_lossy().into_owned()),
+                false => found.push(common::from(dir, &p)),
             }
         }
     }
@@ -1320,7 +1324,7 @@ fn a_blog() {
             let p = e.unwrap().path();
             match p.is_dir() {
                 true => todo.push(p),
-                false => outputs.push(p.strip_prefix(&out).unwrap().to_str().unwrap().to_string()),
+                false => outputs.push(common::from(&out, &p)),
             }
         }
     }
