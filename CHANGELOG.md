@@ -7,6 +7,9 @@ repository held before (`pandoc-para` on PyPI), a different program.
 
 - A site opened while another `para` previews it on the same cache no longer
   fails that preview (its theme's templates were deleted and written again).
+- Linux binaries for glibc 2.28 or later (they needed 2.35), and builds for
+  musl (`linux-64-musl`, `linux-aarch64-musl`: Alpine and the like only).
+  `scripts/install` chooses by the system's C library.
 - Binaries for Linux on x86-64 and aarch64, macOS 15 or later on Intel and
   Apple silicon, and Windows on x86-64. A site builds the same on each.
   (On Windows a tag, category or alias that no file there can be named,

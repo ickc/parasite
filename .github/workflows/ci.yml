@@ -11,9 +11,12 @@
 # differs by processor), and `mobile` checks that the library compiles for
 # iOS and Android.
 #
+# `test-musl` runs the tests against musl.
+#
 # Then the release (README, "Install"; DESIGN, "Distribution"): `package`
 # builds `para` with libpandoc beside it for each platform, on every run,
-# and builds the accessibility fixture and docs/ with what it packed
+# and builds the accessibility fixture and docs/ with what it packed (Linux's
+# in plain containers of the systems it is for)
 # (`same-site`: each platform's output is linux-64's); `publish`, on
 # main only and once CI has passed, replaces the `continuous` release's
 # files with them; `docs` builds docs/ with the package and `pages`, on main,
@@ -112,6 +115,29 @@ jobs:
           PARA_TEST_WITHOUT_FEATURES: ${{ matrix.platform == 'osx-64' && 'no' || 'yes' }}
         run: scripts/test
 
+  # The tests against musl, in the container the musl release is built in
+  # (x86_64 alone: the code that differs is by C library, not by processor,
+  # and `package` builds and tries the aarch64 one). libpandoc is fetched by
+  # the runner, which has `gh`; AVIF's libraries are Alpine's.
+  test-musl:
+    name: test (linux-64-musl)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: libpandoc
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIBPANDOC_SUBDIR: linux-64-musl
+        run: bash -c '. scripts/libpandoc.sh'
+      - name: scripts/test
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            quay.io/pypa/musllinux_1_2_x86_64:2026.11.14-1@sha256:c564755a06228cc28fe8383fc5fde4468f6cea91b9d35a38eaf853018bb3b320 \
+            sh -c 'apk add -q libavif && LIBPANDOC_SUBDIR=linux-64-musl scripts/container-rust scripts/test'
+
   # The library without libpandoc and without programs, the web view's page
   # its pandoc (an app's build), compiles for the phones' systems.
   mobile:
@@ -149,15 +175,27 @@ jobs:
   # share/libpandoc/libpandoc.wasm (which para finds from where it is),
   # share/doc/para/ (licences, notices: para's own THIRD-PARTY-NOTICES.txt
   # and libpandoc's, BUILDINFO); and its checksum, made here. No build cache:
-  # a release is built from the commit alone. Linux on Ubuntu 22.04, so that
-  # the binary needs glibc 2.35 at most.
+  # a release is built from the commit alone. Linux's binaries are built in
+  # containers: manylinux_2_28 (glibc 2.28 or later) and musllinux_1_2 (musl),
+  # pinned as libpandoc's CI pins them; each is then tried in plain
+  # containers of the systems it is for (scripts/try-package, scripts/install).
   package:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, platform: linux-64 }
-          - { os: ubuntu-22.04-arm, platform: linux-aarch64 }
+          - os: ubuntu-24.04
+            platform: linux-64
+            image: quay.io/pypa/manylinux_2_28_x86_64:2026.11.14-1@sha256:d086f64cddcace250ef0f0073583c51b8298159303290a730c9f59bd91edfd2c
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch64
+            image: quay.io/pypa/manylinux_2_28_aarch64:2026.11.14-1@sha256:34a5e614a4eb26f73f8bf44cbbf2acf8011620453d03ea35a58537bb3cde44de
+          - os: ubuntu-24.04
+            platform: linux-64-musl
+            image: quay.io/pypa/musllinux_1_2_x86_64:2026.11.14-1@sha256:c564755a06228cc28fe8383fc5fde4468f6cea91b9d35a38eaf853018bb3b320
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch64-musl
+            image: quay.io/pypa/musllinux_1_2_aarch64:2026.11.14-1@sha256:202c3e7e9a872d4e8d712621d3f63f02e4760a9b958679506841c452ad91f959
           - { os: macos-15-intel, platform: osx-64 }
           - { os: macos-15, platform: osx-arm64 }
           - { os: windows-2022, platform: win-64 }
@@ -195,30 +233,40 @@ jobs:
           sha256sum -c fetched.sha256
           tar -xzf "libpandoc-$PLATFORM.tar.gz" -C prefix
       - name: Build
+        if: ${{ !matrix.image }}
         env:
           LIBPANDOC_PREFIX: ${{ runner.temp }}/libpandoc/prefix
           LIBPANDOC_WASM: ${{ runner.temp }}/libpandoc/libpandoc.wasm
           # libpandoc found beside the binary, wherever the tree is unpacked
           LIBPANDOC_RPATH: $ORIGIN/../lib
           # Windows: the C runtime in para.exe (a fresh system has no
-          # vcruntime140.dll). linux-aarch64: libpandoc.so names a symbol of
-          # GCC 13's libstdc++ that nothing calls or loads (no relocation:
-          # <iostream>'s mark), which the linker of Ubuntu 22.04 asks for
-          # all the same; "Test the package" runs on that libstdc++.
-          RUSTFLAGS: >-
-            ${{ matrix.platform == 'win-64' && '-C target-feature=+crt-static'
-            || matrix.platform == 'linux-aarch64' && '-C link-arg=-Wl,--allow-shlib-undefined'
-            || '' }}
+          # vcruntime140.dll)
+          RUSTFLAGS: ${{ matrix.platform == 'win-64' && '-C target-feature=+crt-static' || '' }}
           PARA_COMMIT: ${{ github.sha }}
         run: cargo build --release --locked -p para
+      # Linux: in the container (whose Rust scripts/container-rust installs),
+      # which also says the binary's version: a musl one does not run here
+      - name: Build in the container
+        if: matrix.image
+        env:
+          IMAGE: ${{ matrix.image }}
+          PARA_COMMIT: ${{ github.sha }}
+        run: |
+          docker run --rm -v "$PWD:/work" -v "$RUNNER_TEMP/libpandoc:/lp:ro" -w /work \
+            -e PARA_COMMIT -e LIBPANDOC_PREFIX=/lp/prefix -e LIBPANDOC_WASM=/lp/libpandoc.wasm \
+            -e 'LIBPANDOC_RPATH=$ORIGIN/../lib' "$IMAGE" scripts/container-rust sh -c '
+              cargo build --release --locked -p para &&
+              LD_LIBRARY_PATH=/lp/prefix/lib target/release/para --version > target/release/para.version &&
+              rustc --version > target/release/rustc.version'
+          sudo chown -R "$(id -u):$(id -g)" target
       # cargo-about's release binary, by checksum (seconds; `cargo install`
       # would build it, about 2 minutes, on each platform)
       - name: cargo-about
         run: |
           v=0.8.4
           case "$PLATFORM" in
-            linux-64) t=x86_64-unknown-linux-musl; sum=c7381aa0cdc41fc0ee662cec8daa260da7817ad8ddea04cd4ddad425460adf14 ;;
-            linux-aarch64) t=aarch64-unknown-linux-musl; sum=33e0d54c0366308095fdb9101642d281b224131299e1c62001f43aa02bb3573e ;;
+            linux-64 | linux-64-musl) t=x86_64-unknown-linux-musl; sum=c7381aa0cdc41fc0ee662cec8daa260da7817ad8ddea04cd4ddad425460adf14 ;;
+            linux-aarch64 | linux-aarch64-musl) t=aarch64-unknown-linux-musl; sum=33e0d54c0366308095fdb9101642d281b224131299e1c62001f43aa02bb3573e ;;
             osx-64) t=x86_64-apple-darwin; sum=e918d49c481f43eb17da92c406839d5c01d480261d8026a017f3d23706009d0d ;;
             osx-arm64) t=aarch64-apple-darwin; sum=d5255ead3ac861a11c785bf19d4f70f16e59ac8b9519c312da61213d3d57351d ;;
             win-64) t=x86_64-pc-windows-msvc; sum=d5c38fb914bbad57c6a7d58c4847315bc3fe11efbe4fb51b3c515f997a56ceb7 ;;
@@ -257,11 +305,17 @@ jobs:
           cp "$lp/prefix/COPYING.md" "$doc/libpandoc-COPYING.md"
           cp "$lp/prefix/THIRD-PARTY-NOTICES" "$doc/libpandoc-THIRD-PARTY-NOTICES"
           cp "$lp/libpandoc-wasm-THIRD-PARTY-NOTICES.txt" "$doc/"
+          # (a Linux build's: written by the container that can run it)
+          if [ -f target/release/para.version ]; then
+            version=$(cat target/release/para.version) rustc=$(cat target/release/rustc.version)
+          else
+            version=$("$pkg/bin/para$exe" --version) rustc=$(rustc --version)
+          fi
           {
-            echo "para $("$pkg/bin/para$exe" --version | cut -d' ' -f2-) for $PLATFORM"
+            echo "para $(cut -d' ' -f2- <<< "$version") for $PLATFORM"
             echo "source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA"
             echo "built by: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "rustc: $(rustc --version)"
+            echo "rustc: $rustc"
             echo "libpandoc: ickc/libpandoc's release $(cat "$lp/release"), these files:"
             cat "$lp/fetched.sha256"
           } > "$doc/BUILDINFO"
@@ -273,50 +327,55 @@ jobs:
             sed 's/ \*/  /' > "para-$PLATFORM.tar.gz.sha256" # (Windows marks it binary)
           cat "para-$PLATFORM.tar.gz.sha256"
           ls -l
-      # the tarball unpacked elsewhere, in an empty environment (Windows:
-      # with no more on PATH than Git's tools), with the libpandoc it was
-      # built against moved away: the fixture and docs/ built untrusted
-      # (libpandoc.wasm) and the fixture trusted (libpandoc in process); what
-      # was built is listed with each file's hash, for `same-site`
-      - name: Test the package
+      # what the glibc builds ask of the system's C library, the program's and
+      # every library's beside it
+      - name: glibc 2.28 at most
+        if: matrix.platform == 'linux-64' || matrix.platform == 'linux-aarch64'
         run: |
-          temp=$RUNNER_TEMP exe=
-          if [ "$PLATFORM" = win-64 ]; then temp=$(cygpath -u "$RUNNER_TEMP") exe=.exe; fi
+          mkdir "$RUNNER_TEMP/floor"
+          tar -xzf "$RUNNER_TEMP/out/para-$PLATFORM.tar.gz" -C "$RUNNER_TEMP/floor"
+          cd "$RUNNER_TEMP/floor"
+          highest=$(find bin lib -type f -exec objdump -T {} + | grep -o 'GLIBC_[0-9][0-9.]*' | sort -uV | tail -1)
+          echo "highest: $highest"
+          test "$(printf '%s\n' "$highest" GLIBC_2.28 | sort -V | tail -1)" = GLIBC_2.28
+      # the tarball unpacked elsewhere (scripts/try-package), with the
+      # libpandoc it was built against moved away; what it built is listed
+      # with each file's hash, for `same-site`
+      - name: Test the package
+        if: ${{ !matrix.image }}
+        run: |
+          temp=$RUNNER_TEMP
+          if [ "$PLATFORM" = win-64 ]; then temp=$(cygpath -u "$RUNNER_TEMP"); fi
           mv "$temp/libpandoc" "$temp/libpandoc-away"
-          t="$temp/try"
-          mkdir -p "$t/home" "$t/opt" "$t/site"
-          tar -xzf "$temp/out/para-$PLATFORM.tar.gz" -C "$t/opt"
-          bin="$t/opt/bin/para$exe"
-          if [ "$PLATFORM" = win-64 ]; then
-            para() { PATH=/usr/bin:/bin "$bin" "$@"; }
-          else
-            para() { env -i HOME="$t/home" PATH=/usr/bin:/bin "$bin" "$@"; }
-          fi
-          version=$(para --version)
-          echo "$version"
-          grep -qF "$GITHUB_SHA" <<< "$version"
-          para build scripts/a11y/site --sandbox -o "$t/site/untrusted"
-          para check scripts/a11y/site --sandbox -o "$t/site/untrusted"
-          para build docs -o "$t/site/docs"
-          para check docs -o "$t/site/docs"
-          para trust scripts/a11y/site
-          para build scripts/a11y/site -o "$t/site/trusted"
-          para check scripts/a11y/site -o "$t/site/trusted"
-          test -s "$t/site/untrusted/index.html" && test -s "$t/site/trusted/index.html"
-          # started through a link, as from a directory of links on PATH
-          if [ "$PLATFORM" != win-64 ]; then
-            mkdir "$t/links"
-            ln -s "$bin" "$t/links/para"
-            bin="$t/links/para"
-            para build scripts/a11y/site --sandbox -o "$t/linked"
-            diff -r "$t/site/untrusted" "$t/linked"
-          fi
-          cd "$t/site"
-          find . -type f -print0 | LC_ALL=C sort -z |
-            if command -v sha256sum > /dev/null; then xargs -0 sha256sum
-            else xargs -0 shasum -a 256; fi |
-            sed 's/ \*/  /' > "$temp/out/site-$PLATFORM.txt"
-          wc -l "$temp/out/site-$PLATFORM.txt"
+          scripts/try-package "$temp/out/para-$PLATFORM.tar.gz" "$temp/try" "$GITHUB_SHA" "$temp/out/site-$PLATFORM.txt"
+      # Linux: in plain containers, each given only what README, "Install",
+      # says the system must have; then installed there by scripts/install
+      # from a copy of the release
+      - name: Test the package in plain containers
+        if: matrix.image
+        run: |
+          case "$PLATFORM" in
+            *-musl) images='alpine:3' ;;
+            *) images='almalinux:8 almalinux:9 debian:12 ubuntu:24.04' ;;
+          esac
+          mkdir "$RUNNER_TEMP/release"
+          cp "$RUNNER_TEMP/out/para-$PLATFORM.tar.gz" "$RUNNER_TEMP/release/"
+          cp "$RUNNER_TEMP/out/para-$PLATFORM.tar.gz.sha256" "$RUNNER_TEMP/release/SHA256SUMS"
+          first=
+          for image in $images; do
+            echo "::group::$image"
+            list="list-${image//[:.]/-}.txt"
+            docker run --rm -v "$PWD:/work:ro" -v "$RUNNER_TEMP/release:/release:ro" \
+              -v "$RUNNER_TEMP/out:/out" -w /work -e GITHUB_SHA -e LIST="$list" -e PLATFORM \
+              "$image" sh scripts/try-container
+            echo "::endgroup::"
+            if [ -z "$first" ]; then
+              first="$RUNNER_TEMP/out/$list"
+              cp "$first" "$RUNNER_TEMP/out/site-$PLATFORM.txt"
+            else
+              diff -u "$first" "$RUNNER_TEMP/out/$list"
+            fi
+          done
       # and as a Windows user would (README, "Install"): no Git bash, Windows'
       # own tar, unpacked in a folder with a space in its name
       - name: Unpack in PowerShell
@@ -362,7 +421,7 @@ jobs:
           merge-multiple: true
       - name: Compare with linux-64
         run: |
-          test "$(ls site-*.txt | wc -l)" -eq 5
+          test "$(ls site-*.txt | wc -l)" -eq 7
           status=0
           for f in site-*.txt; do
             diff -u site-linux-64.txt "$f" || status=1
@@ -420,7 +479,7 @@ jobs:
   # runs no code of the repository's (no checkout): the tarballs, their
   # checksums made where they were built, a build provenance attestation.
   publish:
-    needs: [ci-local, test, mobile, package, same-site]
+    needs: [ci-local, test, test-musl, mobile, package, same-site]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.called
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -440,7 +499,7 @@ jobs:
         run: |
           cat para-*.tar.gz.sha256 > SHA256SUMS
           sha256sum -c SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" -eq 5
+          test "$(wc -l < SHA256SUMS)" -eq 7
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

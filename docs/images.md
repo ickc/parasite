@@ -31,7 +31,8 @@ and the JPEG and PNG copies alone.
 avif = true
 ```
 
-In a pixi environment, the libraries are the packages `libavif` and `aom`.
+In a pixi environment, the libraries are the packages `libavif` and `aom`; on
+Alpine, `apk add libavif`.
 
 # A gallery
 

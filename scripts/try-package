@@ -41,19 +41,25 @@ para build scripts/a11y/site -o "$t/site/trusted"
 para check scripts/a11y/site -o "$t/site/trusted"
 test -s "$t/site/untrusted/index.html"
 test -s "$t/site/trusted/index.html"
-# started through a link, as from a directory of links on PATH
+# each file under a directory, with its hash
+hashes() {
+    (
+        cd "$1"
+        find . -type f -print0 | LC_ALL=C sort -z |
+            if command -v sha256sum > /dev/null; then xargs -0 sha256sum
+            else xargs -0 shasum -a 256; fi |
+            sed 's/ \*/  /'
+    )
+}
+
+# started through a link, as from a directory of links on PATH (compared by
+# hashes: AlmaLinux's image has no `diff`)
 if [ -z "$exe" ]; then
     mkdir "$t/links"
     ln -s "$bin" "$t/links/para"
     bin="$t/links/para"
     para build scripts/a11y/site --sandbox -o "$t/linked"
-    diff -r "$t/site/untrusted" "$t/linked"
+    test "$(hashes "$t/site/untrusted")" = "$(hashes "$t/linked")"
 fi
-(
-    cd "$t/site"
-    find . -type f -print0 | LC_ALL=C sort -z |
-        if command -v sha256sum > /dev/null; then xargs -0 sha256sum
-        else xargs -0 shasum -a 256; fi |
-        sed 's/ \*/  /'
-) > "$list"
+hashes "$t/site" > "$list"
 wc -l "$list"
