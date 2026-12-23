@@ -278,6 +278,19 @@ fn what_a_preview_asks_for() {
         "archive/",
         "pagefind/pagefind.js",
         "x/../files/f.txt",
+        // what Windows would take for another path: a drive, a server, `\`
+        // as a separator, a device, a stream, a dot or a space it drops
+        "C:/Windows/win.ini",
+        "files/C:/Windows/win.ini",
+        "//server.invalid/share/x",
+        r"files/\\server.invalid\share\x",
+        r"files\f.txt",
+        r"files/..\..\parasite.toml",
+        "files/nul",
+        "files/con.txt",
+        "files/f.txt::$DATA",
+        "files/f.txt.",
+        "files/f.txt ",
     ] {
         assert_eq!(site.resource(not), None, "{not}");
     }
