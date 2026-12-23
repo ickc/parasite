@@ -3,6 +3,11 @@
 `para`'s numbered releases. Tags up to `v0.4.3` are the Python generator this
 repository held before (`pandoc-para` on PyPI), a different program.
 
+## Unreleased
+
+- A site opened while another `para` previews it on the same cache no longer
+  fails that preview (its theme's templates were deleted and written again).
+
 ## 0.5.0
 
 The first release of `para`, the Rust generator. An alpha: before 1.0,
