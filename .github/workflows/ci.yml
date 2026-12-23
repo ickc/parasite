@@ -78,7 +78,9 @@ jobs:
           - { os: windows-2022, platform: win-64 }
     name: test (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # (libpandoc.wasm is compiled by each test program that sandboxes: on the
+    # Intel Macs' runners an hour and more in all)
+    timeout-minutes: 150
     defaults:
       run:
         shell: bash
@@ -96,7 +98,10 @@ jobs:
       - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           run-install: false
+      # (no code of para's is for one processor: osx-arm64's clippy compiles
+      # what osx-64's would, and that runner is slow)
       - name: scripts/clippy
+        if: matrix.platform != 'osx-64'
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/clippy
