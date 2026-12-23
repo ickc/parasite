@@ -78,9 +78,9 @@ jobs:
           - { os: windows-2022, platform: win-64 }
     name: test (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
-    # (libpandoc.wasm is compiled by each test program that sandboxes: on the
-    # Intel Macs' runners an hour and more in all)
-    timeout-minutes: 150
+    # (libpandoc.wasm is compiled by each test program that sandboxes, and the
+    # build's tests take half an hour on the Intel Macs' runners)
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -108,6 +108,7 @@ jobs:
       - name: scripts/test
         env:
           GH_TOKEN: ${{ github.token }}
+          PARA_TEST_WITHOUT_FEATURES: ${{ matrix.platform == 'osx-64' && 'no' || 'yes' }}
         run: scripts/test
 
   # The library without libpandoc and without programs, the web view's page
