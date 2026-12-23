@@ -20,7 +20,8 @@ if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
         *) echo "libpandoc.sh: set LIBPANDOC_PREFIX" >&2; exit 1 ;;
     esac
     case "$subdir" in
-        linux-*) if ldd --version 2>&1 | grep -qi musl; then subdir="$subdir-musl"; fi ;;
+        # (musl's `ldd --version` exits 1: no pipe, under `pipefail`)
+        linux-*) if [[ "$(ldd --version 2>&1 || :)" == *musl* ]]; then subdir="$subdir-musl"; fi ;;
     esac
     subdir=${LIBPANDOC_SUBDIR:-$subdir}
     if [ ! -d ".libpandoc/$libpandoc_release/$subdir" ]; then

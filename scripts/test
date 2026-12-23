@@ -25,7 +25,8 @@ fi
 # environment, found where a site's would be: CONDA_PREFIX. On musl (Alpine)
 # conda's libraries, built for glibc, cannot be loaded: the system's
 # (`apk add libavif`)
-if ldd --version 2>&1 | grep -qi musl; then
+# (musl's `ldd --version` exits 1, which `pipefail` would make of a pipe)
+if [[ "$(ldd --version 2>&1 || :)" == *musl* ]]; then
     if [ -e /usr/lib/libavif.so.16 ]; then
         PARA_TEST_AVIF=1 cargo test -p parasite --test images
     else
