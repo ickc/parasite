@@ -1364,10 +1364,12 @@ resolved), which it gives libpandoc-rs in place of the path built in;
   same bytes on every platform as on Linux x86_64; the library
   compiling for iOS and Android with the web view's engine.
 
-- **`continuous`**, the only release for now, is replaced on every push to
-  `main` once CI has passed; its tag follows the commit built, and `para
-  --version` names it. Tagged releases, which a site would pin, come with
-  a version worth pinning.
+- **Numbered releases** (`RELEASING.md`) are the installer's default, by
+  GitHub's `releases/latest`, which passes over pre-releases; a site may pin
+  one. None is ever replaced.
+- **`continuous`**, a pre-release, is replaced on every push to `main` once CI
+  has passed; its tag follows the commit built, and `para --version` names
+  it. It is for trying a change before its release.
 - **Checked, not signed by us.** `SHA256SUMS` is made where the tarballs
   are built and published with them, with a build provenance attestation
   (`gh attestation verify`). `scripts/install` checks the checksum, which

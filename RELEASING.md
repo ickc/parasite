@@ -16,7 +16,8 @@ No setup is needed: the workflow releases with the repository's own token.
 ## Each release
 
 1. Set the version in `Cargo.toml`, bring `Cargo.lock` up to date, write the
-   entry in `CHANGELOG.md`, commit, push; wait for CI.
+   entry in `CHANGELOG.md` and the version in the examples of `README.md`,
+   `docs/install.md` and here, commit, push; wait for CI.
 2. A rehearsal: run the "Release" workflow by hand (`gh workflow run
    release.yml`). It runs all of CI; nothing is released, and `continuous` and
    the documentation site are left as they are.
@@ -25,7 +26,8 @@ No setup is needed: the workflow releases with the repository's own token.
    tarballs (one per platform, Linux's for glibc and for musl), their
    `SHA256SUMS`, a build provenance attestation and the CHANGELOG's entry.
 
-A site installs a numbered release with the installer at that tag:
+The installer then takes it by default. A site pins one with the installer at
+that tag:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ickc/parasite/v0.5.0/scripts/install | sh -s -- DIR v0.5.0

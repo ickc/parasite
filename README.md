@@ -89,7 +89,7 @@ failure (a 404) stops it at once.
 `bin` on `PATH`. In PowerShell:
 
 ```powershell
-$url = "https://github.com/ickc/parasite/releases/download/continuous"
+$url = "https://github.com/ickc/parasite/releases/latest/download"
 curl.exe -fL -O "$url/para-win-64.tar.gz" -O "$url/SHA256SUMS"
 $sum = (Get-FileHash para-win-64.tar.gz).Hash.ToLower()
 Select-String -Quiet -SimpleMatch "$sum  para-win-64.tar.gz" SHA256SUMS   # True
@@ -111,14 +111,20 @@ and notices, with the pointer to its source; and `BUILDINFO`: the commit,
 the run that built it, and the libpandoc files it holds by checksum). The
 programs a site may start (`pixi.toml`) are not in it.
 
-**Releases.** `continuous` is the newest build of `main`, replaced on every
-push once CI has passed; `para --version` and `BUILDINFO` say which commit
-it is. It is the default and, for now, the only release; when tagged
-releases come, a site pins one by fetching the installer at that tag and
-naming it:
+**Releases.** The installer takes the newest numbered release. Before 1.0 any
+may change what a site says or how it looks (`CHANGELOG.md`), so a site can
+pin one, by fetching the installer at its tag and naming it:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ickc/parasite/TAG/scripts/install | sh -s -- DIR TAG
+curl -fsSL https://raw.githubusercontent.com/ickc/parasite/v0.5.0/scripts/install | sh -s -- ~/.local/opt/para v0.5.0
+```
+
+`continuous` is the newest build of `main`, replaced on every push once CI has
+passed: for trying a change before its release, and it may break. `para
+--version` and `BUILDINFO` say which commit it is:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- ~/.local/opt/para continuous
 ```
 
 **In a site.** The sites built with `para` share one install per machine,
