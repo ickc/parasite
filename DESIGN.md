@@ -1346,6 +1346,9 @@ resolved), which it gives libpandoc-rs in place of the path built in;
     one file for any Linux. The command's allocator is mimalloc: musl's makes
     threads wait for one another, and a build runs a page a thread. The
     library chooses none.
+  - `win-64`: mimalloc too, for the first untrusted build: with Windows' own
+    allocator the threads that compile libpandoc.wasm wait for one another
+    (208 s, 65 s with mimalloc, on 4 processors; later builds alike).
 
   The tarball carries GHC's libraries and libffi; the system has zlib, GMP,
   libstdc++ and libgcc (glibc systems do; Alpine wants `apk add gmp
