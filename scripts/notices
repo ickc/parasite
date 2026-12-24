@@ -9,7 +9,7 @@
 #    not accepted fails the run: read it, then add it to about.toml.
 # 2. the web assets compiled into the binary, from their LICENSE files in
 #    parasite/src/theme/.
-# 3. mimalloc (the `-musl` builds' allocator): the C library in
+# 3. mimalloc (the `-musl` and Windows builds' allocator): the C library in
 #    libmimalloc-sys has its own licence, which cargo-about does not read.
 # libpandoc's own notices come with its release (CI, "package").
 #
@@ -42,7 +42,7 @@ asset() {
 }
 {
     cat "$tmp"
-    printf '\n\nmimalloc (MIT), the memory allocator of the -musl builds\n\n'
+    printf '\n\nmimalloc (MIT), the memory allocator of the -musl and Windows builds\n\n'
     cat "${mimalloc[0]}"
     printf '\n\nWeb assets compiled into para\n=============================\n\n'
     printf 'Copies of other projects (parasite/src/theme/*/README.md say which\n'

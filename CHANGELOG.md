@@ -3,6 +3,12 @@
 `para`'s numbered releases. Tags up to `v0.4.3` are the Python generator this
 repository held before (`pandoc-para` on PyPI), a different program.
 
+## Unreleased
+
+- Windows: the first build of a site you have not trusted, which compiles
+  pandoc's WebAssembly once for the computer, takes a third of the time (65 s
+  for 208 s on 4 processors).
+
 ## 0.5.0
 
 The first release of `para`, the Rust generator. An alpha: before 1.0,
