@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use notify::{Config, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -204,13 +204,16 @@ impl Watcher {
 
     /// Wait for a change that concerns the site, and then for a pause.
     fn wait(&self, site: &Watched) {
-        let concerns = |c: Option<PathBuf>| c.is_none_or(|p| site.concerns(&p));
-        while !self.changed.recv().is_ok_and(concerns) {}
+        let concerns = |c: &Option<PathBuf>| c.as_ref().is_none_or(|p| site.concerns(p));
+        while !self.changed.recv().is_ok_and(|c| concerns(&c)) {}
         let end = Instant::now() + PATIENCE;
-        while Instant::now() < end {
-            match self.changed.recv_timeout(PAUSE) {
+        let mut quiet = Instant::now() + PAUSE;
+        loop {
+            let left = quiet.min(end).saturating_duration_since(Instant::now());
+            match self.changed.recv_timeout(left) {
+                Ok(c) if concerns(&c) => quiet = Instant::now() + PAUSE,
                 Ok(_) => {}
-                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return,
+                Err(_) => return,
             }
         }
     }

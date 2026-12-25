@@ -3,14 +3,15 @@
 # features) needs, each listed: a new one fails until it is read and added
 # here. For a crate offering a choice (`MIT OR Apache-2.0`) one accepted
 # licence is enough, so the choices' other licences (Unlicense, MIT-0,
-# 0BSD, BSL-1.0) are not listed. The source is GPL-2.0-or-later (LICENSE.md).
+# 0BSD) are not listed. The source is GPL-2.0-or-later (LICENSE.md).
 accepted = [
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "BlueOak-1.0.0",
-    # notify's (`para serve`): the public domain, compatible with the GPL
+    # notify's and xxhash-rust's (`para serve`), both compatible with the GPL
+    "BSL-1.0",
     "CC0-1.0",
     # jpeg-encoder's (its part from the IJG's libjpeg: a notice to keep)
     "IJG",
