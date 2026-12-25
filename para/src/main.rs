@@ -19,7 +19,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 const USAGE: &str = "\
 usage: para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE] [-j N]
        para serve [DIR] [--port N] [--sandbox] [--config FILE] [-j N]
-       para check [DIR] [--all] [--sandbox] [-o OUTPUT] [--config FILE]
+       para check [DIR] [--all] [--links] [--sandbox] [-o OUTPUT] [--config FILE]
        para preview PAGE [DIR] [--sandbox] [-o FILE] [--config FILE]
        para trust [DIR]
        para untrust [DIR]
@@ -35,7 +35,8 @@ the site into a folder of its own, not the output, shows it to this computer's
 browsers at the address it prints (port 8000 or the next free one; --port: N
 or none), and builds it again when a file changes, until Ctrl-C. check reads
 the HTML files the last build wrote (build first); --all, every HTML file
-in the output but the site's static files. preview writes the HTML page of
+in the output but the site's static files; --links, also whether each link
+into the site leads to a file of it, and to an id there. preview writes the HTML page of
 the source PAGE, as a build would make it, to standard output (-o: to FILE),
 building nothing.";
 
@@ -75,11 +76,12 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
     let mut args = args.into_iter();
     let command = args.next().unwrap_or_default();
     let (mut dir, mut sandbox, mut output, mut config) = (None, false, None, None);
-    let (mut all, mut page, mut jobs, mut port) = (false, None, None, None);
+    let (mut all, mut links, mut page, mut jobs, mut port) = (false, false, None, None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--sandbox" => sandbox = true,
             "--all" if command == "check" => all = true,
+            "--links" if command == "check" => links = true,
             "--port" if command == "serve" => {
                 let n = args.next().ok_or("--port: no number given")?;
                 port = Some(n.parse().map_err(|_| format!("--port: {n}: not a port"))?);
@@ -151,7 +153,17 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
                 eprintln!("{page}: {fault}");
             }
             eprintln!("{}", checked_line(&checked));
-            if !checked.faults.is_empty() {
+            let mut sound = checked.faults.is_empty();
+            if links {
+                let checked = site.check_links(all).map_err(|e| e.to_string())?;
+                for (page, fault) in &checked.faults {
+                    eprintln!("{page}: {fault}");
+                }
+                let n = checked.faults.len();
+                eprintln!("checked {} links: {n} lead nowhere", checked.links);
+                sound &= n == 0;
+            }
+            if !sound {
                 return Ok(ExitCode::FAILURE);
             }
         }

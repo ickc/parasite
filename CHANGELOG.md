@@ -9,6 +9,8 @@ repository held before (`pandoc-para` on PyPI), a different program.
   site into a folder of its own (never the output), serves it to this computer
   only, and the page reloads after each change; a failed build's message is
   shown on the page.
+- `para check --links`: the links that lead nowhere in the site, to a file or
+  to an `id` in a page. Nothing is fetched.
 - A page that can no longer be read (its metadata broken) stays in the output
   as it was last built, and the build is an error as before; it used to be
   removed until it was mended.

@@ -23,7 +23,8 @@ private: `ickc/parasite-rs#N` in a commit's message is a pull request there.
   changed, and one more page costs the same in a site of 10 pages as in one
   of 1,000.
 - **Valid XHTML5**: every page it writes parses as XML; `para check` says
-  where one does not.
+  where one does not, and with `--links` which links lead nowhere in the
+  site.
 - **Untrusted by default**: a site directory you have not trusted (`para
   trust DIR`) is built with pandoc in a directory sandbox, its reads kept
   inside the site, only its wasm filters run and no program started.
@@ -195,7 +196,7 @@ linker asks for a symbol libpandoc's library names and never loads:
 cargo build --release
 para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE] [-j N]  # untrusted unless `para trust DIR`
 para serve [DIR] [--port N]                               # see it in a browser as you write (DESIGN, "Serving")
-para check [DIR] [--all]                                  # every page built parses as XML
+para check [DIR] [--all] [--links]                        # every page built parses as XML; its links lead somewhere
 para preview PAGE [DIR] [-o FILE]                         # PAGE's HTML, as built, building nothing
 para trust [DIR]                                          # build DIR trusted from now on
 para untrust [DIR]

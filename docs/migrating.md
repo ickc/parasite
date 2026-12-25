@@ -24,7 +24,7 @@ again, as its keys differ:
 | `local-code = true` | `para trust`, on your computer rather than in the site |
 | `[hooks]` | Commands of your own, before or after `para build` |
 | `parasite serve` | `para serve`, which leaves the output alone |
-| `[check] links` | A link checker of your own; `para check` checks the pages' XML |
+| `[check] links` | `para check --links`, for the links inside the site; a link checker of your own for the rest |
 | Python filters by name | `{ external = "…" }`, a program reading pandoc's JSON |
 | `themes`: `bootblog4`, `quarto` | `para`, `ink`, or a theme of your own |
 
