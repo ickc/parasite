@@ -3,7 +3,7 @@
 `para`'s numbered releases. Tags up to `v0.4.3` are the Python generator this
 repository held before (`pandoc-para` on PyPI), a different program.
 
-## Unreleased
+## 0.5.1
 
 - Windows: the first build of a site you have not trusted, which compiles
   pandoc's WebAssembly once for the computer, takes a third of the time (65 s

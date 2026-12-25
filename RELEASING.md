@@ -21,7 +21,7 @@ No setup is needed: the workflow releases with the repository's own token.
 2. A rehearsal: run the "Release" workflow by hand (`gh workflow run
    release.yml`). It runs all of CI; nothing is released, and `continuous` and
    the documentation site are left as they are.
-3. `git tag v0.5.0 && git push origin v0.5.0`. The workflow checks that the tag
+3. `git tag v0.5.1 && git push origin v0.5.1`. The workflow checks that the tag
    is the crates' version, runs CI, and makes the release with the seven
    tarballs (one per platform, Linux's for glibc and for musl), their
    `SHA256SUMS`, a build provenance attestation and the CHANGELOG's entry.
@@ -30,5 +30,5 @@ The installer then takes it by default. A site pins one with the installer at
 that tag:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ickc/parasite/v0.5.0/scripts/install | sh -s -- DIR v0.5.0
+curl -fsSL https://raw.githubusercontent.com/ickc/parasite/v0.5.1/scripts/install | sh -s -- DIR v0.5.1
 ```

@@ -29,7 +29,7 @@ is the newest numbered release. To name another, give the folder and the
 release:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- ~/.local/opt/para v0.5.0
+curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- ~/.local/opt/para v0.5.1
 ```
 
 The release `continuous` is the newest build of the main branch: for trying a
