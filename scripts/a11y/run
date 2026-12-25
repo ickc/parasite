@@ -11,7 +11,8 @@
 # for `npm ci` into target/a11y/npm (package-lock.json) and for the `para`
 # theme's fonts (font.kolen.dev's faces.css and the files it names) into
 # target/a11y/fonts, which the browser is served from in place of
-# font.kolen.dev (delete it to fetch them again). The check runs with no
+# font.kolen.dev (delete it to fetch them again), and d3, which the graph
+# loads from cdnjs. The check runs with no
 # network, in one `podman run --rm`: nothing is left running; the pages
 # are served to the browser over localhost inside it (axe.cjs), so that
 # the `para` theme's sidebar and its menu of the bar a directory fills,
@@ -32,7 +33,7 @@ for theme in para ink; do
     sed "s/^theme = \"para\"/theme = \"$theme\"/" scripts/a11y/site/parasite.toml > "$OUT/$theme.toml"
     XDG_CACHE_HOME="$PWD/$OUT/cache-$theme" target/debug/para build scripts/a11y/site \
         --sandbox --config "$OUT/$theme.toml" -o "$OUT/$theme"
-    pages+=("/t/a11y/$theme/index.html" "/t/a11y/$theme/content/index.html" "/t/a11y/$theme/more/other/index.html" "/t/a11y/$theme/first/index.html" "/t/a11y/$theme/output/index.html" "/t/a11y/$theme/tags/index.html")
+    pages+=("/t/a11y/$theme/index.html" "/t/a11y/$theme/content/index.html" "/t/a11y/$theme/more/other/index.html" "/t/a11y/$theme/first/index.html" "/t/a11y/$theme/output/index.html" "/t/a11y/$theme/tags/index.html" "/t/a11y/$theme/graph/index.html")
 done
 # the sidebar's own file and a fetched menu's, as a reader without script
 # is sent to them
@@ -59,6 +60,13 @@ if [ ! -f "$FONTS/faces.css" ]; then
         curl -fsSL -o "$FONTS.tmp/$f" "https://font.kolen.dev/assets/$f"
     done
     mv "$FONTS.tmp" "$FONTS"
+fi
+# d3, fetched once, and checked: it is run
+D3="$OUT/d3.min.js"
+if [ ! -f "$D3" ]; then
+    curl -fsSL -o "$D3.tmp" https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js
+    echo "f2094bbf6141b359722c4fe454eb6c4b0f0e42cc10cc7af921fc158fceb86539  $D3.tmp" | sha256sum -c --quiet -
+    mv "$D3.tmp" "$D3"
 fi
 shots=()
 if [ -n "${A11Y_SHOTS:-}" ]; then

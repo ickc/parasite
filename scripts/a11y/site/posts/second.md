@@ -5,4 +5,4 @@ description: A card without an image.
 tags: [one, two]
 ---
 
-Another card.
+Another card, after [the first](first.md).
