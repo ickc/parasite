@@ -477,6 +477,60 @@ fn another_output_is_written_whole() {
     assert!(a.join("about/index.html").exists());
 }
 
+/// A build into another output, with a cache of its own (`para serve`'s),
+/// reads the site and not the config's output, where a static file may look
+/// like a source.
+#[test]
+fn the_config_s_output_is_never_a_source() {
+    let f = Fixture::blog(3);
+    fs::write(f.site().join("parasite.toml"), "[files]\nstatic = \"\"\n").unwrap();
+    fs::write(f.site().join("static/note.md"), "# Not a page\n").unwrap();
+    f.open(Trust::Untrusted).unwrap().build().unwrap();
+    assert!(f.site().join("output/note.md").exists());
+    let options = Options {
+        output: Some(f.tmp.path().join("other")),
+        cache: Some(f.tmp.path().join("other-cache")),
+        ..Options::default()
+    };
+    Site::open(f.site(), Trust::Untrusted, options)
+        .unwrap()
+        .build()
+        .unwrap();
+    let mut ours = files_under(&f.site().join("output"));
+    let mut other = files_under(&f.tmp.path().join("other"));
+    ours.sort();
+    other.sort();
+    assert_eq!(ours, other);
+}
+
+/// A source that cannot be read is an error, each build until it is mended,
+/// and its page stays as it was last read.
+#[test]
+fn a_page_that_cannot_be_read_stays() {
+    let f = Fixture::blog(5);
+    let build = || f.open(Trust::Untrusted).unwrap().build();
+    build().unwrap();
+    let page = f.out("c/p3/index.html");
+    fs::write(f.site().join("posts/c/p3.md"), "---\ntitle: [\n---\n\nBroken.\n").unwrap();
+    for _ in 0..2 {
+        let e = build().unwrap_err().to_string();
+        assert!(e.contains("p3.md"), "{e}");
+        assert_eq!(f.out("c/p3/index.html"), page);
+    }
+    // also under settings the last read was not made with
+    let config = fs::read_to_string(f.site().join("parasite.toml")).unwrap();
+    let other = format!("{config}\n[read]\ndefault-image-extension = \"png\"\n");
+    fs::write(f.site().join("parasite.toml"), other).unwrap();
+    for _ in 0..2 {
+        assert!(build().is_err());
+        assert!(f.out("c/p3/index.html").contains("the one before"));
+    }
+    // as it was: read again under these settings
+    f.post(3);
+    assert_eq!(build().unwrap().read, 1);
+    assert_eq!(build().unwrap(), Stats::default());
+}
+
 /// The post graph's page as a page of the site (`[graph] page = "x.md"`):
 /// rendered as any page, the viewer after its content, the page every
 /// local graph links to, and not itself a node. Named but missing: a
