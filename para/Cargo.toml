@@ -25,6 +25,8 @@ libpandoc.workspace = true
 libpandoc-sys.workspace = true
 # the system's config directory, for the trust record
 dirs = "6"
+# `para serve`: the system's word that a file changed (DESIGN, "Serving")
+notify = "9"
 
 # musl's allocator makes threads wait for one another (a build's run one page
 # each), and Windows' as libpandoc.wasm is compiled: mimalloc instead, in the
