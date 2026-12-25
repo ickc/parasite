@@ -253,7 +253,7 @@ const MATHJAX: &str = "assets/js/mathjax-config.js";
 const ROBOTS: &str = "robots.txt";
 /// The cache's layout and what a read keeps: a new one reads everything
 /// again.
-const CACHE: &str = "m3l";
+const CACHE: &str = "m3m";
 /// A folder's metadata, under each of its pages' (Quarto's).
 const FOLDER: &str = "_metadata.yml";
 /// The reader of every source but notebooks.

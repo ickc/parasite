@@ -8,6 +8,7 @@
 //! one of the page's inputs, by its listing.
 
 use std::fs;
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use panir::{Attr, Block, Image, Inline, Link, Target, VisitMut};
@@ -79,11 +80,7 @@ pub(crate) fn galleries(doc: &mut Document, source: &str, root: &Path, trust: Tr
             names.sort();
             let items = names.iter().map(|n| {
                 let url = format!("{written}/{}", encode(n));
-                vec![Block::Plain(vec![item(
-                    &url,
-                    n,
-                    imagesize::size(real.join(n)).ok(),
-                )])]
+                vec![Block::Plain(vec![item(&url, n, size(&real.join(n)))])]
             });
             let list = Block::BulletList(items.collect());
             Ok((real, list))
@@ -103,8 +100,13 @@ pub(crate) fn galleries(doc: &mut Document, source: &str, root: &Path, trust: Tr
     }
 }
 
+/// The size of the picture at `path` as shown, from its header.
+fn size(path: &Path) -> Option<(u32, u32)> {
+    crate::pixels::size(&mut BufReader::new(fs::File::open(path).ok()?))
+}
+
 /// A picture at `url`, called `name`: a link to it holding it.
-fn item(url: &str, name: &str, size: Option<imagesize::ImageSize>) -> Inline {
+fn item(url: &str, name: &str, size: Option<(u32, u32)>) -> Inline {
     let image = Image {
         attr: Attr {
             attributes: vec![("loading".into(), "lazy".into())],
@@ -117,10 +119,10 @@ fn item(url: &str, name: &str, size: Option<imagesize::ImageSize>) -> Inline {
         },
     };
     // (PhotoSwipe's names: the size it opens the picture at)
-    let size = size.map_or(vec![], |s| {
+    let size = size.map_or(vec![], |(w, h)| {
         vec![
-            ("data-pswp-width".into(), s.width.to_string().into()),
-            ("data-pswp-height".into(), s.height.to_string().into()),
+            ("data-pswp-width".into(), w.to_string().into()),
+            ("data-pswp-height".into(), h.to_string().into()),
         ]
     });
     Inline::Link(Box::new(Link {
