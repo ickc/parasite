@@ -38,6 +38,12 @@ const CELLS: Extensions = {
     .pfm()
 };
 
+/// The most that [`one_document`] adds to a notebook, in bytes: about what
+/// libpandoc.wasm can read at all (80 MB of Markdown). A long note used by
+/// many cells is copied into each, here outside the sandbox's memory: 610 KB
+/// made to do that were 1 GB.
+const MOST: usize = 64 << 20;
+
 /// What pandadown reads the cells with, for the reader `from` (`ipynb` and
 /// its extensions); none for another reader, and for one that keeps the
 /// cells as they are.
@@ -90,7 +96,7 @@ fn text(value: &serde_json::Value) -> String {
 /// alone, so each is given, at its end, the definitions it uses from other
 /// cells (DESIGN, "Notebooks"). Of a label defined twice the last
 /// definition holds, as in pandoc's Markdown. A notebook with nothing to
-/// give is returned as it is.
+/// give, or more than [`MOST`], is returned as it is.
 pub(crate) fn one_document<'a>(source: &'a [u8], from: &str) -> Cow<'a, [u8]> {
     // (without a definition in it, nothing is parsed)
     let defines = source.windows(2).any(|w| w == b"]:");
@@ -159,7 +165,7 @@ fn share(notebook: &str, extensions: Extensions) -> Option<String> {
         let at = |p| uses.partition_point(|u| u.0 < p);
         uses[at(r.start)..at(r.end)].iter().map(|u| &u.1)
     };
-    let (mut out, mut done) = (String::new(), 0);
+    let (mut out, mut done, mut added) = (String::new(), 0, 0);
     for ((raw, text), at) in cells.iter().zip(starts.windows(2)) {
         let cell = at[0]..at[1];
         let mut wanted: Vec<&String> = used(&cell).collect();
@@ -177,6 +183,10 @@ fn share(notebook: &str, extensions: Extensions) -> Option<String> {
             let given: String = (given.values())
                 .map(|d| format!("\n\n{}", definition(&all, d)))
                 .collect();
+            added += given.len();
+            if added > MOST {
+                return None;
+            }
             let from = raw.get().as_ptr() as usize - notebook.as_ptr() as usize;
             out += &notebook[done..from];
             out += &serde_json::Value::from(format!("{text}{given}\n")).to_string();
@@ -564,6 +574,14 @@ mod tests {
             "not JSON ]:".into(),
         ] {
             assert_eq!(one(&same, crate::IPYNB), same);
+        }
+        // a note of 1.25 MB used in 50 cells, and in 60: more than MOST
+        let long = format!("[^a]: {}", "word ".repeat(1 << 18));
+        for (uses, given) in [(50, true), (60, false)] {
+            let mut cells = vec!["x[^a]"; uses];
+            cells.push(&long);
+            let book = notebook(&cells);
+            assert_eq!(one(&book, crate::IPYNB) != book, given, "{uses}");
         }
     }
 }

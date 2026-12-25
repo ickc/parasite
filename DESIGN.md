@@ -902,6 +902,11 @@ them as in one cell.
   take for one.
 - A notebook that another page includes is read by the include step, its
   cells alone.
+- **At most 64 MB is added**, about what libpandoc.wasm can read at all; with
+  more, the notebook is read as it is. The step is outside the sandbox's
+  memory, and a long note used by many cells is copied into each: a notebook
+  of 610 KB, a note of 500 KB used 2,000 times, took 3.3 GB (0.45 GB read as
+  it is; the same as one Markdown page runs libpandoc.wasm out of its 4 GiB).
 - The step is before the engine, so the same in every one; what it does is
   in the reads' keys by para.site's version and `CACHE`. Of a notebook only
   its cells' sources are parsed, and nothing when it holds no `]:`:
