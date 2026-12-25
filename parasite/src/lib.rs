@@ -10,8 +10,9 @@
 //! ```
 //!
 //! **What may be relied on** is what this page lists: opening a site,
-//! building, updating, previewing and checking it, and what the builder
-//! decides ([`Options`]). [`Options`] and [`Programs`] may gain fields: make
+//! building, updating, previewing and checking it, what a program serving it
+//! needs ([`Site::watched`], [`served`]), and what the builder decides
+//! ([`Options`]). [`Options`] and [`Programs`] may gain fields: make
 //! one with `..Options::default()`. The configuration is a file's
 //! (`parasite.toml`), not this crate's types.
 //!
@@ -46,6 +47,7 @@ mod quarto;
 mod record;
 #[cfg(feature = "search")]
 mod search;
+mod serving;
 #[cfg(feature = "webview")]
 pub mod webview;
 
@@ -72,6 +74,7 @@ pub use images::default_jobs;
 use listing::Listing;
 use record::Record;
 use record::{collection, flag, href, is_dir, local_page, out_file, page_dir, place, record, relative};
+pub use serving::{Served, Watched, cache_dir, served};
 
 /// What went wrong, said for a person (its `Display`).
 #[derive(Debug)]
@@ -419,6 +422,10 @@ pub struct Site {
     root: PathBuf,
     trust: Trust,
     output: PathBuf,
+    /// The config's `output`, wherever this build writes.
+    own_output: PathBuf,
+    /// The file the config was read from, if there is one.
+    config_file: Option<PathBuf>,
     cache: PathBuf,
     config: Config,
     /// The built-in theme (its assets are written), or none: the site's.
@@ -542,16 +549,14 @@ impl Site {
 
         let cache = match options.cache {
             Some(c) => c,
-            None => {
-                let id = blake3::hash(root.as_os_str().as_encoded_bytes()).to_hex();
-                let dir = dirs::cache_dir()
-                    .ok_or_else(|| Error("no cache directory on this system: give one".into()))?;
-                dir.join("para").join(&id[..16])
-            }
+            None => cache_dir(&root)?,
         };
         fs::create_dir_all(cache.join("docs")).map_err(io(&cache))?;
         // where a tool runs (DESIGN, "Trust": programs)
         fs::create_dir_all(cache.join("empty")).map_err(io(&cache))?;
+        // the config's own output, which a build into another one does not
+        // read either (the site's static files, copied there)
+        let own_output = root.join(&config.site.output);
         let output = output_dir(&root, &config.site.output, options.output, trust)?;
 
         let builtin = match config.site.theme.as_ref().map(|t| t.to_str()) {
@@ -807,6 +812,7 @@ impl Site {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let mut skip = vec![output.clone(), theme.clone()];
+        skip.extend(Some(own_output.clone()).filter(|o| *o != root));
         skip.extend(config.files.keys().map(|d| root.join(d)));
         // the theme's template of a sidebar's file, if it has one (`para`)
         let sidebar_template = Some(theme.join("sidebar.html")).filter(|t| t.is_file());
@@ -830,6 +836,8 @@ impl Site {
             root,
             trust,
             output,
+            own_output,
+            config_file: paths::real(&config_path).ok(),
             cache,
             settings,
             inputs,
@@ -1464,7 +1472,18 @@ impl Site {
                     }
                     self.index.sources.insert(p, source);
                 }
-                Err(e) => errors.push(format!("{p}: {e}")),
+                Err(e) => {
+                    errors.push(format!("{p}: {e}"));
+                    // its page stays as last read, not taken down, and it is
+                    // read again next time (no file has this size)
+                    if let Some(o) = old.get(&p) {
+                        let kept = Source {
+                            size: u64::MAX,
+                            ..o.clone()
+                        };
+                        self.index.sources.insert(p, kept);
+                    }
+                }
             }
         }
         for (p, s) in &old {
@@ -2723,12 +2742,7 @@ impl Site {
         if url != "404.html" {
             return url.into();
         }
-        let site = self.config.site.url.split_once("://").map_or("", |u| u.1);
-        let path = site.split_once('/').map_or("", |p| p.1).trim_matches('/');
-        match path {
-            "" => "/404.html".into(),
-            p => format!("/{p}/404.html"),
-        }
+        format!("{}404.html", self.base())
     }
 
     /// The pages each of a page's listings shows, in its order: those its

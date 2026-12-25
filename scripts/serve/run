@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# `para serve` with browsers: a small site served by it, edited by check.cjs
+# while Playwright's WebKit and Chromium have it open (the page reloads and
+# keeps its place, a failed build's message is shown and goes, many tabs).
+# Not in scripts/ci-local nor CI: it needs podman, Playwright's image and
+# scripts/a11y/run's npm packages (run that once). The container has this
+# computer's network, as the server answers this computer alone.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+IMAGE=mcr.microsoft.com/playwright:v1.65.1-noble
+TARGET=${CARGO_TARGET_DIR:-target}
+
+# shellcheck source=SCRIPTDIR/../libpandoc.sh
+. scripts/libpandoc.sh
+cargo build -q -p para
+work=$(mktemp -d "${TMPDIR:-/tmp}/para-serve.XXXXXX")
+server=
+end() {
+    [ -z "$server" ] || kill "$server" 2> /dev/null || :
+    rm -rf "$work"
+}
+trap end EXIT
+mkdir "$work/site"
+# (a cache of its own; the system's stays as it is)
+XDG_CACHE_HOME="$work/cache" "$TARGET/debug/para" serve "$work/site" --sandbox --port 0 > "$work/address" &
+server=$!
+# its first build ends with its address
+until [ -s "$work/address" ]; do
+    kill -0 "$server"
+    sleep 0.2
+done
+read -r url _ < "$work/address"
+podman run --rm --network=host --security-opt label=disable -v "$work/site:/site" \
+    -v "$PWD/scripts/serve:/s:ro" -v "$PWD/target/a11y/npm/node_modules:/n:ro" \
+    -e NODE_PATH=/n -w /s "$IMAGE" node check.cjs "$url"

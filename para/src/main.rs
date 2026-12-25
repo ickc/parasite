@@ -5,7 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use parasite::{Checked, Options, Site, Trust};
+use parasite::{Checked, Options, Site, Stats, Trust};
+
+mod serve;
 
 /// musl's allocator serialises threads, and a build runs one page a thread;
 /// Windows' does too as libpandoc.wasm is compiled. The command's alone: a
@@ -16,6 +18,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const USAGE: &str = "\
 usage: para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE] [-j N]
+       para serve [DIR] [--port N] [--sandbox] [--config FILE] [-j N]
        para check [DIR] [--all] [--sandbox] [-o OUTPUT] [--config FILE]
        para preview PAGE [DIR] [--sandbox] [-o FILE] [--config FILE]
        para trust [DIR]
@@ -27,7 +30,10 @@ untrusted unless `para trust` recorded it; --sandbox builds it untrusted
 whatever the record says. -o writes the pages there instead of the config's
 output; --config reads that file instead of the site's parasite.toml; -j (--jobs)
 runs N threads instead of the config's [build] jobs (default: the processors
-this process may use, its CPU affinity and cgroup quota counted). check reads
+this process may use, its CPU affinity and cgroup quota counted). serve builds
+the site into a folder of its own, not the output, shows it to this computer's
+browsers at the address it prints (port 8000 or the next free one; --port: N
+or none), and builds it again when a file changes, until Ctrl-C. check reads
 the HTML files the last build wrote (build first); --all, every HTML file
 in the output but the site's static files. preview writes the HTML page of
 the source PAGE, as a build would make it, to standard output (-o: to FILE),
@@ -69,11 +75,20 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
     let mut args = args.into_iter();
     let command = args.next().unwrap_or_default();
     let (mut dir, mut sandbox, mut output, mut config) = (None, false, None, None);
-    let (mut all, mut page, mut jobs) = (false, None, None);
+    let (mut all, mut page, mut jobs, mut port) = (false, None, None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--sandbox" => sandbox = true,
             "--all" if command == "check" => all = true,
+            "--port" if command == "serve" => {
+                let n = args.next().ok_or("--port: no number given")?;
+                port = Some(n.parse().map_err(|_| format!("--port: {n}: not a port"))?);
+            }
+            "-o" | "--output" if command == "serve" => {
+                return Err(
+                    "serve has no -o: it writes to a folder of its own, never to the site's output".into(),
+                );
+            }
             "-o" | "--output" => output = Some(PathBuf::from(args.next().ok_or("-o: no directory given")?)),
             "--config" => config = Some(PathBuf::from(args.next().ok_or("--config: no file given")?)),
             "-j" | "--jobs" => {
@@ -95,19 +110,22 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
         }
     }
     let dir = dir.unwrap_or_else(|| ".".into());
-    let open = || {
-        let trust = match !sandbox && trusted(&record_path()?, &dir)? {
+    let trust = || {
+        Ok::<_, String>(match !sandbox && trusted(&record_path()?, &dir)? {
             true => Trust::Trusted,
             false => Trust::Untrusted,
-        };
-        let options = Options {
-            // (a preview's -o is its page's file)
-            output: output.clone().filter(|_| command != "preview"),
-            cache: None,
-            config: config.clone(),
-            jobs,
-            ..Options::default()
-        };
+        })
+    };
+    let options = Options {
+        // (a preview's -o is its page's file)
+        output: output.clone().filter(|_| command != "preview"),
+        cache: None,
+        config,
+        jobs,
+        ..Options::default()
+    };
+    let open = || {
+        let (trust, options) = (trust()?, options.clone());
         let site = Site::open(&dir, trust, options).map_err(|e| e.to_string())?;
         Ok::<_, String>((site, trust))
     };
@@ -119,12 +137,9 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
                 eprintln!("para: warning: {w}");
             }
             let s = built.map_err(|e| e.to_string())?;
-            let mode = format!("{trust:?}").to_lowercase();
-            eprintln!(
-                "{mode}: read {}, rendered {}, wrote {}; search wrote {}; images made {}, copied {}",
-                s.read, s.render, s.write, s.search, s.resized, s.derivatives
-            );
+            eprintln!("{}", built_line(trust, &s));
         }
+        "serve" => serve::serve(&dir, trust()?, options.clone(), port)?,
         "check" => {
             let site = open()?.0;
             let faults = match all {
@@ -160,6 +175,15 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
         _ => return Err(format!("{command:?}: not a command\n{USAGE}")),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// What a build did, in a line.
+fn built_line(trust: Trust, s: &Stats) -> String {
+    let mode = format!("{trust:?}").to_lowercase();
+    format!(
+        "{mode}: read {}, rendered {}, wrote {}; search wrote {}; images made {}, copied {}",
+        s.read, s.render, s.write, s.search, s.resized, s.derivatives
+    )
 }
 
 /// What `para check` says last, as `build` says its counts.
