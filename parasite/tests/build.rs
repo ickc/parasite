@@ -844,7 +844,8 @@ fn notebooks_media_and_drafts() {
         "nbformat": 4, "nbformat_minor": 5, "metadata": {},
         "cells": [
             {"cell_type": "raw", "metadata": {}, "source": "---\ntitle: Notebook\ndate: 2000-04-01\n---"},
-            {"cell_type": "markdown", "metadata": {}, "source": "A \"quoted\" word.[^n]\n\n[^n]: The cell's note."},
+            {"cell_type": "markdown", "metadata": {}, "source": "A \"quoted\" word.[^n] Defined below,[^far] a [link][r].\n\n[^n]: The cell's note."},
+            {"cell_type": "markdown", "metadata": {}, "source": ["[^far]: Another cell's.\n", "\n", "[r]: https://example.org/r\n"]},
             {"cell_type": "code", "execution_count": 1, "metadata": {}, "source": "print(1)", "outputs": [
                 {"output_type": "execute_result", "execution_count": 1, "metadata": {},
                  "data": {"text/html": "<table><tr><td>cellvalue</td></tr></table>", "text/plain": "x"}},
@@ -853,6 +854,7 @@ fn notebooks_media_and_drafts() {
         ]
     });
     fs::write(site.join("posts/c/nb.ipynb"), nb.to_string()).unwrap();
+    let written = nb.to_string();
 
     let mut site = f.open(Trust::Untrusted).unwrap();
     site.build().unwrap();
@@ -896,6 +898,16 @@ fn notebooks_media_and_drafts() {
     assert!(
         nb.contains(r##"href="#fn1""##) && nb.contains("The cell’s note."),
         "{nb}"
+    );
+    // as one document: what another cell defines; the file as it was
+    assert!(
+        nb.contains(r##"href="#fn2""##) && nb.contains("Another cell’s."),
+        "{nb}"
+    );
+    assert!(nb.contains(r#"<a href="https://example.org/r">link</a>"#), "{nb}");
+    assert_eq!(
+        fs::read_to_string(f.site().join("posts/c/nb.ipynb")).unwrap(),
+        written
     );
     let img = fs::read_dir(out.join("c/nb")).unwrap().filter_map(|e| {
         let n = e.unwrap().file_name().into_string().unwrap();

@@ -2,12 +2,209 @@
 //! them is ever run. What pannb (`ickc/pannb`) did to them in the Python
 //! generator, built in, and their images.
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
 use base64::Engine as _;
+use pandadown::{Extension, Extensions, SpanKind};
 use panir::Block;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use crate::{Document, Result};
+
+/// The extensions of pandoc's `ipynb` that are on (`pandoc
+/// --list-extensions=ipynb`), those of its Markdown cells.
+const CELLS: Extensions = {
+    use Extension::*;
+    Extensions::of(&[
+        AllSymbolsEscapable,
+        AutoIdentifiers,
+        AutolinkBareUris,
+        BacktickCodeBlocks,
+        FencedCodeBlocks,
+        GfmAutoIdentifiers,
+        IntrawordUnderscores,
+        ListsWithoutPrecedingBlankline,
+        PipeTables,
+        RawHtml,
+        ShortcutReferenceLinks,
+        SpaceInAtxHeader,
+        Strikeout,
+        TaskLists,
+        TexMathDollars,
+    ])
+    .pfm()
+};
+
+/// What pandadown reads the cells with, for the reader `from` (`ipynb` and
+/// its extensions); none for another reader, and for one that keeps the
+/// cells as they are.
+fn extensions(from: &str) -> Option<Extensions> {
+    let mut rest = from
+        .strip_prefix("pandoc:")
+        .unwrap_or(from)
+        .strip_prefix("ipynb")?;
+    let mut extensions = CELLS;
+    while let Some(on) = rest.chars().next() {
+        let name = rest.strip_prefix(['+', '-'])?;
+        let end = name.find(['+', '-']).unwrap_or(name.len());
+        extensions = match (Extension::from_name(&name[..end]), on) {
+            (Some(e), '+') => extensions.with(e),
+            (Some(e), _) => extensions.without(e),
+            (None, '+') if &name[..end] == "raw_markdown" => return None,
+            (None, _) => extensions,
+        };
+        rest = &name[end..];
+    }
+    Some(extensions)
+}
+
+/// A notebook's text as far as [`one_document`] reads it: a cell's source
+/// where it is in it, all else passed over.
+#[derive(Deserialize)]
+struct Cells<'a> {
+    #[serde(borrow)]
+    cells: Vec<Cell<'a>>,
+}
+
+#[derive(Deserialize)]
+struct Cell<'a> {
+    #[serde(borrow)]
+    cell_type: Cow<'a, str>,
+    #[serde(borrow)]
+    source: &'a RawValue,
+}
+
+/// The text of a notebook's `source` or output: a string, or its lines.
+fn text(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Array(lines) => lines.iter().filter_map(|l| l.as_str()).collect(),
+        v => v.as_str().unwrap_or_default().to_string(),
+    }
+}
+
+/// The notebook `source` for the reader `from`, its Markdown cells one
+/// document for footnotes and link references: pandoc reads each cell
+/// alone, so each is given, at its end, the definitions it uses from other
+/// cells (DESIGN, "Notebooks"). Of a label defined twice the last
+/// definition holds, as in pandoc's Markdown. A notebook with nothing to
+/// give is returned as it is.
+pub(crate) fn one_document<'a>(source: &'a [u8], from: &str) -> Cow<'a, [u8]> {
+    // (without a definition in it, nothing is parsed)
+    let defines = source.windows(2).any(|w| w == b"]:");
+    let shared = || share(std::str::from_utf8(source).ok()?, extensions(from)?);
+    match defines.then(shared).flatten() {
+        Some(text) => Cow::Owned(text.into_bytes()),
+        None => Cow::Borrowed(source),
+    }
+}
+
+/// [`one_document`]'s notebook, if a cell of it lacks a definition. (One
+/// that is no notebook is left to pandoc, which says why.)
+fn share(notebook: &str, extensions: Extensions) -> Option<String> {
+    let cells = serde_json::from_str::<Cells>(notebook).ok()?.cells;
+    let cells: Vec<(&RawValue, String)> = (cells.iter())
+        .filter(|c| c.cell_type == "markdown")
+        .map(|c| Some((c.source, text(&serde_json::from_str(c.source.get()).ok()?))))
+        .collect::<Option<_>>()?;
+    // the cells one after another, each a fragment
+    let mut options = pandadown::Options::new(extensions);
+    let (mut all, mut line, mut starts) = (String::new(), 1, Vec::new());
+    for (_, text) in &cells {
+        starts.push(all.len());
+        all += &text.replace("\r\n", "\n").replace('\r', "\n");
+        all += "\n";
+        let next = line + all[starts[starts.len() - 1]..].matches('\n').count();
+        options.fragments.push((line, next - 1));
+        line = next;
+    }
+    starts.push(all.len());
+    // the definitions, and where each label is used, in order. (The text of
+    // a link counts as a label, as it is one in `[text]` and `[text][]`; a
+    // definition given in vain does nothing.)
+    let (mut definitions, mut uses) = (HashMap::new(), Vec::new());
+    let label = |text: &str| {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let kinds = |k| {
+        use SpanKind::*;
+        matches!(
+            k,
+            FootnoteDefinition | FootnoteReference | LinkDefinition | LinkLabel | LinkText
+        )
+    };
+    for span in pandadown::source_spans_where(&all, &options, kinds) {
+        let text = &all[span.range.clone()];
+        let defined = text.split_once("]:").map_or("", |t| t.0);
+        // (a note's label as it is, a link's in any case and spacing)
+        match span.kind {
+            SpanKind::FootnoteDefinition => {
+                definitions.insert(defined.to_string(), span.range);
+            }
+            SpanKind::LinkDefinition => {
+                definitions.insert(label(defined), span.range);
+            }
+            SpanKind::FootnoteReference => {
+                uses.push((span.range.start, text.trim_end_matches(']').to_string()));
+            }
+            _ => uses.push((span.range.start, format!("[{}", label(text)))),
+        }
+    }
+    let used = |r: &Range<usize>| {
+        let at = |p| uses.partition_point(|u| u.0 < p);
+        uses[at(r.start)..at(r.end)].iter().map(|u| &u.1)
+    };
+    let (mut out, mut done) = (String::new(), 0);
+    for ((raw, text), at) in cells.iter().zip(starts.windows(2)) {
+        let cell = at[0]..at[1];
+        let mut wanted: Vec<&String> = used(&cell).collect();
+        let mut given = BTreeMap::new();
+        while let Some(label) = wanted.pop() {
+            if let Some(d) = definitions.get(label)
+                && !cell.contains(&d.start)
+                && given.insert(d.start, d).is_none()
+            {
+                // (a note's text has references of its own)
+                wanted.extend(used(d));
+            }
+        }
+        if !given.is_empty() {
+            let given: String = (given.values())
+                .map(|d| format!("\n\n{}", definition(&all, d)))
+                .collect();
+            let from = raw.get().as_ptr() as usize - notebook.as_ptr() as usize;
+            out += &notebook[done..from];
+            out += &serde_json::Value::from(format!("{text}{given}\n")).to_string();
+            done = from + raw.get().len();
+        }
+    }
+    (done > 0).then(|| out + &notebook[done..])
+}
+
+/// The definition at `at` in `text`, taken out of the list or the quote it
+/// is in: its later lines without what stands before its first.
+fn definition(text: &str, at: &Range<usize>) -> String {
+    let before = text[..at.start].rsplit('\n').next().unwrap_or_default();
+    let mut depth = before.chars().count();
+    // (up to three spaces are no list's)
+    if depth < 4 && before.trim().is_empty() {
+        depth = 0;
+    }
+    let mut lines = text[at.clone()].trim_end().split('\n');
+    let mut out = lines.next().unwrap_or_default().to_string();
+    for line in lines {
+        let marks = line.chars().take(depth);
+        let marks = marks.take_while(|c| matches!(c, ' ' | '\t' | '>')).count();
+        out += "\n";
+        out += &line[marks..];
+    }
+    out
+}
 
 /// The images of a notebook's outputs, by the names pandoc's reader gives
 /// them: the SHA-1 of their bytes and their type's extension.
@@ -20,10 +217,7 @@ pub(crate) fn images(source: &[u8]) -> BTreeMap<String, Vec<u8>> {
     let outputs = outputs.flat_map(|c| c["outputs"].as_array().into_iter().flatten());
     for data in outputs.filter_map(|o| o["data"].as_object()) {
         for (mime, value) in data {
-            let text = match value {
-                serde_json::Value::Array(lines) => lines.iter().filter_map(|l| l.as_str()).collect(),
-                v => v.as_str().unwrap_or_default().to_string(),
-            };
+            let text = text(value);
             let bytes = match mime.as_str() {
                 "image/svg+xml" => Some(text.into_bytes()),
                 "image/png" | "image/jpeg" | "image/gif" | "application/pdf" => {
@@ -235,5 +429,141 @@ mod tests {
             html,
             "a <span class=\"ansi-white\">B</span>[x] <span class=\"ansi-red ansi-bold\">C</span><span class=\"ansi-red ansi-bold\">d</span> &lt;e&gt;"
         );
+    }
+    /// A notebook of Markdown cells.
+    fn notebook(cells: &[&str]) -> String {
+        let cells = cells
+            .iter()
+            .map(|c| serde_json::json!({"cell_type": "markdown", "metadata": {}, "source": c}));
+        let cells: Vec<_> = cells.collect();
+        serde_json::json!({"nbformat": 4, "nbformat_minor": 4, "metadata": {}, "cells": cells}).to_string()
+    }
+
+    /// The blocks of a notebook's cells as pandoc reads them, one after
+    /// another.
+    #[cfg(feature = "libpandoc")]
+    fn blocks(notebook: &str, from: &str) -> Vec<panir::Block> {
+        use crate::engine::{Engine, Libpandoc, Reader};
+        let pandoc = Libpandoc::new(vec![".".into()], [].into_iter(), Default::default()).unwrap();
+        let text = super::one_document(notebook.as_bytes(), from);
+        let doc = pandoc.read(&text, &Reader::plain(from), crate::Trust::Trusted);
+        let cells = doc.unwrap().blocks.into_iter().flat_map(|b| match b {
+            panir::Block::Div(d) => d.content,
+            b => vec![b],
+        });
+        // (the comment `as_one_document` puts between cells)
+        cells
+            .filter(|b| !matches!(b, panir::Block::RawBlock(r) if r.text.trim() == "<!-- -->"))
+            .collect()
+    }
+
+    /// The cells of a notebook read as their text joined is, by the same
+    /// pandoc Markdown. (Between them a comment, so that one cell's list or
+    /// indented code does not go on in the next: cells stay apart.)
+    #[cfg(feature = "libpandoc")]
+    #[test]
+    fn as_one_document() {
+        let books: &[&[&str]] = &[
+            // defined after and before; every form; a note twice
+            &[
+                "Text[^a], [link][r], [r], [R][] and ![pic][img].",
+                "Again[^a]. [Of  two\nwords][my   Ref]",
+                "[^a]: The *note*.\n\n[r]: https://example.org/ \"T\"\n[My ref]: </a b>\n  'title'",
+                "[img]: pic.png",
+                "After: [r] and[^a].",
+            ],
+            // twice: the last holds, over a cell's own too
+            &[
+                "[r][] own[^a].\n\n[r]: /first\n\n[^a]: First.",
+                "[r]: /second\n\n[^a]: Second.",
+                "[r]: /third\n\n[^a]: Third.\n\nX[^a] [r].",
+            ],
+            // a note's own references, its paragraphs, code and heading
+            &[
+                "One[^long]. Two[^long].",
+                "[^long]: See [r] and *more*\nlazily.\n\n    A paragraph.\n\n        code [r]\n\n    ```\n    fenced\n\n    [r]: /no\n    ```\n\n    - a list\n\n    ## In the note\n\nAfter it.",
+                "[r]: /r",
+            ],
+            // definitions in a quote and in a list
+            &[
+                "A[^q] B[^l] [q] [l]",
+                "> [^q]: Quoted\n> note\n>\n>     its second\n>\n> [q]: /q",
+                "- item\n\n    [^l]: Listed\n\n        its second\n\n    [l]: /l\n\nEnd.",
+                "  [^i]: Indented\n\n    its second",
+                "C[^i]",
+            ],
+            // code defines nothing and uses nothing; nor does what is escaped
+            &[
+                "[r] A[^a] `[u]` \\[u]",
+                "```\n[r]: /no\n[^a]: No.\n```\n\n    [r]: /no",
+                "Para\n[r]: /no",
+                "[u]: /u",
+            ],
+            // ends that could take in what is added
+            &[
+                "- item [r]\n- two[^a]",
+                "> quote[^a]",
+                "| a |\n|---|\n| [r] |",
+                "    code\n\n[r]",
+                "# Head [r]",
+                "[r]\n---",
+                "[r]: /r\n\n[^a]: A.",
+            ],
+            // links alone
+            &["[r] [x][R]", "[r]: /first", "> [r]: <> 'T'", "[r]"],
+            // a label's case: a link's in any, a note's as it is
+            &["[LINK] N[^A]", "[link]: /l\n\n[^a]: Lower."],
+        ];
+        for from in [
+            crate::IPYNB,
+            "ipynb",
+            "ipynb+footnotes-shortcut_reference_links",
+            "pandoc:ipynb+footnotes+fenced_divs+link_attributes+citations",
+        ] {
+            // (with footnotes off pandoc takes `[^a]: Two words.` for a link
+            // to `Two words.`, which pandadown does not)
+            let notes = from.contains("+footnotes");
+            for cells in books.iter().filter(|b| notes || !b.concat().contains("[^")) {
+                let one = blocks(&notebook(&[&cells.join("\n\n<!-- -->\n\n")]), from);
+                assert_eq!(blocks(&notebook(cells), from), one, "{from}: {cells:?}");
+            }
+        }
+        // on purpose not as joined: a fence left open ends with its cell
+        let open = notebook(&[
+            "```\nopen",
+            "[r] A[^a]",
+            "```\n[r]: /no\n```",
+            "[r]: /r\n\n[^a]: A.",
+        ]);
+        let open = format!("{:?}", blocks(&open, crate::IPYNB));
+        assert!(open.contains("\"/r\"") && open.contains("Note("), "{open}");
+    }
+
+    /// Only the sources that lack a definition are changed, whatever their
+    /// form, and nothing for a reader that would not read it.
+    #[test]
+    fn a_notebook_changed_only_where_it_lacks_a_definition() {
+        let one = |text: &str, from: &str| {
+            String::from_utf8(super::one_document(text.as_bytes(), from).into_owned()).unwrap()
+        };
+        let book = "{ \"cells\": [\n {\"cell_type\":\"markdown\", \"metadata\": {\"z\":1.50, \"a\":2}, \"source\": [\"A[^a]\\n\", \"[r]\"], \"attachments\": {}},\n {\"cell_type\":\"code\", \"source\":\"x[r]: 1\", \"outputs\":[{\"text\": \"[r]: /out\"}]},\n {\"source\": \"[^a]: \\u004eote.  Text\\r\\n\\r\\n[r]: /r\", \"cell_type\":\"markdown\"}], \"nbformat\":4 }";
+        let given = book.replace(
+            "[\"A[^a]\\n\", \"[r]\"]",
+            "\"A[^a]\\n[r]\\n\\n[^a]: Note.  Text\\n\\n[r]: /r\\n\"",
+        );
+        assert_eq!(one(book, crate::IPYNB), given);
+        // footnotes off: the link's alone
+        let links = given.replace("[^a]: Note.  Text\\n\\n[r]", "[r]");
+        assert_eq!(one(book, "ipynb"), links);
+        for from in ["ipynb+raw_markdown", "markdown"] {
+            assert_eq!(one(book, from), book, "{from}");
+        }
+        for same in [
+            notebook(&["A[^a]\n\n[^a]: Here.", "[u] and [^u]", "[r]: /unused"]),
+            "{\"cells\": \"]:\"}".into(),
+            "not JSON ]:".into(),
+        ] {
+            assert_eq!(one(&same, crate::IPYNB), same);
+        }
     }
 }

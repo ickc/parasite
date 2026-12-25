@@ -253,7 +253,7 @@ const MATHJAX: &str = "assets/js/mathjax-config.js";
 const ROBOTS: &str = "robots.txt";
 /// The cache's layout and what a read keeps: a new one reads everything
 /// again.
-const CACHE: &str = "m3m";
+const CACHE: &str = "m3n";
 /// A folder's metadata, under each of its pages' (Quarto's).
 const FOLDER: &str = "_metadata.yml";
 /// The reader of every source but notebooks.
@@ -268,7 +268,7 @@ fn own_reader(from: &str) -> bool {
 
 /// The reader of notebooks: pandoc's, its Markdown cells with the two
 /// extensions pandoc's Markdown has on and its `ipynb` reader off (curly
-/// quotes, footnotes within a cell).
+/// quotes, footnotes).
 const IPYNB: &str = "ipynb+smart+footnotes";
 /// A profile's file that is the page itself (`a/b.md` at `a/b.html`).
 const STEM_HTML: &str = "{stem}.html";
@@ -1984,7 +1984,7 @@ impl Site {
         let mut reader = self.reader_of(path);
         let ipynb = path.ends_with(".ipynb");
         let text = if ipynb {
-            bytes.into()
+            notebook::one_document(bytes, &reader.format)
         } else {
             quarto::controls(quarto::fences(bytes))
         };

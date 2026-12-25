@@ -58,5 +58,6 @@ ext = [".md", ".ipynb"]
 ```
 
 It is shown as it was saved: nothing in it is run. Its front matter is a first
-raw cell, as Jupytext writes it. Code is left out unless the site says
+raw cell, as Jupytext writes it. A footnote or a link reference
+(`[text][label]`) may be defined in any of its Markdown cells. Code is left out unless the site says
 `keep-inputs = true` under `[read.ipynb]`.

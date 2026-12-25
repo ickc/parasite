@@ -20,7 +20,8 @@ libpandoc = { git = "https://github.com/ickc/libpandoc-rs", rev = "f0ede6a771fce
 # for DEP_PANDOC_RPATH in the build scripts (Cargo passes it only to a
 # package depending on the `links` crate itself)
 libpandoc-sys = { git = "https://github.com/ickc/libpandoc-rs", rev = "f0ede6a771fce0b17c4ed8a588b58a854303e955" }
-# the same panir as libpandoc-rs's
+# the same pandadown and panir as libpandoc-rs's
+pandadown = { git = "https://github.com/ickc/pandadown", rev = "9a510844e511952f61dc12c1175c50e5e3491f07" }
 panir = { git = "https://github.com/ickc/panir", rev = "bc3c8bfa9e43809e33b6cde6dbc8aa209dfb44cb" }
 
 # libpandoc.wasm (60 MB) compiles in about 20 s optimised, minutes not
