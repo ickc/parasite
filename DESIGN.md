@@ -379,9 +379,28 @@ trait Engine: Send + Sync {
 }
 ```
 
-libpandoc-rs is the first and, for now, the only one. A lighter engine
-(pandadown, for a phone) and libpandoc.wasm in a web view are the reason
-for the trait; nothing is built for them yet.
+libpandoc-rs is the first and `para`'s own. A lighter engine (pandadown, for
+a phone) is not built.
+
+**libpandoc.wasm in a web view** (`webview.rs`, the `webview` feature) is for
+an application that must not carry pandoc: para stays in its process and
+each read or write is a call to a page, through a `Broker`, a queue the
+host's page takes calls from and answers into.
+
+- **One call at a time**, the next once the page answered, though the page
+  asks for more meanwhile (it has to, to hear that a call is given up): a
+  call's limit then counts its own run, and the order is the broker's.
+- **What someone waits for goes first.** A build puts a call a thread in the
+  queue, and a preview is two calls at least. The host runs a preview, or a
+  site's opening, in `Broker::first`: its calls go before all others, which
+  wait until it ends, so a build delays it by the one call that runs. That
+  one is not stopped. Between two of these a waiting call has its turn, so
+  that a build ends however often someone types
+  (`what_someone_waits_for_goes_first`). `first` goes by the calling thread:
+  `Site::preview` and `Site::open` call the engine on it alone.
+- **No page** is said when none took or answered a call for `start`, not when
+  a call waited that long: behind a big build's others it may
+  (`a_long_queue_is_no_page_gone`).
 
 ## Profiles, templates, themes
 
