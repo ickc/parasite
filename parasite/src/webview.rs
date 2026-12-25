@@ -21,8 +21,12 @@
 //! by the page and not answered within the limit ([`Broker::new`]'s
 //! `limit`) fails, in words, and the page is told to stop it (its next
 //! `next` is a cancel: it ends the worker running it and starts another); a
-//! call no page takes within `start` (the page not loaded, or gone) fails
-//! too.
+//! call that waits while no page takes or answers any for `start` (the page
+//! not loaded, or gone) fails too.
+//!
+//! **The order.** The page is given a call at a time, the next once it
+//! answered, so that a call's limit counts its own run only. The calls made
+//! in [`Broker::first`] (a preview's) go before the others (a build's).
 //!
 //! **What pandoc reads.** The page has no files of its own: pandoc's reads
 //! (a template and its partials, a Lua filter, a bibliography, an included
@@ -34,6 +38,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
+use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -250,18 +255,57 @@ pub struct Broker {
     wake: Condvar,
     /// How long a call taken by the page may take.
     limit: Duration,
-    /// How long a call may wait for a page to take it.
+    /// How long a call may wait with no sign of a page: none taken, none
+    /// answered.
     start: Duration,
 }
 
 #[derive(Default)]
 struct State {
     ids: u64,
-    /// Calls no page took yet, and calls given up whose page is to stop.
+    /// Calls no page took yet: those of [`Broker::first`], and the others.
+    ahead: VecDeque<u64>,
     queue: VecDeque<u64>,
+    /// Calls given up whose page is to stop.
     cancels: VecDeque<u64>,
+    /// The call the page runs.
+    running: Option<u64>,
+    /// When a page last took a call or answered one.
+    seen: Option<Instant>,
+    /// The threads in [`Broker::first`]: `queue` waits while there is one.
+    first: Vec<ThreadId>,
+    /// The next call is `queue`'s all the same: one between two `first`s,
+    /// so that they cannot hold it for ever.
+    turn: bool,
     calls: HashMap<u64, Live>,
     blobs: HashMap<String, Arc<Vec<u8>>>,
+}
+
+impl State {
+    /// The message of the call to run now, if the page is free for one.
+    fn take(&mut self) -> Option<Vec<u8>> {
+        while self.running.is_none() {
+            let id = if std::mem::take(&mut self.turn) && !self.queue.is_empty() {
+                self.queue.pop_front()
+            } else if !self.ahead.is_empty() {
+                self.ahead.pop_front()
+            } else if self.first.is_empty() {
+                self.queue.pop_front()
+            } else {
+                None
+            }?;
+            // (one given up is not in `calls`)
+            if let Some(live) = self.calls.get_mut(&id)
+                && let Some(message) = live.message.take()
+            {
+                let _ = live.to_caller.send(Event::Taken);
+                self.running = Some(id);
+                self.seen = Some(Instant::now());
+                return Some(message);
+            }
+        }
+        None
+    }
 }
 
 struct Live {
@@ -326,7 +370,7 @@ pub fn unframe(bytes: &[u8]) -> Option<(Value, &[u8])> {
 
 impl Broker {
     /// A broker whose calls may take `limit` once the page took them, and
-    /// wait `start` for a page to take them.
+    /// wait `start` with no page taking or answering any.
     pub fn new(limit: Duration, start: Duration) -> Arc<Broker> {
         Arc::new(Broker {
             state: Mutex::new(State::default()),
@@ -336,8 +380,8 @@ impl Broker {
         })
     }
 
-    /// The page's next message (a call, or a cancel), waiting `wait` at
-    /// most for one: `None` then.
+    /// The page's next message (a call, once it answered the last, or a
+    /// cancel), waiting `wait` at most for one: `None` then.
     pub fn next(&self, wait: Duration) -> Option<Vec<u8>> {
         let until = Instant::now() + wait;
         let mut s = lock(&self.state);
@@ -345,13 +389,8 @@ impl Broker {
             if let Some(id) = s.cancels.pop_front() {
                 return Some(frame(&json!({"cancel": id}), b""));
             }
-            while let Some(id) = s.queue.pop_front() {
-                if let Some(live) = s.calls.get_mut(&id)
-                    && let Some(message) = live.message.take()
-                {
-                    let _ = live.to_caller.send(Event::Taken);
-                    return Some(message);
-                }
+            if let Some(message) = s.take() {
+                return Some(message);
             }
             let now = Instant::now();
             if now >= until {
@@ -368,9 +407,40 @@ impl Broker {
     /// The page's answer to call `id` (a frame); one to a call given up is
     /// dropped.
     pub fn answer(&self, id: u64, answer: Vec<u8>) {
-        if let Some(live) = lock(&self.state).calls.get(&id) {
+        let mut s = lock(&self.state);
+        if let Some(live) = s.calls.get(&id) {
             let _ = live.to_caller.send(Event::Answer(answer));
         }
+        if s.running == Some(id) {
+            s.running = None;
+            s.seen = Some(Instant::now());
+        }
+        drop(s);
+        self.wake.notify_all();
+    }
+
+    /// Runs `f`, the calls it makes on this thread going before all others,
+    /// which wait until it ends: for what someone waits for
+    /// ([`crate::Site::preview`], [`crate::Site::open`]), so that a build
+    /// meanwhile delays it by the one call that runs. Between two of these a
+    /// waiting call has its turn.
+    pub fn first<T>(&self, f: impl FnOnce() -> T) -> T {
+        struct End<'a>(&'a Broker, ThreadId);
+        impl Drop for End<'_> {
+            fn drop(&mut self) {
+                let mut s = lock(&self.0.state);
+                if let Some(i) = s.first.iter().position(|t| *t == self.1) {
+                    s.first.swap_remove(i);
+                }
+                s.turn = s.first.is_empty() && !s.queue.is_empty();
+                drop(s);
+                self.0.wake.notify_all();
+            }
+        }
+        let me = thread::current().id();
+        lock(&self.state).first.push(me);
+        let _end = End(self, me);
+        f()
     }
 
     /// Para's step `index` of call `id` on `doc` (pandoc's JSON), run by
@@ -496,7 +566,10 @@ impl Bridge for Broker {
                     to_caller: tx,
                 },
             );
-            s.queue.push_back(id);
+            match s.first.contains(&thread::current().id()) {
+                true => s.ahead.push_back(id),
+                false => s.queue.push_back(id),
+            }
             id
         };
         self.wake.notify_all();
@@ -505,7 +578,8 @@ impl Bridge for Broker {
         let outcome = loop {
             let until = match taken {
                 Some(t) => t + self.limit,
-                None => begun + self.start,
+                // (it may wait long behind others, a big build's)
+                None => lock(&self.state).seen.map_or(begun, |s| s.max(begun)) + self.start,
             };
             match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
                 Ok(Event::Taken) => taken = Some(Instant::now()),
@@ -514,6 +588,10 @@ impl Bridge for Broker {
                 }
                 Ok(Event::Answer(bytes)) => break Ok(bytes),
                 Err(_) => {
+                    let moved = |s: Instant| s + self.start > Instant::now();
+                    if taken.is_none() && lock(&self.state).seen.is_some_and(moved) {
+                        continue;
+                    }
                     break Err(match taken {
                         Some(_) => format!(
                             "pandoc in the web view gave no answer in {} s",
@@ -530,7 +608,9 @@ impl Bridge for Broker {
         {
             let mut s = lock(&self.state);
             s.calls.remove(&id);
-            if outcome.is_err() && taken.is_some() {
+            if s.running == Some(id) {
+                // (given up: told first to stop it, then given the next)
+                s.running = None;
                 s.cancels.push_back(id);
             }
         }
@@ -634,5 +714,115 @@ mod tests {
             .call(Request::Query(json!({"query": "version"})), &mut no_host)
             .unwrap_err();
         assert!(e.0.contains("took the call"), "{e}");
+    }
+
+    /// The version asked, on a thread of its own, once `n` calls wait.
+    fn ask(broker: &Arc<Broker>, n: usize) -> thread::JoinHandle<Result<Vec<u8>>> {
+        let b = broker.clone();
+        let asked = thread::spawn(move || b.call(Request::Query(json!({})), &mut no_host));
+        while lock(&broker.state).queue.len() < n {
+            thread::sleep(Duration::from_millis(1));
+        }
+        asked
+    }
+
+    /// The page's next call, if there is one for it now.
+    fn taken(broker: &Broker) -> Option<u64> {
+        let m = broker.next(Duration::ZERO)?;
+        unframe(&m).unwrap().0["id"].as_u64()
+    }
+
+    fn done(broker: &Broker, id: u64) {
+        broker.answer(id, frame(&json!({"ok": true}), b""));
+    }
+
+    /// A page that asks for more is given a call only once it answered the
+    /// last; the calls of `first` go before those that waited longer, with
+    /// none of these between them; and between two `first`s one of these
+    /// has its turn.
+    #[test]
+    fn what_someone_waits_for_goes_first() {
+        let secs = Duration::from_secs(20);
+        let broker = Broker::new(secs, secs);
+        // a build's calls: 1 to 4
+        let mut build: Vec<_> = (1..=4).map(|n| ask(&broker, n)).collect();
+        assert_eq!(taken(&broker), Some(1));
+        assert_eq!(taken(&broker), None, "one at a time");
+        // two previews of two calls, one after the other: 5 and 6, 7 and 8
+        let (go, gone) = mpsc::channel::<()>();
+        let b = broker.clone();
+        let previews = thread::spawn(move || {
+            for _ in 0..2 {
+                b.first(|| {
+                    for _ in 0..2 {
+                        b.call(Request::Query(json!({})), &mut no_host).unwrap();
+                        gone.recv().unwrap();
+                    }
+                });
+            }
+        });
+        let waits = || {
+            while lock(&broker.state).ahead.is_empty() {
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        waits();
+        done(&broker, 1);
+        assert_eq!(taken(&broker), Some(5));
+        done(&broker, 5);
+        assert_eq!(taken(&broker), None, "the preview is not done");
+        go.send(()).unwrap();
+        waits();
+        assert_eq!(taken(&broker), Some(6));
+        done(&broker, 6);
+        go.send(()).unwrap();
+        waits();
+        assert_eq!(taken(&broker), Some(2), "the build's turn");
+        done(&broker, 2);
+        for id in [7, 8] {
+            waits();
+            assert_eq!(taken(&broker), Some(id));
+            done(&broker, id);
+            go.send(()).unwrap();
+        }
+        previews.join().unwrap();
+        for id in [3, 4] {
+            assert_eq!(taken(&broker), Some(id));
+            done(&broker, id);
+        }
+        for b in build.drain(..) {
+            b.join().unwrap().unwrap();
+        }
+    }
+
+    /// A build's calls wait far longer than `start` and `limit` behind one
+    /// another: none fails while the page works.
+    #[test]
+    fn a_long_queue_is_no_page_gone() {
+        let broker = Broker::new(Duration::from_secs(1), Duration::from_secs(1));
+        let calls: Vec<_> = (1..=25).map(|n| ask(&broker, n)).collect();
+        for _ in 0..25 {
+            let id = taken(&broker).unwrap();
+            thread::sleep(Duration::from_millis(100));
+            done(&broker, id);
+        }
+        for c in calls {
+            c.join().unwrap().unwrap();
+        }
+    }
+
+    /// A call given up: the page is told to stop it, then has the next.
+    #[test]
+    fn the_next_call_after_one_given_up() {
+        let broker = Broker::new(Duration::from_millis(100), Duration::from_secs(20));
+        let slow = ask(&broker, 1);
+        assert_eq!(taken(&broker), Some(1));
+        let next = ask(&broker, 1);
+        assert!(slow.join().unwrap().is_err());
+        let cancel = broker.next(Duration::ZERO).unwrap();
+        assert_eq!(unframe(&cancel).unwrap().0, json!({"cancel": 1}));
+        assert_eq!(taken(&broker), Some(2));
+        done(&broker, 2);
+        next.join().unwrap().unwrap();
     }
 }
