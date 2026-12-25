@@ -683,7 +683,7 @@ inside a heading, a link, a callout or a table, links inside each, each
 syntax-highlighting token on its background, a listing's cards, the tags' overview, a post's
 tags, a wide code block, listings as a list, a table and by a template, an
 announcement, an abstract, a bibliography, a notebook's coloured output,
-a gallery) with each built-in theme, and runs axe-core (WCAG 2 A and AA) in
+a gallery, the post graph) with each built-in theme, and runs axe-core (WCAG 2 A and AA) in
 Playwright's Chromium, in its container with no network, in light and in
 dark, and Tabs through every focus stop checking for an outline or a
 shadow; more built pages may be given as arguments.
@@ -707,6 +707,11 @@ shadow; more built pages may be given as arguments.
   lightbox opens on Enter, goes to the next picture by the arrow key,
   passes axe while open, and closes on Escape with the focus back in the
   gallery.
+- A page with the graph's card: axe with its lists open, in the margin and
+  at the end of the article, and in its dialog; no dot is a Tab stop (the
+  lists are the same posts), pointing at one names it and a click opens its
+  post; the enlarge button works while the card is folded, and the focus
+  comes back to it. The graph's page is checked as a page.
 - A deck is not in the fixture; it is checked as a built page given to the run.
 - Not in `scripts/ci-local` nor in CI: it needs podman, Playwright's image
   and the network once.
@@ -868,8 +873,9 @@ only; untrusted, inside the site); not there, it is the page's error.
 - **Each picture** is a link to it holding it: `alt` its file's name made
   readable (no extension, `-` and `_` as spaces: `2024-05_beach.jpg` is
   "2024 05 beach"), `loading="lazy"`, and on the link its size
-  (`data-pswp-width`, `-height`, read from its header by the `imagesize`
-  crate, no decoding) for the lightbox. No caption file is read: no site
+  as shown (`data-pswp-width`, `-height`, read from its header by
+  `pixels::size`, as the picture's own `width` and `height` are: "Images")
+  for the lightbox. No caption file is read: no site
   has needed one ("Later").
 - **The pictures are copied as media are** ("Media"): in a `[media]`
   directory at their place, once however many pages show them; in a
@@ -1387,6 +1393,10 @@ neither.
 - **The server is by hand**, 400 lines on the standard library: `tiny_http`
   had its last release in 2022 and bounds neither a request's head nor its
   time, and the maintained ones bring an async runtime. `notify` watches.
+- **Memory.** An untrusted site keeps one sandboxed pandoc ready per thread:
+  on 32 threads, a site of 30 pages after 100 edits took 2.3 GB, 1.5 GB with
+  `-j 4` and 0.5 GB with `-j 1`, an edit as fast in all three (one page is
+  rendered); trusted, 0.5 GB. It levels off.
 - **Tested in browsers** by `scripts/serve/run` (WebKit and Chromium; not in
   CI: it needs podman).
 
@@ -1566,7 +1576,6 @@ What is not built yet, one line each, with why it waits.
 - The `para` theme: a listing's grid and its images, its sort and filter controls, `max-items`, a category box; `auto` by glob; collapse levels; breadcrumbs; a margin column (shown inline); callouts' `icon`; the bar's right side; a page's own date format.
 - reveal.js beyond pandoc's writer: Quarto's menu, chalkboard, footer and logo; a deck's own theme (a profile's `css` instead).
 - A page's bibliography heading: pandoc's list has none (a pandoc default kept).
-- paragraphic's local graph card fails axe (`nested-interactive`, `target-size`, contrast in the dark): paragraphic's markup, to be fixed there.
 - Windows: a link inside a site pointing to a server (`\\server\share`) is contacted when it is resolved, before it is refused; only a checkout made with symbolic links on could hold one.
 - Windows and Android: the library is not built into an app there; CI only checks that it compiles for Android and iOS.
 - A conda package of `para` on pandoc-forge (its libpandoc and the programs as dependencies): from a tagged release, by the channel's owner.
@@ -1581,7 +1590,7 @@ What is not built yet, one line each, with why it waits.
 - A PNG's AVIF rung that weighs more than its PNG (a plot of few colours at 1600 px and over, "Images") is still listed: leaving it out needs its size before the page is written, so either the pixels before the pages or a page fixed after the stage.
 - A page's preview at the top of its content (`show-image`) is the one 1200 px image, with no `srcset`: the cards have one; the same variables would serve it.
 - Slidy (HTML4) decks' images and a notebook's output images have no `srcset`: a deck's images are pandoc's slidy markup, a notebook's outputs are not Markdown images.
-- A gallery's picture replaced under the same name keeps the size the page read until the page is read again (the folder's listing did not change); a JPEG's EXIF orientation is not read, so a rotated photograph opens in the lightbox at the wrong shape.
+- A gallery's picture replaced under the same name keeps the size the page read until the page is read again (the folder's listing did not change).
 
 ## Decisions
 

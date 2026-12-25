@@ -37,6 +37,10 @@ again and the page reloads by itself, where you were on it. Ctrl-C ends it.
 An [untrusted](trust.md) site is built as one, but its own scripts run in your
 browser, as they would on the web.
 
+On a machine short of memory, use `-j 4` for an untrusted site, in `para serve` and
+`para build`: each thread keeps a sandboxed pandoc of its own. With 32 threads, that is
+1.5 GB in place of 2.3 GB, and an edit is shown as fast.
+
 # What is redone
 
 A build reads the sources that changed, renders the pages they affect, and
