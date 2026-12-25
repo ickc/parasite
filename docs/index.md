@@ -33,10 +33,17 @@ The first page, with *pandoc's* Markdown.
 Then, in that folder:
 
 ```sh
+para serve
+```
+
+and open the address it prints. Edit the page, save it, and the browser shows
+the change ([more](builds.md)). When the site is ready to be published,
+
+```sh
 para build
 ```
 
-The site is in `output/`. Every Markdown file in the folder is a page, at the
+writes it to `output/`. Every Markdown file in the folder is a page, at the
 address its path gives: `notes/today.md` is at `notes/today/`.
 
 For a blog, put the posts in a folder of their own and say that it is listed:

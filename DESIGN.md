@@ -1316,6 +1316,80 @@ line.
   catch each failed fetch (`what_a_preview_asks_for`). A few microseconds
   a URL.
 
+## Serving
+
+`para serve [DIR] [--port N]` builds the site, shows it to this computer's
+browsers, builds it again when a file changes, and the open page reloads
+itself, until Ctrl-C. For a person writing a site; not a server to publish
+one with. The library helps with what is the site's (`Site::watched`,
+`Site::base`, `served`, `cache_dir`: `parasite/src/serving.rs`); the server
+and the watcher are the command's (`para/src/serve.rs`), and the library has
+neither.
+
+- **Never the site's output**, which may be the folder that is live: a draft
+  is not published by looking at it. The pages go to `serve/` in the site's
+  cache directory, with an index, documents and image copies of their own
+  there (`serve/cache`): an index describes one output, so a build sharing
+  it would make the next `para build` write everything again. So serving
+  changes nothing `para build` knows (`the_output_is_left_alone`), at the
+  cost of a first serve that builds the whole site and of a second copy of
+  it in the cache. A later one starts from it. One `para serve` a site at a
+  time (a lock on `serve/lock`). The config's `output` is no source of a
+  build into another place (`the_config_s_output_is_never_a_source`). What
+  another program puts in the output after a build is not served.
+- **Only this computer**: 127.0.0.1, with no option for another address;
+  port 8000, else the next free one of a hundred; `--port N` is N or an
+  error.
+- **Any page of the internet can send a request to it**, so a request is
+  hostile until read (`hostile_requests`, `slow_clients`). Its `Host` must be
+  `localhost`, `127.0.0.1` or `[::1]` with the port, else 403: a page whose
+  name was made to point here (DNS rebinding) would read a private site.
+  Every answer says `Cross-Origin-Resource-Policy: same-origin`, so that one
+  cannot load a file of the site as a script or an image. GET and HEAD only;
+  a request's head is 32 KB and 10 s at most; a thread a connection, 256 at
+  most, one request each.
+- **A URL's path is found by the paths' own rules** (`served`; "Paths"):
+  each name decoded alone, no `..`, no separator or NUL in a name, on Windows
+  no device, drive or stream, and in an untrusted site no link that leads out
+  of the folder (no build makes one). A name is matched as written, also
+  where the system would not mind its case, as the site's server will. `a/`
+  is `a/index.html`, `a` is sent on to it, and what is not there is the
+  site's `404.html`, with status 404.
+- **Under the site's path**: with `url = "https://example.org/base"` the site
+  is at `/base/`, and `/` leads there.
+- **The reload** is a script put into an HTML answer that has a `</body>`,
+  never into a file, itself at `/.para/serve.js` (no output is hidden there).
+  It listens to `/.para/events` (`EventSource`) while the page is seen, as a
+  browser gives a site six connections and each tab would hold one; the first
+  message is the state now, so a tab brought to the front has missed nothing.
+  It reloads after a build that wrote something; the browser keeps the
+  place. `Cache-Control: no-store` on everything. A page without script is
+  as it is.
+- **What starts a build** is a change below the site's directory, but of a
+  hidden file, the output or the cache; of the config, wherever it is; and,
+  outside the site, of the theme, the `[files]` and `[media]`, the
+  bibliography, and the files the last build's pages included
+  (`Site::watched`). It waits for 200 ms without a change (3 s of changes at
+  most); what changes during a build starts one more after it. Each opens the
+  site anew, as the config and the theme are read then. On Linux each
+  directory is watched by itself, so that `.git` and `.pixi` are not; macOS
+  and Windows watch the tree.
+- **A failed build ends nothing.** What it could not make stays as it was
+  (a source that cannot be read keeps its last read, its page and its place
+  in the listings: in `para build` too, `a_page_that_cannot_be_read_stays`);
+  the rest is written and shown. The error is on the terminal and in a strip
+  on the open page, as text, until a build succeeds (`a_failed_build`). Only
+  a site that cannot be opened at the start (its config) ends the command.
+- **Trust is `build`'s**: untrusted unless recorded; `--sandbox`. An
+  untrusted site's own scripts run in the browser, as they do when it is
+  live. They reach what the browser gives a page of `127.0.0.1` at that port,
+  another site served there before included (its storage).
+- **The server is by hand**, 400 lines on the standard library: `tiny_http`
+  had its last release in 2022 and bounds neither a request's head nor its
+  time, and the maintained ones bring an async runtime. `notify` watches.
+- **Tested in browsers** by `scripts/serve/run` (WebKit and Chromium; not in
+  CI: it needs podman).
+
 ## Distribution
 
 `para` is one tarball per platform (Linux x86_64 and aarch64, each for glibc
@@ -1455,6 +1529,7 @@ What is not built yet, one line each, with why it waits.
 - The cache's index written whole each build: split it if profiling says.
 - Directories emptied when their pages go stay in the output; so do search's and the graph's files when they are turned off.
 - Files in the output that para.site did not write, or wrote in a build into another directory, stay: there is no clean step (delete the output for a clean build).
+- Serving: a file that a link in the site leads to outside it, and a folder of `include-roots` before a page includes a file of it, are not watched (the link's own change is); a build without serving after each change (`watch`) until somebody needs it.
 - Trust is recorded per directory, exactly: no parent trusting the sites below it until someone asks.
 - Search after any change indexes all pages again: measure an editor's saves on a big site before doing more.
 - `search: false` in a page's front matter; a search index of its own for each language of a multilingual site (one index, in the site's language, holding every version's text).
@@ -1539,5 +1614,10 @@ Not built, or built one way, by decision; each a rule with its reason.
   here.
 - **The editor's preview builds only the page on screen**: latency over
   fresh listings, search and graph.
+- **`para serve` writes to its own folder and never to the output**
+  ("Serving"): several sites' output is the folder that is live.
+- **`para serve` is for this computer alone**, with no option for another
+  address: a draft, or a private site, is not to be reached from the network
+  by a flag forgotten; a tunnel (`ssh -L`) is the reader's own act.
 - **No graph library, no incremental framework**: the graph's shape is
   fixed, and the command needs what persists between runs.

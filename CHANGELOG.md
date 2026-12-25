@@ -3,6 +3,18 @@
 `para`'s numbered releases. Tags up to `v0.4.3` are the Python generator this
 repository held before (`pandoc-para` on PyPI), a different program.
 
+## Unreleased
+
+- `para serve`: see the site in a browser while you write it. It builds the
+  site into a folder of its own (never the output), serves it to this computer
+  only, and the page reloads after each change; a failed build's message is
+  shown on the page.
+- A page that can no longer be read (its metadata broken) stays in the output
+  as it was last built, and the build is an error as before; it used to be
+  removed until it was mended.
+- `para build -o elsewhere` no longer reads Markdown files it finds in the
+  configured `output` as pages.
+
 ## 0.5.1
 
 - Windows: the first build of a site you have not trusted, which compiles

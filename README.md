@@ -194,6 +194,7 @@ linker asks for a symbol libpandoc's library names and never loads:
 ```sh
 cargo build --release
 para build [DIR] [--sandbox] [-o OUTPUT] [--config FILE] [-j N]  # untrusted unless `para trust DIR`
+para serve [DIR] [--port N]                               # see it in a browser as you write (DESIGN, "Serving")
 para check [DIR] [--all]                                  # every page built parses as XML
 para preview PAGE [DIR] [-o FILE]                         # PAGE's HTML, as built, building nothing
 para trust [DIR]                                          # build DIR trusted from now on
@@ -347,6 +348,11 @@ scripts/a11y/run                          # the fixture, both themes
 scripts/a11y/run target/x/index.html      # and built pages under target/
 A11Y_ALL=1 A11Y_SHOTS=1 scripts/a11y/run  # every element; screenshots in target/a11y/shots
 ```
+
+`para serve` with browsers (WebKit and Chromium: the page reloads after an
+edit and shows a failed build's message) is `scripts/serve/run`, with the
+same image and `scripts/a11y/run`'s npm packages. Neither is it part of
+`scripts/ci-local`.
 
 ## Licence
 
