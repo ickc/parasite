@@ -1390,6 +1390,34 @@ neither.
 - **Tested in browsers** by `scripts/serve/run` (WebKit and Chromium; not in
   CI: it needs podman).
 
+## The link check
+
+`para check --links` (`Site::check_links`, `parasite/src/links.rs`) reads
+the HTML files `check` reads, and says which of their links lead nowhere in
+the site: no such file in the output, or no such `id` in the page named. One
+line a fault: the page, the link as written, what is missing. The exit status
+is `check`'s. It is asked for, not a part of plain `check`, until it has been
+used on enough sites.
+
+- **Nothing is fetched.** A link to another host is not looked at (lychee
+  does that well), nor one to a path of the site's own host outside the
+  site's; the site's own `url` in a link counts as the site. A `file:` URL is
+  a fault: it names a file of the author's computer.
+- **What is a link**: `href`, `xlink:href`, `src`, `srcset`, `imagesrcset`,
+  `poster`, an `object`'s `data`; `<base>` respected. The tags are read as a
+  browser reads any HTML (`html5gum`), as raw HTML in a page need not be XML,
+  and URLs resolved as one does (`url`).
+- **What is there** is what `para serve` would send (`served`): `a` for the
+  folder `a/` is right, a folder without an `index.html` is not, and a name
+  is matched with its case on every system.
+- **An `id`** is looked for in an HTML page alone, the static ones too. `#top`,
+  a text to find (`#:~:text=`) and a fragment starting with `/` (a slide, a
+  script's own) are not ids. One that a script makes when the page is opened
+  is not known, and said to be missing.
+- **Linear in the output**: a page is read once, each of its links looked at
+  once, and each path of the site asked of the system once
+  (`a_check_of_links`).
+
 ## Distribution
 
 `para` is one tarball per platform (Linux x86_64 and aarch64, each for glibc

@@ -36,6 +36,7 @@ mod graph;
 mod icons;
 mod images;
 mod lang;
+mod links;
 mod listing;
 mod media;
 mod nav;
@@ -341,12 +342,15 @@ pub struct Stats {
     pub derivatives: usize,
 }
 
-/// What a check found: how many HTML files it read, and each that does
-/// not parse as XML, with its first fault.
+/// What a check found: how many HTML files it read, and the faults, each
+/// with its file: one that does not parse as XML (its first fault), or a
+/// link that leads nowhere ([`Site::check_links`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Checked {
     pub files: usize,
+    /// The links a check of links found, each once a page.
+    pub links: usize,
     pub faults: Vec<(String, String)>,
 }
 
@@ -1143,10 +1147,6 @@ impl Site {
     /// the output. With no build recorded (a new cache), an error: build
     /// first, or check every file ([`Site::check_all`]).
     pub fn check(&self) -> Result<Checked> {
-        if self.index.outputs.is_empty() {
-            let why = "no build recorded in the cache: build first, or check every file";
-            return Err(Error(format!("{}: {why}", self.output.display())));
-        }
         self.check_files(false)
     }
 
@@ -1158,6 +1158,25 @@ impl Site {
     }
 
     fn check_files(&self, all: bool) -> Result<Checked> {
+        let mut checked = Checked::default();
+        for f in self.html_files(all)? {
+            let path = self.output.join(&f);
+            let text = fs::read_to_string(&path).map_err(io(&path))?;
+            checked.files += 1;
+            if let Err(e) = check::xhtml(&text) {
+                checked.faults.push((f, e));
+            }
+        }
+        Ok(checked)
+    }
+
+    /// The HTML files a check reads: those the last build wrote, or
+    /// (`all`) every one in the output, but the site's static files.
+    fn html_files(&self, all: bool) -> Result<Vec<String>> {
+        if !all && self.index.outputs.is_empty() {
+            let why = "no build recorded in the cache: build first, or check every file";
+            return Err(Error(format!("{}: {why}", self.output.display())));
+        }
         let mut copied = BTreeSet::new();
         for (dir, to) in &self.config.files {
             copied.extend(self.static_files(dir, to)?.into_iter().map(|j| j.0));
@@ -1165,7 +1184,7 @@ impl Site {
         for s in self.index.sources.values() {
             copied.extend(s.record.files.values().map(|f| f.0.clone()));
         }
-        let files = match all {
+        let mut files = match all {
             // (none built: no output)
             true if !self.output.is_dir() => vec![],
             true => walk(&self.output, &self.output, &[], self.trust)?,
@@ -1174,18 +1193,8 @@ impl Site {
                 .cloned()
                 .collect(),
         };
-        let mut checked = Checked::default();
-        for f in files {
-            if f.ends_with(".html") && !copied.contains(&f) {
-                let path = self.output.join(&f);
-                let text = fs::read_to_string(&path).map_err(io(&path))?;
-                checked.files += 1;
-                if let Err(e) = check::xhtml(&text) {
-                    checked.faults.push((f, e));
-                }
-            }
-        }
-        Ok(checked)
+        files.retain(|f| f.ends_with(".html") && !copied.contains(f));
+        Ok(files)
     }
 
     /// `path`'s name in the site, if it names a source.

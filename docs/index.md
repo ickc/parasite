@@ -71,7 +71,8 @@ tags and categories ([listings](listings.md)).
 - **A site you have not trusted is safe to build.** pandoc then runs in a
   sandbox that sees only the site, and no program is started
   ([trust](trust.md)).
-- **Every page is valid XHTML**, and `para check` says where one is not.
+- **Every page is valid XHTML**, and `para check` says where one is not. With
+  `--links` it also names the links that lead nowhere in the site.
 
 `para` is an alpha: what this documentation describes works, and is used for
 real sites, but a release before 1.0 may change it.

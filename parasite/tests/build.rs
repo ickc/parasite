@@ -531,6 +531,72 @@ fn a_page_that_cannot_be_read_stays() {
     assert_eq!(build().unwrap(), Stats::default());
 }
 
+/// The links that lead nowhere in the site, and no other.
+#[test]
+fn a_check_of_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    let f = Fixture { tmp };
+    let write = |p: &str, text: &str| {
+        let path = f.site().join(p);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(
+        "parasite.toml",
+        "[site]\nurl = \"https://example.org/base\"\n[files]\nstatic = \"static\"\n",
+    );
+    write("static/old.html", "<p id=part><a href='not-ours-to-check'>");
+    write("static/A.txt", "");
+    write("b.md", "# Été\n\n<p id=\"x%y\"></p>\n");
+    write("index.md", "# Front\n");
+    let sound = "
+[b](b.md) [its heading](b.md#été) [encoded](../b/index.html#%C3%A9t%C3%A9) [no slash](/base/b)
+[own](https://example.org/base/b/) [own, http](http://example.org/base/static/A.txt?q=1)
+[static](/base/static/old.html#part) [top](#top) [here](#here) []{#here} [text](b.md#:~:text=x)
+<a href=\"../b/#x%25y\">raw</a> <a href=\"\">itself</a>
+[elsewhere](https://example.com/none) [beside](/other/none) [mail](mailto:a@example.org)
+[another port](https://example.org:8080/base/none)
+";
+    write("a.md", sound);
+    let check = || {
+        let site = f.open(Trust::Untrusted).unwrap();
+        site.check_links(false).unwrap()
+    };
+    f.open(Trust::Untrusted).unwrap().build().unwrap();
+    assert_eq!(check().faults, []);
+    assert!(check().files == 3 && check().links > 15, "{:?}", check());
+
+    let faulty = "
+<a href=\"none/\">1</a> <a href=\"/base/none.html\">2</a> <a href=\"https://example.org/base/none\">3</a>
+<a href=\"../b/#none\">4</a> <a href=\"#none\">5</a> <a href=\"/base/static/a.txt\">6</a>
+<a href=\"/base/static/old.html#none\">7</a> <a href=\"../static/\">8</a> <a href=\"none/\">1, once</a>
+<img src=\"none.png\" srcset=\"none-1.png 1x, ../static/A.txt 2x\" alt=\"\" />
+<a href=\"file:///home/me/a.html\">9</a>
+";
+    write("a.md", faulty);
+    f.open(Trust::Untrusted).unwrap().build().unwrap();
+    let mut faults = check().faults;
+    faults.sort();
+    let (file, id) = ("no such file in the output", "no such id in the page: none");
+    let mut expected: Vec<(String, String)> = [
+        ("none/", file),
+        ("/base/none.html", file),
+        ("https://example.org/base/none", file),
+        ("../b/#none", id),
+        ("#none", id),
+        ("/base/static/a.txt", file),
+        ("/base/static/old.html#none", id),
+        ("../static/", file),
+        ("none.png", file),
+        ("none-1.png", file),
+        ("file:///home/me/a.html", "a file of one computer"),
+    ]
+    .map(|(l, why)| ("a/index.html".into(), format!("{l}: {why}")))
+    .into();
+    expected.sort();
+    assert_eq!(faults, expected);
+}
+
 /// The post graph's page as a page of the site (`[graph] page = "x.md"`):
 /// rendered as any page, the viewer after its content, the page every
 /// local graph links to, and not itself a node. Named but missing: a

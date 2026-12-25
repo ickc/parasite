@@ -6,7 +6,7 @@ description: The command, what a build redoes, and what it costs.
 ```sh
 para build [DIR] [-o OUTPUT] [-j N] [--sandbox] [--config FILE]
 para serve [DIR] [--port N]   # see it in a browser while you write
-para check [DIR]              # is every page valid XHTML?
+para check [DIR] [--links]    # is every page valid XHTML, and do its links lead somewhere?
 para preview PAGE [DIR]       # one page's HTML, building nothing
 ```
 
@@ -52,6 +52,18 @@ Some changes do affect every page:
 
 Search is indexed again as a whole after any change to a page, from what the
 build already holds.
+
+# Checking the links
+
+```sh
+para build
+para check --links
+```
+
+names each link of a page that leads nowhere in the site: the file is not there,
+or the page has no such heading (`id`). Links to other sites are not tried, as
+that needs the network; [lychee](https://lychee.cli.rs) does that. A heading or an
+address that a script makes when the page is opened is not known to it.
 
 # The cache
 
