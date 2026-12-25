@@ -5,7 +5,7 @@
 //! no sharpening), `jpeg-encoder` and `image`'s PNG encoder write; AVIF is
 //! libavif's (`avif.rs`). One thread: the build's pool runs one task a core.
 
-use std::io::Cursor;
+use std::io::{BufRead, Cursor, Read, Seek};
 
 use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
 use image::codecs::jpeg::JpegDecoder;
@@ -68,37 +68,90 @@ pub(crate) fn sniff(bytes: &[u8]) -> Option<Source> {
     }
 }
 
-/// What a JPEG's or a PNG's header says, without decoding: its size as
-/// shown (EXIF's orientation applied: 5 to 8 swap the sides), and whether
-/// it is still (a PNG with more frames, an APNG, is not).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Header {
-    pub(crate) source: Source,
-    pub(crate) width: u32,
-    pub(crate) height: u32,
-    pub(crate) still: bool,
+/// Which of the two the image `bytes` is, if its header can be read and it
+/// is still: a PNG with more frames (an APNG) is not.
+pub(crate) fn still(bytes: &[u8]) -> Option<Source> {
+    let source = sniff(bytes)?;
+    let still = match source {
+        Source::Jpeg => JpegDecoder::new(Cursor::new(bytes)).is_ok(),
+        Source::Png => !PngDecoder::new(Cursor::new(bytes)).ok()?.is_apng().ok()?,
+    };
+    still.then_some(source)
 }
 
-pub(crate) fn header(bytes: &[u8]) -> Option<Header> {
-    let source = sniff(bytes)?;
-    let (dims, orientation, still) = match source {
-        Source::Jpeg => {
-            let mut d = JpegDecoder::new(Cursor::new(bytes)).ok()?;
-            (d.dimensions(), d.orientation().ok()?, true)
-        }
-        Source::Png => {
-            let mut d = PngDecoder::new(Cursor::new(bytes)).ok()?;
-            let still = !d.is_apng().ok()?;
-            (d.dimensions(), d.orientation().ok()?, still)
-        }
+/// The size of the image `r`, from its start, as shown: EXIF's orientation
+/// applied to a JPEG's and a PNG's (5 to 8 swap the sides; one that cannot
+/// be read is none). Its header alone is read, and of a JPEG's only its
+/// segments' lengths, its frame's size and its EXIF.
+pub(crate) fn size(r: &mut (impl BufRead + Seek)) -> Option<(u32, u32)> {
+    let mut start = Vec::new();
+    r.by_ref().take(8).read_to_end(&mut start).ok()?;
+    // (what is buffered, kept)
+    r.seek_relative(-(start.len() as i64)).ok()?;
+    let read = match sniff(&start) {
+        Some(Source::Jpeg) => jpeg_size(r),
+        Some(Source::Png) => png_size(r),
+        None => None,
     };
-    let (width, height) = oriented(dims, orientation);
-    Some(Header {
-        source,
-        width,
-        height,
-        still,
+    read.or_else(|| {
+        r.rewind().ok()?;
+        let s = imagesize::reader_size(r).ok()?;
+        Some((s.width.try_into().ok()?, s.height.try_into().ok()?))
     })
+}
+
+fn png_size(r: &mut (impl BufRead + Seek)) -> Option<(u32, u32)> {
+    let mut d = PngDecoder::new(r).ok()?;
+    Some(oriented(d.dimensions(), d.orientation().ok()?))
+}
+
+/// (By hand, as `JpegDecoder` reads the whole file first. Bytes between
+/// segments, and a second EXIF, are taken as it takes them.)
+fn jpeg_size(r: &mut (impl BufRead + Seek)) -> Option<(u32, u32)> {
+    fn read<const N: usize>(r: &mut impl BufRead) -> Option<[u8; N]> {
+        let mut b = [0; N];
+        r.read_exact(&mut b).ok()?;
+        Some(b)
+    }
+    let (mut dims, mut orientation) = (None, Orientation::NoTransforms);
+    loop {
+        // a marker: 0xFF (or several), then its code
+        while read(r)? != [0xFF] {}
+        let mut code = 0xFF;
+        while code == 0xFF {
+            [code] = read(r)?;
+        }
+        // (not a marker, or one of no segment)
+        if matches!(code, 0x00 | 0x01 | 0xD0..=0xD8) {
+            continue;
+        }
+        let len = u16::from_be_bytes(read(r)?).checked_sub(2)?;
+        let mut skip = i64::from(len);
+        match code {
+            // the pixels
+            0xD9 | 0xDA => return Some(oriented(dims?, orientation)),
+            0xC4 | 0xC8 | 0xCC => {}
+            // a frame: its precision, height and width
+            0xC0..=0xCF => {
+                let [_, a, b, c, d] = read(r)?;
+                dims = Some((
+                    u16::from_be_bytes([c, d]).into(),
+                    u16::from_be_bytes([a, b]).into(),
+                ));
+                skip -= 5;
+            }
+            0xE1 => {
+                let mut segment = vec![0; len.into()];
+                r.read_exact(&mut segment).ok()?;
+                if let Some(exif) = segment.strip_prefix(b"Exif\0\0") {
+                    orientation = Orientation::from_exif_chunk(exif).unwrap_or(Orientation::NoTransforms);
+                }
+                skip = 0;
+            }
+            _ => {}
+        }
+        r.seek_relative(skip).ok()?;
+    }
 }
 
 /// A size as `orientation` shows it.
@@ -281,11 +334,8 @@ mod tests {
     #[test]
     fn a_jpeg_shrinks_in_proportion() {
         let src = jpeg(1000, 500);
-        let h = header(&src).unwrap();
-        assert_eq!(
-            (h.source, h.width, h.height, h.still),
-            (Source::Jpeg, 1000, 500, true)
-        );
+        assert_eq!(still(&src), Some(Source::Jpeg));
+        assert_eq!(size(&mut Cursor::new(&src)), Some((1000, 500)));
         let q = Quality {
             jpeg: 80,
             avif: 60,
@@ -293,8 +343,7 @@ mod tests {
             speed: 6,
         };
         let out = derive(&src, 480, Format::Jpeg, q).unwrap();
-        let back = header(&out).unwrap();
-        assert_eq!((back.width, back.height), (480, 240));
+        assert_eq!(size(&mut Cursor::new(&out)), Some((480, 240)));
         // the same bytes, the same derivative
         assert_eq!(derive(&src, 480, Format::Jpeg, q).unwrap(), out);
     }
@@ -324,5 +373,91 @@ mod tests {
         assert_eq!(oriented((4, 3), Orientation::FlipVertical), (4, 3));
         assert!(sniff(b"GIF89a").is_none());
         assert!(check((20_001, 10_000)).is_err() && check((20_000, 10_000)).is_ok());
+    }
+
+    /// An EXIF block of one entry, the orientation, in either byte order.
+    fn exif(orientation: u16, big: bool) -> Vec<u8> {
+        let two = |n: u16| if big { n.to_be_bytes() } else { n.to_le_bytes() };
+        let four = |n: u32| if big { n.to_be_bytes() } else { n.to_le_bytes() };
+        let mut out = if big { b"MM".to_vec() } else { b"II".to_vec() };
+        out.extend(two(42));
+        out.extend(four(8));
+        // its one entry: the tag, a SHORT, one of it, its value
+        for n in [1, 0x112, 3] {
+            out.extend(two(n));
+        }
+        out.extend(four(1));
+        out.extend(two(orientation));
+        out.extend([0; 6]);
+        out
+    }
+
+    fn app1(start: &[u8], rest: &[u8]) -> Vec<u8> {
+        let len = (2 + start.len() + rest.len()) as u16;
+        [&[0xFF, 0xE1], &len.to_be_bytes()[..], start, rest].concat()
+    }
+
+    const EXIF: &[u8] = b"Exif\0\0";
+
+    /// The size read of `jpeg` with `segments` after its first two bytes;
+    /// the decoder says the same.
+    fn size_with(jpeg: &[u8], segments: &[u8]) -> (u32, u32) {
+        let bytes = [&jpeg[..2], segments, &jpeg[2..]].concat();
+        let read = size(&mut Cursor::new(&bytes)).unwrap();
+        let mut d = JpegDecoder::new(Cursor::new(&bytes)).unwrap();
+        let o = d.orientation().unwrap();
+        assert_eq!(read, oriented(d.dimensions(), o));
+        read
+    }
+
+    #[test]
+    fn a_size_as_shown() {
+        let plain = jpeg(40, 30);
+        for o in 1..=8 {
+            let shown = if o < 5 { (40, 30) } else { (30, 40) };
+            for big in [true, false] {
+                assert_eq!(size_with(&plain, &app1(EXIF, &exif(o, big))), shown, "{o}");
+            }
+        }
+        // a PNG's too; another's as `imagesize` reads it
+        let mut png = Vec::new();
+        let mut e = PngEncoder::new(&mut png);
+        e.set_exif_metadata(exif(6, true)).unwrap();
+        e.write_image(&[0; 12], 4, 3, image::ExtendedColorType::L8)
+            .unwrap();
+        assert_eq!(size(&mut Cursor::new(&png)), Some((3, 4)));
+        let gif = b"GIF89a\x04\0\x03\0\0\0\0;";
+        assert_eq!(size(&mut Cursor::new(gif)), Some((4, 3)));
+        assert_eq!(size(&mut Cursor::new(b"not a picture at all")), None);
+    }
+
+    #[test]
+    fn a_broken_exif_is_none() {
+        let plain = jpeg(40, 30);
+        let whole = exif(6, true);
+        let mut far = whole.clone();
+        far[4..8].fill(0xFF);
+        let blocks = [
+            b"",
+            &b"MM"[..],
+            b"nonsense",
+            &whole[..12],
+            &whole[..18],
+            &far,
+            &exif(9, true),
+        ];
+        for block in blocks {
+            assert_eq!(size_with(&plain, &app1(EXIF, block)), (40, 30), "{block:?}");
+        }
+        // another APP1, fill bytes and bytes of no segment are passed
+        let odd = [
+            &app1(b"http://ns.adobe.com/xap/1.0/\0", b"<x/>")[..],
+            b"\xFF\xFF",
+            &app1(EXIF, &whole),
+            b"ab",
+        ];
+        assert_eq!(size_with(&plain, &odd.concat()), (30, 40));
+        // cut short before its frame: none
+        assert!((0..20).all(|n| size(&mut Cursor::new(&plain[..n])).is_none()));
     }
 }

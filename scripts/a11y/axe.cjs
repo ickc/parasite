@@ -19,7 +19,11 @@
 // once closed (sessionStorage). A page with a gallery: every picture is a
 // Tab stop, and its lightbox opens on Enter, goes to the next picture by
 // the arrow key, passes axe while open, and closes on Escape with the focus
-// back on the picture's link.
+// back on the picture's link. A page with the graph's card: axe with its
+// lists open, in the margin and at the end of the article; no dot is a Tab
+// stop, pointing at one names it and a click opens its post; the button is
+// there while the card is folded, and its dialog passes axe and closes on
+// Escape with the focus back. d3 is served from D3, as the fonts are.
 // Run by scripts/a11y/run, in Playwright's container.
 "use strict";
 const fs = require("fs");
@@ -32,6 +36,7 @@ const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const SHOWN = process.env.A11Y_ALL ? Infinity : 3;
 const FONTS = "/t/a11y/fonts";
 const BODY = "TeX Gyre Schola";
+const D3 = "/t/a11y/d3.min.js";
 
 // the focus stops, by Tab from the top, whose indicator is neither an
 // outline nor a shadow
@@ -152,6 +157,49 @@ async function gallery(page) {
   return [wrong, result.violations];
 }
 
+// the graph's card (paragraphic's): what is wrong (`card-…`), and axe's
+// violations in it and in its dialog; none on a page without one. Ends on
+// another page.
+async function card(page) {
+  const CARD = ".paragraphic-local", DOT = `${CARD} a.paragraphic-local-dot`, ENLARGE = `${CARD}-enlarge`;
+  if (!(await page.$(CARD))) return null;
+  const wrong = [], violations = [];
+  const run = async (sel) => {
+    const r = await page.evaluate(([sel, values]) => axe.run(document.querySelector(sel), { runOnly: { type: "tag", values } }), [sel, TAGS]);
+    violations.push(...r.violations);
+  };
+  await page.$$eval(`${CARD} details`, (all) => all.forEach((d) => { d.open = true; }));
+  await run(CARD);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 700, height: size.height });
+  await page.waitForSelector(`article > ${CARD}`, { timeout: 5000 }).catch(() => wrong.push("card-not-moved"));
+  await run(CARD);
+  await page.setViewportSize(size);
+  await page.waitForSelector(`#margin > ${CARD}`, { timeout: 5000 }).catch(() => wrong.push("card-not-moved"));
+  if (await page.$$eval(DOT, (all) => all.some((a) => a.tabIndex >= 0))) wrong.push("card-dot-focusable");
+  await page.click(`${CARD}-graph > summary`, { position: { x: 5, y: 5 } });
+  await page.focus(ENLARGE);
+  await page.keyboard.press("Enter");
+  const DIALOG = ".paragraphic-dialog[open]";
+  const drawn = await page.waitForSelector(`${DIALOG} .paragraphic-node`, { timeout: 5000 }).then(() => true, () => false);
+  if (!drawn) wrong.push("card-not-enlarged");
+  else {
+    // (its labels fade in)
+    await page.waitForTimeout(300);
+    await run(DIALOG);
+    await page.keyboard.press("Escape");
+    const back = await page.waitForFunction(([d, b]) => !document.querySelector(d) && document.activeElement === document.querySelector(b), [DIALOG, ENLARGE], { timeout: 5000 }).then(() => true, () => false);
+    if (!back) wrong.push("card-focus-lost");
+  }
+  await page.click(`${CARD}-graph > summary`, { position: { x: 5, y: 5 } });
+  await page.hover(DOT);
+  if (!(await page.$(`${CARD}-caption strong`))) wrong.push("card-dot-not-named");
+  const post = await page.$eval(DOT, (a) => a.href.baseVal);
+  await page.click(DOT);
+  await page.waitForURL(post, { timeout: 5000 }).catch(() => wrong.push("card-dot-not-opened"));
+  return [wrong, violations];
+}
+
 // the sidebar opened on `a` is open on `b`, never drawn closed (checked
 // before each frame until the page has loaded), and closed there, closed
 // on `a`
@@ -188,7 +236,7 @@ async function remembered(browser, origin, a, b) {
   const server = await serve();
   const origin = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch();
-  let failed = 0;
+  let failed = 0, cards = 0;
   for (const arg of process.argv.slice(2)) {
     const file = arg;
     for (const colorScheme of ["light", "dark"]) {
@@ -208,7 +256,13 @@ async function remembered(browser, origin, a, b) {
         const type = name.endsWith(".css") ? "text/css" : "font/woff2";
         return route.fulfill({ path, contentType: type, headers: { "access-control-allow-origin": "*" } });
       });
+      await page.route("https://cdnjs.cloudflare.com/ajax/libs/d3/**", (route) => route.fulfill({ path: D3, contentType: "text/javascript" }));
       await page.goto(origin + file, { waitUntil: "load" });
+      // (the graph and its card are drawn once graph.json is fetched; a page
+      // with no neighbours has neither)
+      if (await page.$('script[src$="paragraphic-local.js"]')) {
+        await page.waitForSelector(".paragraphic-local, .paragraphic-node", { timeout: 2000 }).catch(() => {});
+      }
       const MENU = ".bar details[data-src]";
       const side = [await fold(page, "details.side[data-src]", release.sidebar, "sidebar")];
       side.push(await fold(page, MENU, release.menu, "menu"));
@@ -240,13 +294,18 @@ async function remembered(browser, origin, a, b) {
       pictures.forEach((f) => lines.push(`  ${f} 1`));
       lightbox.forEach((v) => lines.push(`  lightbox ${v.id} ${v.nodes.length}: ${v.nodes.slice(0, SHOWN).map((n) => n.target.join(" ")).join("; ")}`));
       const inLightbox = lightbox.reduce((n, v) => n + v.nodes.length, 0) + pictures.length;
+      const seen = await card(page);
+      if (seen) cards++;
+      const [wrong, inCard] = seen || [[], []];
+      wrong.forEach((f) => lines.push(`  ${f} 1`));
+      inCard.forEach((v) => lines.push(`  card ${v.id} ${v.nodes.length}: ${v.nodes.slice(0, SHOWN).map((n) => n.target.join(" ")).join("; ")}`));
       const review = result.incomplete.find((v) => v.id === "color-contrast");
       const note = review ? ` (contrast to review by eye: ${review.nodes.length})` : "";
       const unloaded = linked && !fonts.includes(BODY) ? 1 : 0;
       if (unloaded) lines.push(`  font-not-loaded 1: ${BODY}`);
       const folds = side.filter((f) => f);
       folds.forEach((f) => lines.push(`  ${f} 1`));
-      const count = result.violations.reduce((n, v) => n + v.nodes.length, 0) + unseen.length + unloaded + folds.length + inLightbox;
+      const count = result.violations.reduce((n, v) => n + v.nodes.length, 0) + unseen.length + unloaded + folds.length + inLightbox + wrong.length + inCard.length;
       console.log(`${file} ${colorScheme}: ${count} violations${note}; fonts: ${fonts || "none loaded"}`);
       if (review && process.env.A11Y_ALL) {
         lines.push(`  to review: ${review.nodes.map((n) => n.target.join(" ")).join("; ")}`);
@@ -262,6 +321,8 @@ async function remembered(browser, origin, a, b) {
     const ok = await remembered(browser, origin, a, b);
     console.log(`sidebar remembered for the visit: ${ok ? "yes" : "no: sidebar-not-remembered"}`);
     if (!ok) failed = 1;
+    console.log(`the graph's card: on ${cards} pages`);
+    if (!cards) failed = 1;
   }
   await browser.close();
   server.close();

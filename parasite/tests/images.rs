@@ -494,3 +494,26 @@ fn the_build_threads() {
     let g = Fixture::new("[images]\nwidths = [800, 480]\n");
     assert!(g.open().err().unwrap().to_string().contains("ascending"));
 }
+
+/// A gallery's link says the size its picture is shown at (EXIF's
+/// orientation applied), as the picture itself does.
+#[test]
+fn a_gallery_s_photograph_as_shown() {
+    let f = Fixture::new("");
+    let photos = f.site().join("media/photos");
+    fs::create_dir_all(&photos).unwrap();
+    for o in 1..=8 {
+        fs::write(photos.join(format!("{o}.jpg")), jpeg(40, 30, Some(o))).unwrap();
+    }
+    fs::write(f.site().join("a.md"), "::: {gallery=media/photos}\n:::\n").unwrap();
+    f.open().unwrap().build().unwrap();
+    let page = f.page();
+    for o in 1..=8 {
+        let (w, h) = if o < 5 { (40, 30) } else { (30, 40) };
+        let link = format!(r#"/{o}.jpg" data-pswp-width="{w}" data-pswp-height="{h}">"#);
+        assert!(page.contains(&link), "{o}: {page}");
+        let size = format!(r#"width="{w}" height="{h}""#);
+        let picture = img(&page, &format!("photos/{o}.jpg\" loading=\"lazy"));
+        assert!(picture.contains(&size), "{picture}");
+    }
+}

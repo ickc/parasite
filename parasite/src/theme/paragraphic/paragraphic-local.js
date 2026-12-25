@@ -148,10 +148,11 @@
     };
     const swatch = (p) => svg("svg", { viewBox: "-6 -6 12 12", class: "paragraphic-local-swatch", "aria-hidden": "true" },
       ...pie(p, 0, 0, 5), svg("circle", { cx: 0, cy: 0, r: 5, class: "paragraphic-ring" }));
+    // For the eye and the pointer: the lists below are the same posts, as
+    // links with their counts, so a keyboard and a screen reader have those,
+    // and pass the picture and its caption by.
     const picture = svg("svg", {
-      viewBox: `${-W / 2} ${-H / 2} ${W} ${H}`, class: "paragraphic-local-svg", role: "img",
-      "aria-label": `${self.title}: linked with ${linked.size} post${linked.size === 1 ? "" : "s"}`
-        + (sharing.length ? `, shares sources with ${sharing.length} more` : ""),
+      viewBox: `${-W / 2} ${-H / 2} ${W} ${H}`, class: "paragraphic-local-svg", "aria-hidden": "true",
     });
     // An arrowhead, for which way a link goes.
     picture.append(svg("defs", {}, svg("marker", {
@@ -178,7 +179,7 @@
     }
     const items = new Map(); // post -> its <li>s in the lists
     const dotOf = new Map();
-    const caption = el("p", { class: "paragraphic-local-caption", "aria-live": "polite" });
+    const caption = el("p", { class: "paragraphic-local-caption", "aria-hidden": "true" });
     const rest = `${linked.size} linked post${linked.size === 1 ? "" : "s"}`
       + (sharing.length ? `, ${sharing.length} sharing sources` : "") + ". Point at a dot to name it.";
     caption.textContent = rest;
@@ -198,12 +199,12 @@
       if (outgoing.includes(p)) line.setAttribute("marker-end", "url(#paragraphic-local-arrow)");
       if (backlinks.includes(p)) line.setAttribute("marker-start", "url(#paragraphic-local-arrow)");
       edges.append(line);
-      const g = svg("a", { href: p.url, class: "paragraphic-local-dot", "aria-label": p.title },
+      const g = svg("a", { href: p.url, class: "paragraphic-local-dot", tabindex: -1 },
         ...pie(p, x, y, DOT), svg("circle", { cx: x, cy: y, r: DOT, class: "paragraphic-ring" }),
         // A larger target than the dot.
         svg("circle", { cx: x, cy: y, r: DOT + 4, class: "paragraphic-local-hit" }));
-      for (const ev of ["mouseenter", "focus"]) g.addEventListener(ev, () => show(p, true));
-      for (const ev of ["mouseleave", "blur"]) g.addEventListener(ev, () => show(p, false));
+      g.addEventListener("mouseenter", () => show(p, true));
+      g.addEventListener("mouseleave", () => show(p, false));
       dotOf.set(p, g);
       dots.append(g);
     });
@@ -215,7 +216,7 @@
     const enlarge = el("button", {
       type: "button", class: "paragraphic-local-enlarge", title: "Enlarge the graph",
       "aria-label": "Enlarge the graph",
-      on: { click: (e) => { e.preventDefault(); openDialog(true); } },
+      on: { click: () => openDialog(true) },
     }, svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" },
       // Two arrows pointing out to opposite corners.
       svg("path", {
@@ -237,14 +238,19 @@
       return fold(name, false, [`${label} (${ps.length})`],
         el("ul", {}, ...ps.map((p) => {
           const li = el("li", {
-            on: { mouseenter: () => show(p, true), mouseleave: () => show(p, false) },
+            on: {
+              mouseenter: () => show(p, true), mouseleave: () => show(p, false),
+              focusin: () => show(p, true), focusout: () => show(p, false),
+            },
           }, swatch(p), el("a", { href: p.url }, p.title));
           items.set(p, [...(items.get(p) || []), li]);
           return li;
         })));
     };
-    const card = el("div", { class: "paragraphic-local" },
-      fold("graph", true, ["Graph view", enlarge],
+    // The button is over the end of the fold's heading, not in it: a summary
+    // is a control itself, and holds no other.
+    const card = el("div", { class: "paragraphic-local" }, enlarge,
+      fold("graph", true, ["Graph view"],
         el("div", { class: "paragraphic-local-picture" }, picture), caption,
         list("backlinks", "Backlinks", backlinks),
         list("outgoing", "Outgoing links", outgoing),
@@ -276,7 +282,7 @@
     async function openDialog(push) {
       if (!dialog) {
         const root = el("div", { class: "paragraphic paragraphic-in-dialog" });
-        dialog = el("dialog", { class: "paragraphic-dialog", "aria-label": "Graph of " + self.title },
+        dialog = el("dialog", { class: "paragraphic paragraphic-dialog", "aria-label": "Graph of " + self.title },
           el("div", { class: "paragraphic-dialog-head" },
             el("a", { href: (script.dataset.page ? new URL(script.dataset.page, document.baseURI)
               : new URL("graph.html", src)).href + "#post=" + encodeURIComponent(id) },

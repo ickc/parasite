@@ -12,6 +12,7 @@
 //! is beside the image in the output, `NAME.800w.HASH.jpg`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -64,29 +65,19 @@ pub(crate) enum Kind {
 /// stat; none if no header of it is read (an SVG, a broken file).
 pub(crate) fn facts(real: &Path, size: u64, mtime: u128) -> Option<Facts> {
     let bytes = std::fs::read(real).ok()?;
-    // (a JPEG's or a PNG's size as its header says, before any decoder
-    // reads further)
-    let said = imagesize::blob_size(&bytes)
-        .ok()
-        .filter(|_| pixels::sniff(&bytes).is_some());
-    let (kind, width, height, hash) = match pixels::header(&bytes) {
-        _ if said.is_some_and(|s| (s.width as u64).saturating_mul(s.height as u64) > pixels::MAX_PIXELS) => {
-            let s = said.expect("said");
-            (Kind::TooBig, s.width as u32, s.height as u32, String::new())
-        }
-        Some(h) if h.still => {
-            let kind = match h.source {
-                pixels::Source::Jpeg => Kind::Jpeg,
-                pixels::Source::Png => Kind::Png,
-            };
-            (kind, h.width, h.height, blake3::hash(&bytes).to_hex().to_string())
-        }
-        Some(h) => (Kind::Fixed, h.width, h.height, String::new()),
-        None => {
-            let s = imagesize::blob_size(&bytes).ok()?;
-            let (w, h) = (u32::try_from(s.width).ok()?, u32::try_from(s.height).ok()?);
-            (Kind::Fixed, w, h, String::new())
-        }
+    let (width, height) = pixels::size(&mut Cursor::new(&bytes))?;
+    let kind = match pixels::sniff(&bytes) {
+        // (before a decoder reads further)
+        Some(_) if u64::from(width) * u64::from(height) > pixels::MAX_PIXELS => Kind::TooBig,
+        _ => match pixels::still(&bytes) {
+            Some(pixels::Source::Jpeg) => Kind::Jpeg,
+            Some(pixels::Source::Png) => Kind::Png,
+            None => Kind::Fixed,
+        },
+    };
+    let hash = match kind {
+        Kind::Jpeg | Kind::Png => blake3::hash(&bytes).to_hex().to_string(),
+        Kind::Fixed | Kind::TooBig => String::new(),
     };
     Some(Facts {
         size,

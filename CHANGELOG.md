@@ -16,6 +16,11 @@ repository held before (`pandoc-para` on PyPI), a different program.
   removed until it was mended.
 - `para build -o elsewhere` no longer reads Markdown files it finds in the
   configured `output` as pages.
+- A photograph a camera stored turned (its EXIF orientation) opens in a
+  gallery's lightbox at its right shape. Galleries' pages are read again once.
+- The post graph's card, its enlarged view and its page have the theme's colours,
+  so that they can be read in the dark, and pass axe's WCAG 2.2 AA checks. By the
+  keyboard, the card's links are its lists, no longer the picture's dots too.
 
 ## 0.5.1
 
