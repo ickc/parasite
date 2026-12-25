@@ -342,8 +342,9 @@
       const text = added.append("text").attr("class", "paragraphic-label").attr("text-anchor", "middle");
       text.each(function (n) {
         const t = d3.select(this);
+        // (a space between the lines, so that their text is the title's)
         wrap(n.title).forEach((line, i) => {
-          t.append("tspan").attr("x", 0).attr("dy", i ? "1.15em" : 0).text(line);
+          t.append("tspan").attr("x", 0).attr("dy", i ? "1.15em" : 0).text(i ? " " + line : line);
         });
       });
       text.append("title").text((n) => n.title);
