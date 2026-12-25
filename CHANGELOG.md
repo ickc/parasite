@@ -8,6 +8,8 @@ repository held before (`pandoc-para` on PyPI), a different program.
 - Windows: the first build of a site you have not trusted, which compiles
   pandoc's WebAssembly once for the computer, takes a third of the time (65 s
   for 208 s on 4 processors).
+- libpandoc v0.1.1: the tabs of an included file are read as the main
+  document's.
 
 ## 0.5.0
 

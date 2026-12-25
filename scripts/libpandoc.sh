@@ -8,8 +8,8 @@
 # is put on PATH, where its DLL is found. On musl (Alpine) it is the musl
 # build. LIBPANDOC_SUBDIR names another platform's to fetch (CI, for a
 # container without `gh`).
-libpandoc_release=v0.1.0
-libpandoc_sums=0cf10e980495099a682f304f364653815455487c5e7978ee0f81965189fa6e9e
+libpandoc_release=v0.1.1
+libpandoc_sums=8825303e1e4688746259f33efcc642036d5cfd97dadac7c09fb4f7c4fa8caa32
 if [ -z "${LIBPANDOC_PREFIX:-}" ]; then
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64) subdir=linux-64 ;;

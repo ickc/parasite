@@ -183,7 +183,7 @@ Rust 1.97 or later. Building needs libpandoc 1.20 or later, found as
 libpandoc-rs finds it (`LIBPANDOC_PREFIX`, an unpacked release; see its
 README, "Finding libpandoc"), and `libpandoc.wasm` for untrusted sites
 (`LIBPANDOC_WASM`). `scripts/ci-local` fetches both from libpandoc's
-release `v0.1.0` into `.libpandoc/` when they are unset (it needs the
+release `v0.1.1` into `.libpandoc/` when they are unset (it needs the
 GitHub CLI, `gh`; on Windows, Git's bash), its musl build on Alpine, where
 `para` is linked dynamically (`.cargo/config.toml`). On Windows libpandoc's
 `bin` must be on `PATH` to run what was built, and `bash scripts/test` sees to
