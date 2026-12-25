@@ -5,6 +5,9 @@ repository held before (`pandoc-para` on PyPI), a different program.
 
 ## Unreleased
 
+- A wasm or Lua filter installed in one of pandoc's data directories
+  (`PANDOC_DATA_DIRS`, or a conda or pixi environment's `share/pandoc`) is
+  named without a path: `{ wasm = "pandoc-xref" }`.
 - `para serve`: see the site in a browser while you write it. It builds the
   site into a folder of its own (never the output), serves it to this computer
   only, and the page reloads after each change; a failed build's message is
