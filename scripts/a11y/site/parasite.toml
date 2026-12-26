@@ -87,7 +87,13 @@ menu = [{ text = "More pages" }, { auto = "more" }]
 text = "Not a link"
 [[nav]]
 href = "more/other.md"
-# an icon alone (its text the name) and one with its text
+# an icon with its text, and one alone (its text the name): at the bar's right
+# end, after the graph's own
+[[nav]]
+href = "https://example.org/tag"
+text = "Tags"
+icon = "tag"
+label = true
 [[nav]]
 href = "https://example.org/feed.xml"
 text = "Feed"
@@ -96,11 +102,6 @@ icon = "feed"
 href = "https://example.org/g"
 text = "Source on GitHub"
 icon = "github"
-[[nav]]
-href = "https://example.org/graph"
-text = "Graph"
-icon = "graph"
-label = true
 
 [search]
 

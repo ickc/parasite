@@ -96,6 +96,12 @@ href = "https://github.com/me/site"
   `home`, `issue`, `pdf`, `person`, `slides`, `source` and `tag`. The text
   stays as the icon's name; `label = true` shows it too.
 
+The icons without a label that the bar finishes with stand at its right end,
+by the search. With a `[graph]`, its page's icon comes before them by itself: write no
+entry for it. An entry of your own for that page in the bar is shown instead
+(one in a menu is shown as well, and names the icon), and `icon = false` under
+`[graph]` leaves it out.
+
 `sidebar` is written above the first `[table]` of the file, as TOML asks.
 Different parts of a site may have different sidebars, `[[sidebars]]`: each is
 shown on the pages it names. With `page-navigation = true` under `[site]`, each

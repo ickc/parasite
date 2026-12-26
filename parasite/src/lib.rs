@@ -1270,11 +1270,24 @@ impl Site {
                 .then(|| format!("assets/menu-{l}"))
         };
         let main = fetch("");
-        let mut nav = nav::Nav::new(&self.config.nav, side, sides, near, main.as_deref(), &pages);
+        // the post graph's icon at the bar's right end
+        let graph = match &self.config.graph {
+            Some(g) if g.icon => self.graph_url(),
+            _ => String::new(),
+        };
+        let mut nav = nav::Nav::new(
+            &self.config.nav,
+            side,
+            sides,
+            near,
+            main.as_deref(),
+            &graph,
+            &pages,
+        );
         let mut navs = BTreeMap::new();
         for (l, t) in self.config.translations.iter().filter(|t| !t.1.nav.is_empty()) {
             let prefix = fetch(&format!("{l}-"));
-            let n = nav::Nav::new(&t.nav, side, sides, near, prefix.as_deref(), &pages);
+            let n = nav::Nav::new(&t.nav, side, sides, near, prefix.as_deref(), &graph, &pages);
             nav.key = key(&[&nav.key, &n.key]);
             navs.insert(l.clone(), n);
         }

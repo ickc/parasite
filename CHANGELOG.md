@@ -5,6 +5,10 @@ repository held before (`pandoc-para` on PyPI), a different program.
 
 ## Unreleased
 
+- The bar's last entries that are icons alone (GitHub, a feed) stand at its
+  right end, by the search. A site with a `[graph]` has its page's icon there
+  too, before them, with no entry written; an entry of the bar for that page is
+  shown instead, and `[graph] icon = false` leaves the icon out.
 - A wasm or Lua filter installed in one of pandoc's data directories
   (`PANDOC_DATA_DIRS`, or a conda or pixi environment's `share/pandoc`) is
   named without a path: `{ wasm = "pandoc-xref" }`.
