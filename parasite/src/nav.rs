@@ -32,8 +32,9 @@ struct Item {
     /// An icon of `icons.rs`, and whether the text shows beside it.
     icon: Option<String>,
     label: bool,
-    /// The first of the icons at the bar's right end (`ends`).
+    /// The first and the last of the icons at the bar's right end (`ends`).
     end: bool,
+    end_last: bool,
 }
 
 /// A sidebar: its entries, and its pages in order (URL from the root,
@@ -223,6 +224,7 @@ fn ends(bar: &mut Vec<Item>, graph: &str, fetched: Option<String>) {
     }
     if let Some(first) = bar.get_mut(end) {
         first.end = true;
+        bar.last_mut().expect("it holds one").end_last = true;
     }
 }
 
@@ -277,6 +279,7 @@ fn item(i: &NavItem, pages: &Pages) -> Item {
         icon: i.icon.clone(),
         label: i.label,
         end: false,
+        end_last: false,
     }
 }
 
@@ -411,6 +414,9 @@ fn list(items: &[Item], url: &str, open: bool, key: &str) -> MetaValue {
         if i.end {
             m.insert("end".into(), MetaValue::MetaBool(true));
         }
+        if i.end_last {
+            m.insert("end-last".into(), MetaValue::MetaBool(true));
+        }
         if !i.menu.is_empty() {
             m.insert(key.into(), list(&i.menu, url, open, next));
             m.insert("open".into(), MetaValue::MetaBool(open));
@@ -477,28 +483,32 @@ mod tests {
             let t: toml::Table = toml::from_str(toml).unwrap();
             t["x"].clone().try_into().unwrap()
         };
-        // each entry's text, `>` before the first at the right end
+        // each entry's text, `>` before the first at the right end, `<`
+        // after the last
         let shown = |x: &str, graph: &str, fetch: Option<&str>| {
             let pages = Pages::from([("graph.md", ("graph.html", "The graph"))]);
             let nav = Nav::new(&bar(x), &[], &[], false, fetch, graph, &pages);
-            let one = |i: &Item| format!("{}{}", if i.end { ">" } else { "" }, i.text);
+            let one = |i: &Item| {
+                let (first, last) = (if i.end { ">" } else { "" }, if i.end_last { "<" } else { "" });
+                format!("{first}{}{last}", i.text)
+            };
             nav.bar.iter().map(one).collect::<Vec<_>>().join(" ")
         };
         let icons = r#"x = [{ text = "Up", href = "", icon = "home" }, { text = "A", href = "a/" }, { text = "RSS", href = "f", icon = "feed" }, { text = "Hub", href = "https://x.org", icon = "github" }]"#;
-        assert_eq!(shown(icons, "", None), "Up A >RSS Hub");
-        assert_eq!(shown(icons, "graph.html", None), "Up A >Graph RSS Hub");
+        assert_eq!(shown(icons, "", None), "Up A >RSS Hub<");
+        assert_eq!(shown(icons, "graph.html", None), "Up A >Graph RSS Hub<");
         // an icon with its text is an entry as any other
         let label = r#"x = [{ text = "Hub", href = "https://x.org", icon = "github", label = true }]"#;
-        assert_eq!(shown(label, "graph.html", None), "Hub >Graph");
-        assert_eq!(shown("x = []", "graph.html", None), ">Graph");
+        assert_eq!(shown(label, "graph.html", None), "Hub >Graph<");
+        assert_eq!(shown("x = []", "graph.html", None), ">Graph<");
         assert_eq!(shown("x = []", "", None), "");
         // an entry of the bar for the page is the site's own choice...
         let own = r#"x = [{ text = "G", href = "graph.md" }, { text = "A", href = "a/" }]"#;
         assert_eq!(shown(own, "graph.html", None), "G A");
         // ...one in a menu is not, and names the icon, fetched or not
         let menu = r#"x = [{ text = "More", menu = [{ text = "圖", href = "graph.md" }, { auto = "n" }] }]"#;
-        assert_eq!(shown(menu, "graph.html", None), "More >圖");
-        assert_eq!(shown(menu, "graph.html", Some("assets/menu-")), "More >圖");
+        assert_eq!(shown(menu, "graph.html", None), "More >圖<");
+        assert_eq!(shown(menu, "graph.html", Some("assets/menu-")), "More >圖<");
     }
 
     /// `auto`: pages, then sections; a directory's index its section's

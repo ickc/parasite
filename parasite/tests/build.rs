@@ -635,8 +635,7 @@ fn the_graph_page_is_a_page_of_the_site() {
     let post = f.out("c/p1/index.html");
     assert!(post.contains(r#"data-page="../../graph/""#), "{post}");
     // its icon in the bar, on every page, by `[graph]` alone
-    let icon =
-        r#"<li class="end"><a href="../../graph/" class="icon-link" title="Graph" aria-label="Graph">"#;
+    let icon = r#"<li class="end"><ul><li><a href="../../graph/" class="icon-link" title="Graph" aria-label="Graph">"#;
     assert!(post.contains(icon), "{post}");
     assert!(
         page.contains(r#"<a href="../graph/" aria-current="page" class="icon-link""#),
