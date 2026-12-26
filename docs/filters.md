@@ -11,6 +11,11 @@ A filter is one of three kinds:
 | `{ lua = "f.lua" }` | pandoc | yes |
 | `{ external = "pandoc-crossref" }` | A program on `PATH`, or a path in the site | yes |
 
+A wasm or Lua filter that is installed needs no path: `{ wasm = "pandoc-xref" }`
+is `pandoc-xref.wasm`, looked for in the site's folder, then, as pandoc does,
+in `filters/` of its data directories (`PANDOC_DATA_DIRS`, and `share/pandoc`
+of a conda or pixi environment).
+
 Say where each applies:
 
 ```toml

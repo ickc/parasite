@@ -610,8 +610,17 @@ impl Site {
         let mut code = Vec::new();
         config.profiles.entry(HTML.into()).or_default();
         let read = &config.read;
-        let mut filters =
-            |fs: &[Filter], whose: &str| runnable(fs, whose, &root, trust, &mut left_out, &mut code);
+        let mut filters = |fs: &[Filter], whose: &str| {
+            runnable(
+                fs,
+                whose,
+                &root,
+                trust,
+                &options.programs,
+                &mut left_out,
+                &mut code,
+            )
+        };
         let reader = Reader {
             format: read.from.clone().unwrap_or(FROM.into()),
             filters: filters(&read.filters, "read")?,
@@ -3099,6 +3108,7 @@ fn runnable(
     whose: &str,
     root: &Path,
     trust: Trust,
+    programs: &Programs,
     left_out: &mut Vec<String>,
     code: &mut Vec<Vec<u8>>,
 ) -> Result<Vec<Filter>> {
@@ -3111,7 +3121,20 @@ fn runnable(
         }
         let f = match f {
             Filter::Wasm(_) | Filter::Lua(_) => {
-                let real = confined(root, &root.join(p), trust)?;
+                // the site's own, else the one installed under that name
+                let own = root.join(p);
+                let extension = if matches!(f, Filter::Wasm(_)) {
+                    "wasm"
+                } else {
+                    "lua"
+                };
+                let installed = (!own.exists())
+                    .then(|| programs.installed_filter(p, extension))
+                    .flatten();
+                let real = match installed {
+                    Some(real) => real,
+                    None => confined(root, &own, trust)?,
+                };
                 code.push(fs::read(&real).map_err(io(&real))?);
                 match f {
                     Filter::Wasm(_) => Filter::Wasm(real),

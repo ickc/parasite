@@ -86,6 +86,34 @@ impl Programs {
         c
     }
 
+    /// The file of a filter given by its name alone, as pandoc finds one:
+    /// in `filters/` of pandoc's data directories (`PANDOC_DATA_DIRS`, and
+    /// `share/pandoc` of the environment `CONDA_PREFIX` names, whose
+    /// packages put it there), where `NAME` is also `NAME.<extension>`.
+    pub(crate) fn installed_filter(&self, name: &Path, extension: &str) -> Option<PathBuf> {
+        if name.components().count() != 1 {
+            return None;
+        }
+        let var = |k: &str| {
+            let own = self.env.iter().rev().find(|(own, _)| own == k);
+            own.map(|(_, v)| v.clone())
+                .or_else(|| std::env::var_os(k))
+                .unwrap_or_default()
+        };
+        let prefix = var("CONDA_PREFIX");
+        let conda = (!prefix.is_empty()).then(|| Path::new(&prefix).join("share/pandoc"));
+        let file = match name.extension() {
+            Some(_) => name.to_path_buf(),
+            None => name.with_extension(extension),
+        };
+        std::env::split_paths(&var("PANDOC_DATA_DIRS"))
+            .chain(conda)
+            // (an empty one would be the working directory)
+            .filter(|dir| dir.is_absolute())
+            .map(|dir| dir.join("filters").join(&file))
+            .find(|f| f.is_file())
+    }
+
     /// The `PATH` a program is given, before [`Programs::path`] is put
     /// first: the environment's here, else the process's.
     fn base_path(&self) -> std::ffi::OsString {

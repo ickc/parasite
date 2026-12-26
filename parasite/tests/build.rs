@@ -1667,6 +1667,54 @@ const WASM_FILTER: &str = r#"(module
         (drop (call $write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8)))
         (br $more))))))"#;
 
+/// A filter by its name alone: in `filters/` of the environment's data
+/// directories, unless the site has a file of that name.
+#[test]
+fn an_installed_filter_by_its_name() {
+    let f = Fixture::blog(1);
+    let site = f.site();
+    fs::write(
+        site.join("posts/c/two.md"),
+        "---\ntitle: Two\ndate: 2001-01-01\n---\n\nquiet\n",
+    )
+    .unwrap();
+    let with = |filter: &str| {
+        let config = format!("{BLOG}\n[read]\nfilters = [{{ wasm = \"{filter}\" }}]\n");
+        fs::write(site.join("parasite.toml"), config).unwrap();
+    };
+    let env = tempfile::tempdir().unwrap();
+    let wasm = wat::parse_str(WASM_FILTER).unwrap();
+    let open = |variable: &str, dir: PathBuf| {
+        let cache = Some(f.tmp.path().join("cache"));
+        let mut options = Options {
+            cache,
+            ..Options::default()
+        };
+        options.programs.env = vec![(variable.into(), dir.into())];
+        Site::open(&site, Trust::Untrusted, options)
+    };
+    let filters = env.path().join("share/pandoc/filters");
+    fs::create_dir_all(&filters).unwrap();
+    fs::write(filters.join("upper.wasm"), &wasm).unwrap();
+    for (variable, dir) in [
+        ("CONDA_PREFIX", env.path().into()),
+        ("PANDOC_DATA_DIRS", env.path().join("share/pandoc")),
+    ] {
+        for name in ["upper", "upper.wasm"] {
+            with(name);
+            let mut s = open(variable, dir.clone()).unwrap();
+            s.build().unwrap();
+            assert!(f.out("c/two/index.html").contains("Quiet"), "{variable} {name}");
+        }
+    }
+    // a path is the site's, and so is a name it has a file of
+    with("filters/upper.wasm");
+    assert!(open("CONDA_PREFIX", env.path().into()).is_err());
+    with("upper.wasm");
+    fs::write(site.join("upper.wasm"), b"not wasm").unwrap();
+    assert!(open("CONDA_PREFIX", env.path().into()).is_err());
+}
+
 /// Profiles, content per profile, the filters of each kind under each
 /// trust, citeproc and MathJax.
 #[test]
