@@ -1288,6 +1288,11 @@ matter is in the listing page's render key
   links to that page (its URL is in every render's key). A source named
   that the site lacks (or a draft) is one warning, and no page
   (`the_graph_page_is_a_page_of_the_site`).
+- **Its icon** is at the bar's right end, before the icons alone the bar
+  finishes with, as the search is there by `[search]`: a site writes no entry
+  for it. An entry of the bar itself for that page is shown instead; one in a
+  menu is shown as well, and names the icon (so each language's does).
+  `[graph] icon = false`: none (`the_graph_s_icon`).
 - **Search.** `[search]` (`page`, default `search/`) indexes every page
   that is built, at its first output's URL, with Pagefind linked in (its
   indexing API returns the files in memory, which go through the write
@@ -1633,7 +1638,7 @@ What is not built yet, one line each, with why it waits.
 - `search: false` in a page's front matter; a search index of its own for each language of a multilingual site (one index, in the site's language, holding every version's text).
 - A written translation is made in its first profile only; the `para` theme shows no links between a page's versions.
 - OpenCC's dictionaries are `ferrous-opencc`'s, a little older than the C library's (3 characters in 141,000 differ on one site's text).
-- The `para` theme: a listing's grid and its images, its sort and filter controls, `max-items`, a category box; `auto` by glob; collapse levels; breadcrumbs; a margin column (shown inline); callouts' `icon`; the bar's right side; a page's own date format.
+- The `para` theme: a listing's grid and its images, its sort and filter controls, `max-items`, a category box; `auto` by glob; collapse levels; breadcrumbs; a margin column (shown inline); callouts' `icon`; a page's own date format.
 - reveal.js beyond pandoc's writer: Quarto's menu, chalkboard, footer and logo; a deck's own theme (a profile's `css` instead).
 - A page's bibliography heading: pandoc's list has none (a pandoc default kept).
 - Windows: a link inside a site pointing to a server (`\\server\share`) is contacted when it is resolved, before it is refused; only a checkout made with symbolic links on could hold one.

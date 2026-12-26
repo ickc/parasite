@@ -32,6 +32,9 @@ struct Item {
     /// An icon of `icons.rs`, and whether the text shows beside it.
     icon: Option<String>,
     label: bool,
+    /// The first and the last of the icons at the bar's right end (`ends`).
+    end: bool,
+    end_last: bool,
 }
 
 /// A sidebar: its entries, and its pages in order (URL from the root,
@@ -60,13 +63,15 @@ pub(crate) struct Nav {
 
 impl Nav {
     /// `fetch`: the theme fetches files (`para`); the bar's fetched
-    /// menus' files are named from it (`assets/menu-`).
+    /// menus' files are named from it (`assets/menu-`). `graph`: the post
+    /// graph's page, from the root (`""`: no icon for it).
     pub fn new(
         bar: &[NavItem],
         side: &[NavItem],
         sides: &[Sidebar],
         near: bool,
         fetch: Option<&str>,
+        graph: &str,
         pages: &Pages,
     ) -> Nav {
         // a menu holding an `auto` entry, with a theme that fetches: a
@@ -82,7 +87,9 @@ impl Nav {
             }
             _ => items(std::slice::from_ref(i), pages),
         };
-        let bar: Vec<Item> = bar.iter().flat_map(&mut one).collect();
+        let mut bar: Vec<Item> = bar.iter().flat_map(&mut one).collect();
+        let fetched = menus.iter().flat_map(|m| &m.2);
+        ends(&mut bar, graph, named(fetched, graph));
         let one = |list: &[NavItem]| {
             let items = items(list, pages);
             let mut order = Vec::new();
@@ -198,6 +205,37 @@ fn file(i: usize) -> String {
     }
 }
 
+/// The bar's right end: the icons alone its entries finish with, and
+/// before them the post graph's, unless an entry of the bar itself (not of
+/// a menu) is that page's. It is called what a menu's entry for the page
+/// is (`fetched`: in a menu fetched), else "Graph".
+fn ends(bar: &mut Vec<Item>, graph: &str, fetched: Option<String>) {
+    let alone = |i: &Item| i.icon.is_some() && !i.label && i.menu.is_empty();
+    let end = bar.iter().rposition(|i| !alone(i)).map_or(0, |i| i + 1);
+    let own = |i: &Item| matches!(&i.href, Some((h, true)) if h == graph);
+    if !graph.is_empty() && !bar.iter().any(own) {
+        let icon = Item {
+            text: named(&*bar, graph).or(fetched).unwrap_or_else(|| "Graph".into()),
+            href: Some((graph.into(), true)),
+            icon: Some("graph".into()),
+            ..Item::default()
+        };
+        bar.insert(end, icon);
+    }
+    if let Some(first) = bar.get_mut(end) {
+        first.end = true;
+        bar.last_mut().expect("it holds one").end_last = true;
+    }
+}
+
+/// What the first entry linking to `url`, at any depth, is called.
+fn named<'a>(items: impl IntoIterator<Item = &'a Item>, url: &str) -> Option<String> {
+    items.into_iter().find_map(|i| match &i.href {
+        Some((h, true)) if h == url && !i.text.is_empty() => Some(i.text.clone()),
+        _ => named(&i.menu, url),
+    })
+}
+
 /// Whether entries hold an `auto` entry, at any depth.
 fn filled(list: &[NavItem]) -> bool {
     list.iter().any(|i| i.auto.is_some() || filled(&i.menu))
@@ -240,6 +278,8 @@ fn item(i: &NavItem, pages: &Pages) -> Item {
         src: None,
         icon: i.icon.clone(),
         label: i.label,
+        end: false,
+        end_last: false,
     }
 }
 
@@ -371,6 +411,12 @@ fn list(items: &[Item], url: &str, open: bool, key: &str) -> MetaValue {
             m.insert("icon".into(), icon);
             m.insert("label".into(), MetaValue::MetaBool(i.label));
         }
+        if i.end {
+            m.insert("end".into(), MetaValue::MetaBool(true));
+        }
+        if i.end_last {
+            m.insert("end-last".into(), MetaValue::MetaBool(true));
+        }
         if !i.menu.is_empty() {
             m.insert(key.into(), list(&i.menu, url, open, next));
             m.insert("open".into(), MetaValue::MetaBool(open));
@@ -407,14 +453,14 @@ mod tests {
             .try_into()
             .unwrap();
         let pages = Pages::from([("a.md", ("a.html", "A")), ("b/c.md", ("b/c.html", "C!"))]);
-        let nav = Nav::new(&[], &side, &[], true, None, &pages);
+        let nav = Nav::new(&[], &side, &[], true, None, "", &pages);
         let m = nav.meta("b/c.html");
         let text = |k: &str| m.get(k).map(panir::stringify);
         assert_eq!(text("prev").as_deref(), Some("../a.htmlA"));
         assert_eq!(text("next"), None);
         assert_eq!(text("sidebar").as_deref(), Some("../assets/sidebar.html"));
         // without `page-navigation`, none
-        let off = Nav::new(&[], &side, &[], false, None, &pages);
+        let off = Nav::new(&[], &side, &[], false, None, "", &pages);
         assert_eq!(off.meta("b/c.html").get("prev"), None);
         assert_ne!(off.key_of("b/c.html"), nav.key_of("b/c.html"));
         // the sidebar's own file: its links from there, none current
@@ -427,6 +473,42 @@ mod tests {
         assert_eq!(panir::stringify(&l[0]), "false../a.htmlA");
         assert_eq!(panir::stringify(&l[1]), "false../b/c.htmlCtrue---HtrueS");
         assert_eq!(panir::stringify(&l[2]), "https://x.orgX");
+    }
+
+    /// The bar's right end: the icons alone it finishes with, and before
+    /// them the post graph's, unless the bar has an entry for its page.
+    #[test]
+    fn the_graph_s_icon() {
+        let bar = |toml: &str| -> Vec<NavItem> {
+            let t: toml::Table = toml::from_str(toml).unwrap();
+            t["x"].clone().try_into().unwrap()
+        };
+        // each entry's text, `>` before the first at the right end, `<`
+        // after the last
+        let shown = |x: &str, graph: &str, fetch: Option<&str>| {
+            let pages = Pages::from([("graph.md", ("graph.html", "The graph"))]);
+            let nav = Nav::new(&bar(x), &[], &[], false, fetch, graph, &pages);
+            let one = |i: &Item| {
+                let (first, last) = (if i.end { ">" } else { "" }, if i.end_last { "<" } else { "" });
+                format!("{first}{}{last}", i.text)
+            };
+            nav.bar.iter().map(one).collect::<Vec<_>>().join(" ")
+        };
+        let icons = r#"x = [{ text = "Up", href = "", icon = "home" }, { text = "A", href = "a/" }, { text = "RSS", href = "f", icon = "feed" }, { text = "Hub", href = "https://x.org", icon = "github" }]"#;
+        assert_eq!(shown(icons, "", None), "Up A >RSS Hub<");
+        assert_eq!(shown(icons, "graph.html", None), "Up A >Graph RSS Hub<");
+        // an icon with its text is an entry as any other
+        let label = r#"x = [{ text = "Hub", href = "https://x.org", icon = "github", label = true }]"#;
+        assert_eq!(shown(label, "graph.html", None), "Hub >Graph<");
+        assert_eq!(shown("x = []", "graph.html", None), ">Graph<");
+        assert_eq!(shown("x = []", "", None), "");
+        // an entry of the bar for the page is the site's own choice...
+        let own = r#"x = [{ text = "G", href = "graph.md" }, { text = "A", href = "a/" }]"#;
+        assert_eq!(shown(own, "graph.html", None), "G A");
+        // ...one in a menu is not, and names the icon, fetched or not
+        let menu = r#"x = [{ text = "More", menu = [{ text = "圖", href = "graph.md" }, { auto = "n" }] }]"#;
+        assert_eq!(shown(menu, "graph.html", None), "More >圖<");
+        assert_eq!(shown(menu, "graph.html", Some("assets/menu-")), "More >圖<");
     }
 
     /// `auto`: pages, then sections; a directory's index its section's
@@ -444,7 +526,7 @@ mod tests {
             ("q/index.md", ("q/index.html", "Q")),
         ]);
         let side: Vec<NavItem> = vec![toml::from_str("auto = \"\"").unwrap()];
-        let nav = Nav::new(&[], &side, &[], false, None, &pages);
+        let nav = Nav::new(&[], &side, &[], false, None, "", &pages);
         let text = |items: &[Item]| items.iter().map(|i| i.text.clone()).collect::<Vec<_>>();
         let items = &nav.sides[0].0;
         assert_eq!(text(items), ["B of the C", "CONTEXT", "Q", "P", "Notes"]);
@@ -454,7 +536,7 @@ mod tests {
         assert_eq!(nav.first(), Some("b-of-the-c.html"));
         let side: Vec<NavItem> = vec![toml::from_str("auto = \"p\"").unwrap()];
         assert_eq!(
-            text(&Nav::new(&[], &side, &[], false, None, &pages).sides[0].0),
+            text(&Nav::new(&[], &side, &[], false, None, "", &pages).sides[0].0),
             ["Z"]
         );
     }

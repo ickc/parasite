@@ -197,6 +197,10 @@ pub struct Graph {
     /// viewer placed after its content, or `""`: none.
     #[serde(default = "graph_page")]
     pub page: String,
+    /// Its icon at the right end of the bar, linking to that page (unless
+    /// an entry of the bar itself does).
+    #[serde(default = "yes")]
+    pub icon: bool,
     /// `0`: the posts are the nodes, coloured by their tags; `n`: every
     /// page, coloured by its directory, `n` deep.
     #[serde(default)]

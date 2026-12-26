@@ -634,6 +634,13 @@ fn the_graph_page_is_a_page_of_the_site() {
     );
     let post = f.out("c/p1/index.html");
     assert!(post.contains(r#"data-page="../../graph/""#), "{post}");
+    // its icon in the bar, on every page, by `[graph]` alone
+    let icon = r#"<li class="end"><ul><li><a href="../../graph/" class="icon-link" title="Graph" aria-label="Graph">"#;
+    assert!(post.contains(icon), "{post}");
+    assert!(
+        page.contains(r#"<a href="../graph/" aria-current="page" class="icon-link""#),
+        "{page}"
+    );
     let graph = f.out("graph.json");
     assert!(graph.contains(r#""about/index.html""#), "{graph}");
     assert!(!graph.contains(r#""graph/index.html""#), "{graph}");
@@ -650,6 +657,7 @@ fn the_graph_page_is_a_page_of_the_site() {
     assert_eq!(warned(&site), vec![want.to_string()]);
     assert!(!f.site().join("output/graph/index.html").exists());
     assert!(!f.out("c/p1/index.html").contains("data-page="));
+    assert!(!f.out("c/p1/index.html").contains("icon-graph"));
 }
 
 /// DESIGN's test: one more post in a blog of 10 and of 1,000 runs the

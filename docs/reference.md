@@ -145,6 +145,7 @@ page = "search/"            # or a source of the site's, search.md
 
 [graph]
 page = "graph/"             # or a source, graph.md; "" for none
+icon = true                 # its icon at the right end of the bar
 directories = 0             # 0: posts, coloured by tag; n: every page, by folder n deep
 colours = 7
 uncoloured = []             # tags never coloured

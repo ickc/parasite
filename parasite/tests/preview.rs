@@ -237,6 +237,8 @@ fn what_a_preview_asks_for() {
         ("assets/photoswipe/photoswipe.css", "bytes true"),
         ("files/f.txt", "file f.txt"),
         ("graph.json", "none"),
+        // (the bar's icon: a build's too)
+        ("graph/", "none"),
         ("media/m.png", "file m.png"),
         ("other/", "page posts/other.md"),
         ("paragraphic-local.js", "bytes true"),

@@ -91,6 +91,12 @@ sup, sub { line-height: 0; }
 .bar nav { flex: 1; min-width: 0; }
 @media (max-width: 40rem) { .bar nav { order: 3; flex-basis: 100%; } .brand { margin-right: auto; } }
 .bar nav > ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.25rem; font-size: 0.95rem; }
+/* the icons alone at the bar's right end, a list of their own: together on a
+   narrow screen too */
+.bar nav > ul > li.end { margin-left: auto; }
+.bar li.end > ul { display: flex; gap: 0 0.25rem; }
+.bar li.end > ul > li > a { color: var(--muted); }
+.bar li.end > ul > li > a:hover, .bar li.end > ul > li > a[aria-current="page"] { color: var(--fg); }
 .bar ul, .side ul, .toc ul, .repo ul { list-style: none; margin: 0; padding: 0; }
 .bar nav > ul > li { white-space: nowrap; }
 .bar nav > ul > li > a, .bar nav > ul > li > span, .bar summary { display: block; padding: 0.6rem 0.7rem; }
