@@ -771,6 +771,11 @@ warning, and the rest is built.
   front matter's `filters:` to filters, gated as every filter; a page's run
   before its profile's, in its order. A name `[filters]` lacks is not run,
   one warning counting its pages.
+- **An installed filter** is named without its path (`{ wasm =
+  "pandoc-xref" }`, `{ lua = "amsthm.lua" }`): the site's own file, else
+  `filters/` of pandoc's data directories, so a package needs one place for
+  pandoc and para (`an_installed_filter_by_its_name`). The directories are
+  the builder's environment ([`Programs`]), never the site's word.
 - **A wasm filter** is given no directory and no variable.
 - **An external filter** is run by para.site, not by pandoc (pandoc would
   run it in the process's working directory, which a library does not
