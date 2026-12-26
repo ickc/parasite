@@ -3,7 +3,7 @@
 `para`'s numbered releases. Tags up to `v0.4.3` are the Python generator this
 repository held before (`pandoc-para` on PyPI), a different program.
 
-## Unreleased
+## 0.6.0
 
 - The bar's last entries that are icons alone (GitHub, a feed) stand at its
   right end, by the search. A site with a `[graph]` has its page's icon there
