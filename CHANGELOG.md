@@ -24,6 +24,9 @@ repository held before (`pandoc-para` on PyPI), a different program.
 - The post graph's card, its enlarged view and its page have the theme's colours,
   so that they can be read in the dark, and pass axe's WCAG 2.2 AA checks. By the
   keyboard, the card's links are its lists, no longer the picture's dots too.
+- A notebook's Markdown cells are one document for footnotes and link
+  references: one may be used in a cell and defined in another. Pages are
+  read again once.
 
 ## 0.5.1
 

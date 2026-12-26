@@ -36,9 +36,13 @@ avif = ["dep:libloading"]
 [dependencies]
 libpandoc = { workspace = true, optional = true }
 libpandoc-sys = { workspace = true, optional = true }
+# where a notebook's cells define and use notes and references (DESIGN,
+# "Notebooks"); in libpandoc-rs already, and needed without it too
+pandadown.workspace = true
 panir.workspace = true
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# `raw_value`: a notebook's cells replaced where they are in its text
+serde_json = { version = "1", features = ["raw_value"] }
 toml = "0.9"
 blake3 = "1"
 rayon = "1"

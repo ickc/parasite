@@ -43,11 +43,20 @@ const CONFIG: &str = r#"
 title = "Made up"
 theme = "para"
 
+[[collections]]
+dir = ""
+ext = [".md", ".ipynb"]
+
 [read]
 filters = [{ wasm = "f/q.wasm" }, { lua = "f/l.lua" }]
 include-roots = []
 bibliography = "refs.json"
 "#;
+
+/// Its first cell's note and link defined in its second.
+const NOTEBOOK: &str = r#"{"nbformat": 4, "nbformat_minor": 4, "metadata": {}, "cells": [
+{"cell_type": "markdown", "metadata": {}, "source": "One[^a] and [link][r]."},
+{"cell_type": "markdown", "metadata": {}, "source": "[^a]: Note.\n\n[r]: https://example.org/r"}]}"#;
 
 const NOTE: &str = "---\ntitle: A note\n---\n\nquite [@doe] and *queer*.\n\n```{include=part.md}\n```\n\n# Heading\n\n$x^2$\n";
 
@@ -169,5 +178,12 @@ fn the_same_page_as_libpandoc() {
             "the Lua filter ran when trusted only: {html}"
         );
         assert_eq!(String::from_utf8_lossy(&native), html, "{trust:?}");
+        // a notebook, its cells one document
+        let book = |engine| open(engine).preview(&site.join("book.ipynb"), NOTEBOOK).unwrap();
+        let paged = book(Some(WebView::maker(broker.clone())));
+        let html = String::from_utf8_lossy(&paged);
+        assert!(html.contains(r#"href="https://example.org/r">link"#), "{html}");
+        assert!(html.contains("Note."), "{html}");
+        assert_eq!(String::from_utf8_lossy(&book(None)), html, "{trust:?}");
     }
 }

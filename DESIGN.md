@@ -859,8 +859,7 @@ shows the PDF, one warning counting the pages. A link to a source
 Read by pandoc's ipynb reader as stored: nothing in them runs.
 `[read.ipynb]` has `from` (the reader with extensions; default
 `ipynb+smart+footnotes`, as pandoc's `ipynb` reader has off the two
-extensions its Markdown has on: curly quotes, and footnotes, defined in
-the cell that cites them, as the reader reads each cell alone), `output`
+extensions its Markdown has on: curly quotes and footnotes), `output`
 (`--ipynb-output`), `keep-inputs` and `display`. pandoc's `best` chooses
 an output's form by the output format, and the read, one for every
 profile, is to JSON, for which an output's plain text
@@ -882,6 +881,43 @@ every other escape is left out. A notebook's title is its front matter's
 `title`: pandoc makes no title of a first heading, so a notebook wanting
 it says `shift-heading-level-by: -1` (pandoc's option, "Folder
 metadata"), in its front matter or its folder's `_metadata.yml`.
+
+**One document for footnotes and link references.** pandoc's reader reads
+each Markdown cell alone, so a note or a link defined in another cell would
+stay text. Before the read each cell is given, at its end, the definitions
+it uses from other cells, in the notebook's text in memory
+(`notebook::one_document`; the file is never written); pandoc then resolves
+them as in one cell.
+
+- **Where they are** is pandadown's to say (its source spans, the cells its
+  fragments), with the extensions `from` gives the cells: what is in code is
+  no definition, and with footnotes off there are no notes. Nothing is done
+  for a `from` that is not `ipynb`, or with `raw_markdown`. It is the
+  pandadown libpandoc-rs has, named here because a build without
+  libpandoc-rs (the web view's engine) needs it too.
+- **As one document** (`as_one_document`, which compares the two): a label
+  defined twice has its last definition, as in pandoc's Markdown, over a
+  cell's own too; a link's label is matched in any case and spacing, a
+  note's as it is; a note's text finds its links in any cell.
+- **Not as one document, on purpose**: the cells' blocks stay apart (a list
+  or a fence left open ends with its cell). Headings as references, example
+  numbers and identifiers are each cell's, as pandoc has them.
+- **Where pandadown reads otherwise than pandoc** a definition is not
+  carried: a destination with spaces and no `<…>`, which CommonMark does not
+  take for one.
+- A notebook that another page includes is read by the include step, its
+  cells alone.
+- **At most 64 MB is added**, about what libpandoc.wasm can read at all; with
+  more, the notebook is read as it is. The step is outside the sandbox's
+  memory, and a long note used by many cells is copied into each: a notebook
+  of 610 KB, a note of 500 KB used 2,000 times, took 3.3 GB (0.45 GB read as
+  it is; the same as one Markdown page runs libpandoc.wasm out of its 4 GiB).
+- The step is before the engine, so the same in every one; what it does is
+  in the reads' keys by para.site's version and `CACHE`. Of a notebook only
+  its cells' sources are parsed, and nothing when it holds no `]:`:
+  4 ms on a made-up notebook of 21 MB without one, 9 ms where only its code
+  has it, 15 ms with 1,000 Markdown cells each using three definitions of
+  others.
 
 ### Galleries
 
