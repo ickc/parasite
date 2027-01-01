@@ -1772,6 +1772,35 @@ fn a_built_in_filter() {
     assert!(e.contains("`cwd` is an external filter's"), "{e}");
 }
 
+/// A program left out is named as data where every HTML page would go
+/// through it (`[read]`, the profile `html`), once; another profile's and
+/// one that pages ask for by name are in the warnings alone.
+#[test]
+fn the_programs_every_page_lacks() {
+    let f = Fixture::blog(1);
+    let program = "{ external = \"f.py\" }";
+    for (config, named) in [
+        (format!("[read]\nfilters = [{program}]\n"), true),
+        (format!("[profiles.html]\nfilters = [{program}]\n"), true),
+        (
+            format!("[read]\nfilters = [{program}]\n[profiles.html]\nfilters = [{program}]\n"),
+            true,
+        ),
+        (
+            format!("[profiles.other]\nwriter = \"slidy\"\nfile = \"s.html\"\nfilters = [{program}]\n"),
+            false,
+        ),
+        (format!("[filters]\nf = {program}\n"), false),
+    ] {
+        fs::write(f.site().join("parasite.toml"), format!("{BLOG}\n{config}")).unwrap();
+        let site = f.open(Trust::Untrusted).unwrap();
+        let names: &[&str] = if named { &["f.py"] } else { &[] };
+        assert_eq!(site.programs_left_out(), names, "{config}");
+        let said = warned(&site).iter().filter(|w| w.contains("`f.py`")).count();
+        assert_eq!(said, config.matches("f.py").count(), "{config}");
+    }
+}
+
 /// Profiles, content per profile, the filters of each kind under each
 /// trust, citeproc and MathJax.
 #[test]

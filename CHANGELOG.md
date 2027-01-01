@@ -11,7 +11,7 @@ repository held before (`pandoc-para` on PyPI), a different program.
   have not trusted too.
 - The library: `Site::warnings` says what opening the site left out from the
   opening on, no longer only after a build, and `Site::programs_left_out` names
-  the filters left out because they are programs.
+  the programs left out that every HTML page has as filters.
 
 ## 0.6.0
 

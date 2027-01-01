@@ -127,8 +127,10 @@ can write one can write the others.
   one and wasm always, Lua trusted, external a steered program).
   `Site::open` asks them once and keeps only what may run, so nothing later
   decides again. What it left out is `Site::warnings` from then on, a line
-  each, and the programs among the filters are `Site::programs_left_out`,
-  by name, for an application that says it in its own words.
+  each; and the programs among the filters of every HTML page (`[read]`'s
+  and the profile `html`'s) are `Site::programs_left_out`, by name, for an
+  application that shows no page without them and says why in its own words
+  (`the_programs_every_page_lacks`).
 - **Where programs are found** (`Options::programs`, a `Programs`: `path`,
   directories searched first, and `env`, variables set). Every program a
   build starts (an external filter, pdf2svg, a PDF engine) is started

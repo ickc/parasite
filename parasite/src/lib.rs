@@ -462,7 +462,7 @@ pub struct Site {
     sidebar_template: Option<PathBuf>,
     /// What opening left out, and why: the first warnings of each build.
     left_out: Vec<String>,
-    /// The programs among them that the site names as filters.
+    /// The programs among them that are filters of every HTML page.
     programs_left_out: Vec<String>,
     /// Directories in the site that hold no sources (the output, the theme).
     skip: Vec<PathBuf>,
@@ -609,7 +609,6 @@ impl Site {
 
         // the filters this build runs, and the profiles it makes
         let mut left_out = Vec::new();
-        let mut programs_left_out = Vec::new();
         let mut code = Vec::new();
         config.profiles.entry(HTML.into()).or_default();
         let read = &config.read;
@@ -621,7 +620,6 @@ impl Site {
                 trust,
                 &options.programs,
                 &mut left_out,
-                &mut programs_left_out,
                 &mut code,
             )
         };
@@ -675,6 +673,16 @@ impl Site {
             }
         }
         left_out.append(&mut skipped);
+        // the programs among those left out that every HTML page goes through
+        let mut programs_left_out = Vec::new();
+        for f in read.filters.iter().chain(&config.profiles[HTML].filters) {
+            if matches!(f, Filter::External(..)) && may_run(f, trust).is_err() {
+                let name = f.name();
+                if !programs_left_out.contains(&name) {
+                    programs_left_out.push(name);
+                }
+            }
+        }
         // the include step's roots: the site, and those the config names
         // (outside the site, trusted only: DESIGN, "Trust")
         let includes = config.read.include_roots.as_ref().map(|roots| {
@@ -943,10 +951,13 @@ impl Site {
         &self.warnings
     }
 
-    /// The filters left out because they are programs, which this build or
-    /// this trust does not run: each `external` one's name, once, as the
-    /// config has it (`pandoc-crossref`, `filters/f.py`). Each is in
-    /// [`Site::warnings`] too, in words.
+    /// The programs left out that every HTML page (what [`Site::preview`]
+    /// makes) would go through, which this build or this trust does not
+    /// run: each `external` filter of `[read]` and of the profile `html`,
+    /// by its name as the config has it (`pandoc-crossref`,
+    /// `filters/f.py`), once. Without them each page is another than the
+    /// site's. Another profile's, or one that only the pages naming it run
+    /// (`[filters]`), is in [`Site::warnings`] alone, where these are too.
     pub fn programs_left_out(&self) -> &[String] {
         &self.programs_left_out
     }
@@ -3128,10 +3139,8 @@ impl Site {
 }
 
 /// The filters of `fs` this build runs (DESIGN, "Trust"), their files
-/// resolved; a warning for each left out, in `left_out` (and a program's
-/// name in `programs_left_out`), and what they are, for the reads' key, in
-/// `code`.
-#[allow(clippy::too_many_arguments)]
+/// resolved; a warning for each left out, in `left_out`, and what they
+/// are, for the reads' key, in `code`.
 fn runnable(
     fs: &[Filter],
     whose: &str,
@@ -3139,17 +3148,12 @@ fn runnable(
     trust: Trust,
     programs: &Programs,
     left_out: &mut Vec<String>,
-    programs_left_out: &mut Vec<String>,
     code: &mut Vec<Vec<u8>>,
 ) -> Result<Vec<Filter>> {
     let mut run = Vec::new();
     for f in fs {
         if let Err(why) = may_run(f, trust) {
-            let name = f.name();
-            left_out.push(format!("{whose}: filter `{name}`: {why}: skipped"));
-            if matches!(f, Filter::External(..)) && !programs_left_out.contains(&name) {
-                programs_left_out.push(name);
-            }
+            left_out.push(format!("{whose}: filter `{}`: {why}: skipped", f.name()));
             continue;
         }
         let f = match f {
