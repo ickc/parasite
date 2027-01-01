@@ -5,6 +5,11 @@ repository held before (`pandoc-para` on PyPI), a different program.
 
 ## Unreleased
 
+- On Windows, a `para.exe` in a conda environment's `Library\bin` finds
+  libpandoc.wasm in the environment's `share\libpandoc\` too.
+- libpandoc.wasm is looked for beside `para` only when the folder holding it
+  is named `bin`, as in every release.
+
 - pandoc-xref (0.3.1) is built in: `{ builtin = "pandoc-xref" }`, wherever a
   filter is named, numbers figures, tables, equations, listings, sections and
   theorems and the references to them, with nothing to install, in a site you

@@ -107,7 +107,10 @@ delete the folder and unpack the new tarball in its place.
 The tarball holds `bin/para` (default features; on Windows `bin/para.exe`
 with `bin/pandoc.dll` beside it), libpandoc's shared library in `lib/`,
 `share/libpandoc/libpandoc.wasm` (for untrusted sites, found from where
-`para` is, so the tree can be moved), and `share/doc/para/` (`LICENSE.md`,
+`para` is, so the tree can be moved: `share/libpandoc/` beside the `bin`
+that holds it, and on Windows also `PREFIX\share\libpandoc\` for a
+`PREFIX\Library\bin\para.exe`, a conda environment's layout;
+`LIBPANDOC_WASM` names another), and `share/doc/para/` (`LICENSE.md`,
 `THIRD-PARTY-NOTICES.txt`: the Rust crates linked in and the web assets
 compiled in, each with its licence text; libpandoc's `libpandoc-COPYING.md`
 and notices, with the pointer to its source; and `BUILDINFO`: the commit,
