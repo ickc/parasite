@@ -260,9 +260,9 @@ ul.listing + .pager { margin-top: 1.5rem; }
    between the columns; numbers lining and tabular */
 table { border-collapse: collapse; margin: 1.2rem 0; display: block; overflow-x: auto; max-width: 100%; font-size: 0.95rem; font-variant-numeric: lining-nums tabular-nums; }
 th, td { padding: 0.45rem 1.2rem 0.45rem 0; text-align: left; vertical-align: top; }
-td { border-bottom: 1px solid var(--line); }
+td, tbody th { border-bottom: 1px solid var(--line); }
 thead th { border-top: 1px solid var(--fg); border-bottom: 1px solid var(--fg); }
-tbody tr:last-child td { border-bottom: 1px solid var(--fg); }
+tbody tr:last-child :is(td, th) { border-bottom: 1px solid var(--fg); }
 caption { color: var(--muted); font-size: 0.85rem; text-align: left; padding: 0 0 0.5rem; }
 
 /* code: inline on its chip, blocks with a copy button; the highlighter's

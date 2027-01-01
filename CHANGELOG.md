@@ -5,6 +5,8 @@ repository held before (`pandoc-para` on PyPI), a different program.
 
 ## Unreleased
 
+- A row's head (`th` in a table's body) has the line of its row in the themes
+  ink and para.
 - pandoc-xref (0.3.1) is built in: `{ builtin = "pandoc-xref" }`, wherever a
   filter is named, numbers figures, tables, equations, listings, sections and
   theorems and the references to them, with nothing to install, in a site you
