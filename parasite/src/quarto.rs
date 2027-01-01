@@ -5,6 +5,7 @@
 //! (panclude's `include`), and `shift-heading-level-by`.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::Path;
 
 use panir::{Attr, Block, Div, Inline, MetaValue, RawBlock, VisitMut};
@@ -161,12 +162,12 @@ fn equations(doc: &mut Document) {
             panir::walk_block(self, x);
         }
     }
-    struct Refer<'a>(&'a [String]);
-    impl VisitMut for Refer<'_> {
+    struct Refer(HashMap<String, usize>);
+    impl VisitMut for Refer {
         fn visit_inline(&mut self, x: &mut Inline) {
             if let Inline::Cite(c) = x
                 && let [one] = &c.citations[..]
-                && let Some(n) = self.0.iter().position(|id| *id == one.id.as_str())
+                && let Some(n) = self.0.get(one.id.as_str())
             {
                 // `[-@eq-x]`: the number alone
                 let text = match one.mode {
@@ -190,7 +191,9 @@ fn equations(doc: &mut Document) {
     let mut labels = Label(vec![]);
     labels.visit_pandoc(doc);
     if !labels.0.is_empty() {
-        Refer(&labels.0).visit_pandoc(doc);
+        // (of an id given twice, the first)
+        let numbered = labels.0.into_iter().enumerate().rev();
+        Refer(numbered.map(|(n, id)| (id, n)).collect()).visit_pandoc(doc);
     }
 }
 

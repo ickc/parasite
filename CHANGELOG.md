@@ -23,6 +23,11 @@ repository held before (`pandoc-para` on PyPI), a different program.
   opening on, no longer only after a build, and `Site::programs_left_out` names
   the programs left out that every HTML page has as filters.
 
+- What a page of a few kilobytes can ask for is bounded: it has 100 listings at
+  most, a table's fields each counted as one, 100 galleries, 100 tags and 100
+  categories; more is the page's error. A glob with many stars (`contents`,
+  `exclude`) no longer takes a time that grows with the power of their number.
+
 ## 0.6.0
 
 - The bar's last entries that are icons alone (GitHub, a feed) stand at its
