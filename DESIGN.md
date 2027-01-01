@@ -783,11 +783,22 @@ built.
   `the_built_in_filter_as_libpandoc`). Any other name is the config's
   error. `{ external = "pandoc-xref" }` and `{ wasm = "pandoc-xref" }` stay
   what they say, never replaced by it: a site may pin another version.
-  - **It is told what the program is**, the output format's name alone, so
-    that the two make the same page. A wasm or Lua filter is told the
-    writer's options too, and pandoc-xref does differ by them: with
-    `number-sections` off it numbers a theorem within a section 0.1, as
-    LaTeX would, and told nothing, 1.1.
+  - **It is told what every other filter is**: the output format's name and
+    the writer's options, so that the built-in filter, the wasm one and the
+    program make the same page. pandoc gives the options to Lua filters
+    alone; libpandoc gives them to every filter, a program by
+    `PANDOC_WRITER_OPTIONS`, and so does para, which starts its programs
+    itself. pandoc-xref goes by them: with `number-sections` off it numbers
+    a theorem within a section 0.1, as LaTeX does, with a warning.
+  - **A read's filter is told the page's `number-sections` and
+    `top-level-division`**, which pandoc's readers do not look at: the
+    page's own, else its site's metadata file's, else its folder's. Only a
+    page (or that file) that has one of the words is read twice, the first
+    time without filters, to learn it before a filter runs: run first and
+    corrected after, a filter would have warned of what is not so. What one
+    profile alone says (`format: {html: {number-sections: true}}`) is not
+    known at the read: a filter that must see it is a profile's
+    (`a_filter_is_told_the_numbering`).
   - **It costs no pass through JSON of its own.** A render gives pandoc the
     document as JSON and a read takes it from pandoc so: a built-in filter
     before any other at a render, or after every other at a read, runs on

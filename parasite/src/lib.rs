@@ -60,7 +60,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use panir::{Block, Inline, MetaValue};
+use panir::{Block, Inline, Meta, MetaValue};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -253,9 +253,12 @@ const MATHJAX: &str = "assets/js/mathjax-config.js";
 const ROBOTS: &str = "robots.txt";
 /// The cache's layout and what a read keeps: a new one reads everything
 /// again.
-const CACHE: &str = "m3n";
+const CACHE: &str = "m3o";
 /// A folder's metadata, under each of its pages' (Quarto's).
 const FOLDER: &str = "_metadata.yml";
+/// What a page says of its sections' numbers: pandoc's options.
+const NUMBER_SECTIONS: &str = "number-sections";
+const DIVISION: &str = "top-level-division";
 /// The reader of every source but notebooks.
 const FROM: &str = "markdown";
 /// A page's own `from` that is followed: pandoc's Markdown, pandadown's `pfm`,
@@ -419,7 +422,7 @@ struct Profile {
     /// A PDF engine's own arguments.
     engine_opts: Vec<String>,
     /// Its metadata file's (`metadata-file`), under each page's own.
-    meta: panir::Meta,
+    meta: Meta,
 }
 
 pub struct Site {
@@ -631,6 +634,8 @@ impl Site {
             include: None,
             input: None,
             metadata_file: None,
+            number_sections: false,
+            top_level_division: None,
         };
         let (mut profiles, mut skipped) = (BTreeMap::new(), vec![]);
         for (name, p) in &config.profiles {
@@ -2035,6 +2040,49 @@ impl Site {
         } else {
             quarto::controls(quarto::fences(bytes))
         };
+        // under its own metadata, its folders' (the deepest first), read as
+        // every read is
+        let folders = self.folders(path);
+        let mut folder_meta = Meta::new();
+        for f in folders.iter().rev() {
+            let Ok(text) = confined(&self.root, f, self.trust).and_then(|r| fs::read(&r).map_err(io(&r)))
+            else {
+                continue;
+            };
+            let text = [&b"---\n"[..], &text, b"\n---\n"].concat();
+            let folder = self.engine.read(&text, &Reader::plain(FROM), self.trust)?;
+            for (k, v) in folder.meta {
+                folder_meta.entry(k).or_insert(v);
+            }
+        }
+        // the read's filters are told how the page's sections are numbered,
+        // as those of its outputs are: a page that may say it itself is read
+        // without them first
+        if !reader.filters.is_empty() {
+            let keys = [NUMBER_SECTIONS, DIVISION];
+            let says = |text: &[u8]| {
+                let has = |k: &&str| text.windows(k.len()).any(|w| w == k.as_bytes());
+                keys.iter().any(has)
+            };
+            let file = reader.metadata_file.as_ref();
+            let mut meta = match says(&text) || file.is_some_and(|f| fs::read(f).is_ok_and(|t| says(&t))) {
+                true => {
+                    let bare = Reader {
+                        filters: vec![],
+                        ..reader.clone()
+                    };
+                    self.engine.read(&text, &bare, self.trust)?.meta
+                }
+                false => Meta::new(),
+            };
+            for k in keys {
+                if let (None, Some(v)) = (meta.get(k), folder_meta.get(k)) {
+                    meta.insert(k.into(), v.clone());
+                }
+            }
+            reader.number_sections = flag(&meta, NUMBER_SECTIONS);
+            reader.top_level_division = meta.get(DIVISION).map(panir::stringify);
+        }
         let mut doc = self.engine.read(&text, &reader, self.trust)?;
         // a page naming its own Markdown reader (`from`, Quarto's): read
         // with it
@@ -2051,7 +2099,6 @@ impl Site {
         };
         let mut includes: Vec<_> = included.iter().map(|p| stat(&p.to_string_lossy())).collect();
         // its folders' metadata, there or not (one made later is a change)
-        let folders = self.folders(path);
         includes.extend(folders.iter().map(|f| stat(&f.to_string_lossy())));
         // its own bibliography (citeproc's, at the render), as an
         // included file
@@ -2156,18 +2203,8 @@ impl Site {
         if ipynb {
             notebook::ansi(&mut doc);
         }
-        // under its own metadata, its folders' (the deepest first), read
-        // as every read is
-        for f in folders.iter().rev() {
-            let Ok(text) = confined(&self.root, f, self.trust).and_then(|r| fs::read(&r).map_err(io(&r)))
-            else {
-                continue;
-            };
-            let text = [&b"---\n"[..], &text, b"\n---\n"].concat();
-            let folder = self.engine.read(&text, &Reader::plain(FROM), self.trust)?;
-            for (k, v) in folder.meta {
-                doc.meta.entry(k).or_insert(v);
-            }
+        for (k, v) in folder_meta {
+            doc.meta.entry(k).or_insert(v);
         }
         // pandoc's option, from its metadata, after the include step (as
         // Quarto's textual include)
@@ -3019,7 +3056,7 @@ impl Site {
             true => input.as_ref().and(self.citeproc[0].clone()).into_iter().collect(),
             false => own,
         };
-        let division = doc.meta.get("top-level-division").map(panir::stringify);
+        let division = doc.meta.get(DIVISION).map(panir::stringify);
         let writer = Writer {
             format,
             template: profile.template.clone(),
@@ -3030,7 +3067,7 @@ impl Site {
             bibliography,
             csl: own_csl.or_else(|| input.as_ref().and(self.citeproc[1].clone())),
             email_obfuscation: profile.email_obfuscation,
-            number_sections: flag(&doc.meta, "number-sections"),
+            number_sections: flag(&doc.meta, NUMBER_SECTIONS),
             top_level_division: division,
             slide_level: doc
                 .meta

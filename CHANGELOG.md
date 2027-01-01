@@ -5,10 +5,15 @@ repository held before (`pandoc-para` on PyPI), a different program.
 
 ## Unreleased
 
-- pandoc-xref (0.3.0) is built in: `{ builtin = "pandoc-xref" }`, wherever a
+- pandoc-xref (0.3.1) is built in: `{ builtin = "pandoc-xref" }`, wherever a
   filter is named, numbers figures, tables, equations, listings, sections and
   theorems and the references to them, with nothing to install, in a site you
   have not trusted too.
+- Filters are told how a page's sections are numbered. One of `[read]` was told
+  that they are not, whatever the page said, and an external one nothing: so
+  pandoc-xref as `{ wasm = … }` in `[read]` counted theorems within sections from
+  0.1 on a page with `number-sections: true`. An external filter now has the
+  writer's options in `PANDOC_WRITER_OPTIONS`, as libpandoc gives them.
 - The library: `Site::warnings` says what opening the site left out from the
   opening on, no longer only after a build, and `Site::programs_left_out` names
   the programs left out that every HTML page has as filters.

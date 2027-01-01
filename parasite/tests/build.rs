@@ -1772,6 +1772,87 @@ fn a_built_in_filter() {
     assert!(e.contains("`cwd` is an external filter's"), "{e}");
 }
 
+/// A filter is told how the page's sections are numbered, at the read as at
+/// the write, whether the page, its folder or the site's metadata file says
+/// it: a theorem within a section is 1.1, and 0.1 (LaTeX's number) where the
+/// sections have none, by the built-in filter and the program alike.
+#[test]
+fn a_filter_is_told_the_numbering() {
+    let f = Fixture::blog(1);
+    let site = f.site();
+    let theorem = "amsthm:\n  plain: [Theorem]\n  parent_counter: section\n";
+    let told = "function Pandoc(d)\n  local o = PANDOC_WRITER_OPTIONS\n  d.blocks:insert(pandoc.Para('told ' .. \
+                tostring(o.number_sections) .. ' ' .. tostring(o.top_level_division)))\n  return d\nend\n";
+    fs::write(site.join("told.lua"), told).unwrap();
+    fs::write(site.join("numbered.yml"), "number-sections: true\n").unwrap();
+    let name = format!("examples/pandoc-xref{}", std::env::consts::EXE_SUFFIX);
+    let tests = std::env::current_exe().unwrap();
+    let program = tests.ancestors().map(|d| d.join(&name)).find(|p| p.is_file());
+    let program = program.expect("cargo build -p parasite --example pandoc-xref");
+    let builtin = "{ builtin = \"pandoc-xref\" }".to_string();
+    let mut filters = vec![(Trust::Trusted, builtin.clone()), (Trust::Untrusted, builtin)];
+    if cfg!(feature = "subprocess") {
+        filters.push((
+            Trust::Trusted,
+            format!("{{ external = '{}' }}", program.display()),
+        ));
+    }
+    for (trust, filter) in filters {
+        for place in ["read", "profiles.html"] {
+            // (what the page says, its folder, the site's file; then the
+            // section's number, and the division)
+            for (own, folder, file, number, division) in [
+                ("", "", false, 0, "default"),
+                ("number-sections: true\n", "", false, 1, "default"),
+                ("", "number-sections: true\n", false, 1, "default"),
+                ("", "", true, 1, "default"),
+                (
+                    "number-sections: false\n",
+                    "number-sections: true\n",
+                    true,
+                    0,
+                    "default",
+                ),
+                (
+                    "number-sections: true\ntop-level-division: section\n",
+                    "",
+                    false,
+                    1,
+                    "section",
+                ),
+            ] {
+                let all = match trust {
+                    Trust::Trusted => format!("{filter}, {{ lua = \"told.lua\" }}"),
+                    Trust::Untrusted => filter.clone(),
+                };
+                let meta = if file {
+                    "metadata-file = \"numbered.yml\"\n"
+                } else {
+                    ""
+                };
+                let config = match place {
+                    "read" => format!("{BLOG}\n[read]\n{meta}filters = [{all}]\n"),
+                    _ => format!("{BLOG}\n[read]\n{meta}[{place}]\nfilters = [{all}]\n"),
+                };
+                fs::write(site.join("parasite.toml"), config).unwrap();
+                fs::write(site.join("posts/c/_metadata.yml"), folder).unwrap();
+                let page = format!(
+                    "---\ntitle: Two\ndate: 2001-01-01\n{own}{theorem}---\n\n# One\n\n::: Theorem\nA.\n:::\n"
+                );
+                fs::write(site.join("posts/c/two.md"), page).unwrap();
+                f.open(trust).unwrap().build().unwrap();
+                let page = f.out("c/two/index.html").replace('\u{a0}', " ");
+                let what = format!("{trust:?} {filter} in {place}: {own:?} {folder:?} {file}");
+                assert!(page.contains(&format!("Theorem {number}.1")), "{what}: {page}");
+                if trust == Trust::Trusted {
+                    let told = format!("told {} top-level-{division}", number == 1);
+                    assert!(page.contains(&told), "{what}: {page}");
+                }
+            }
+        }
+    }
+}
+
 /// A program left out is named as data where every HTML page would go
 /// through it (`[read]`, the profile `html`), once; another profile's and
 /// one that pages ask for by name are in the warnings alone.
