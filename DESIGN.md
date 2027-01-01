@@ -753,16 +753,18 @@ read, and how many have a fault, as a build says its counts.
 ## Filters
 
 In order of preference: a transform built into para.site (Rust, on panir),
-pandoc-xref among them, the one a site asks for by name; a wasm filter; a Lua filter (trusted sites); an external JSON filter
-(trusted sites, `subprocess`; it cannot ship in an editor on iOS, so
-nothing of para.site's own depends on one). Each filter left out is one
-warning, and the rest is built.
+pandoc-xref among them, the one a site asks for by name; a wasm filter; a
+Lua filter (trusted sites); an external JSON filter (trusted sites,
+`subprocess`; it cannot ship in an editor on iOS, so nothing of para.site's
+own depends on one). Each filter left out is one warning, and the rest is
+built.
 
 - `[read] filters` run at the read, on every profile; `[profiles.NAME]
   filters` at that profile's render. Each is a list of `{ builtin =
-  "pandoc-xref" }`, `{ wasm = "f.wasm" }`, `{ lua = "f.lua" }` (paths from the site's root) and `{ external =
-  "program" }` (a name without `/` on `PATH`, else a path in the site), run
-  in that order within the one pandoc call of the read or the render.
+  "pandoc-xref" }`, `{ wasm = "f.wasm" }`, `{ lua = "f.lua" }` (paths from
+  the site's root) and `{ external = "program" }` (a name without `/` on
+  `PATH`, else a path in the site), run in that order within the one pandoc
+  call of the read or the render.
 - **citeproc** runs at the render, after the profile's filters, when
   `[read] bibliography` (with `csl`) is set, or a page names its own
   `bibliography` (from its directory, in place of the site's; its files are
@@ -791,6 +793,20 @@ warning, and the rest is built.
     others it runs inside the call, sharing one pass with a wasm or an
     external filter or the theme's transforms beside it; only with none of
     these beside it is there a pass more.
+  - **What it costs**, against pandoc-xref 0.3.0 as the other kinds: a
+    whole build from nothing of a made-up site of 300 pages, each with six
+    figures, tables, equations and sections and 30 references to them, the
+    filter the HTML profile's; 12 threads, the fastest of 16 runs in turn
+    (other work ran on the machine) and the median peak of memory. The
+    pages of the three are the same bytes, in either trust.
+
+    | filter | trusted | | untrusted | |
+    |---|---:|---:|---:|---:|
+    | none | 0.80 s | 490 MB | 2.79 s | 1,260 MB |
+    | `builtin` | 0.82 s | 500 MB | 2.80 s | 1,250 MB |
+    | `wasm` | 1.00 s | 640 MB | 3.15 s | 1,480 MB |
+    | `external` | 0.95 s | 490 MB | not run | |
+
 - **Filters a page names.** `[filters]` maps the names pages give in their
   front matter's `filters:` to filters, gated as every filter; a page's run
   before its profile's, in its order. A name `[filters]` lacks is not run,
@@ -1714,7 +1730,8 @@ Not built, or built one way, by decision; each a rule with its reason.
   uses a piece.
 - **PDFs by both Typst and LaTeX**, each a steered program.
 - **pandoc-xref is built in, and the only filter that is**: no plugin
-  interface, and no switch to leave it out (it is SIZE of `para`).
+  interface, and no switch to leave it out (it adds 0.7 MB to the 46.7 MB
+  of `para`).
 - **pandoc-crossref stays a program**, an external filter of trusted sites
   (`pixi.toml`). pandoc-xref does its work on panir, in another spelling.
 - **A pandoc default is kept** unless a site asks otherwise: so pandoc's
