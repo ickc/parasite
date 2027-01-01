@@ -216,7 +216,7 @@ pub fn programs(p: Program, trust: Trust) -> Result<(), &'static str> {
 /// one place that decides which of a site's code runs (DESIGN, "Trust").
 pub fn may_run(f: &Filter, trust: Trust) -> Result<(), &'static str> {
     match f {
-        Filter::Wasm(_) => Ok(()),
+        Filter::Builtin(_) | Filter::Wasm(_) => Ok(()),
         Filter::Lua(_) if trust == Trust::Trusted => Ok(()),
         Filter::Lua(_) => Err("an untrusted site's Lua filters are not run"),
         Filter::External(..) => programs(Program::Steered, trust),
@@ -224,10 +224,14 @@ pub fn may_run(f: &Filter, trust: Trust) -> Result<(), &'static str> {
 }
 
 /// A filter of the site's (DESIGN, "Filters"), as the config names it
-/// (`{ wasm = "f.wasm" }`): a path from the site's root.
+/// (`{ wasm = "f.wasm" }`): a path from the site's root, or a built-in
+/// one's name.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(try_from = "FilterEntry")]
 pub enum Filter {
+    /// A filter linked into para.site, which changes the document it is
+    /// given and reads nothing else: run untrusted too.
+    Builtin(Builtin),
     /// A wasm filter (a WASI command), given no directory: run untrusted
     /// too.
     Wasm(PathBuf),
@@ -239,6 +243,52 @@ pub enum Filter {
     /// a filter a page names: trusted sites only, and with the
     /// `subprocess` feature.
     External(PathBuf, Option<Cwd>),
+}
+
+impl Filter {
+    /// As the config names it.
+    pub(crate) fn name(&self) -> String {
+        match self {
+            Filter::Builtin(b) => b.name().into(),
+            Filter::Wasm(p) | Filter::Lua(p) | Filter::External(p, _) => p.display().to_string(),
+        }
+    }
+}
+
+/// The filters linked into para.site.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+pub enum Builtin {
+    /// [pandoc-xref](https://github.com/ickc/pandoc-xref): numbers, and
+    /// references to them.
+    #[serde(rename = "pandoc-xref")]
+    PandocXref,
+}
+
+impl Builtin {
+    pub fn name(self) -> &'static str {
+        match self {
+            Builtin::PandocXref => "pandoc-xref",
+        }
+    }
+
+    /// Which version is linked, for the caches' keys: the release and the
+    /// commit, as `Cargo.lock` has them (`the_built_in_versions`).
+    pub(crate) fn version(self) -> &'static str {
+        match self {
+            Builtin::PandocXref => "pandoc-xref 0.3.0 ae24b0a3f53ca496fcd0788664669514ae6f9408",
+        }
+    }
+
+    /// Runs on `doc`, told what an external filter is told: the output
+    /// format's name, `to` without its extensions.
+    pub(crate) fn run(self, doc: &mut Document, to: &str) -> Result<()> {
+        let mut conversion = panir::Conversion::default();
+        conversion.format = to.split(['+', '-']).next().map(String::from);
+        match self {
+            Builtin::PandocXref => pandoc_xref::xref(doc, &conversion),
+        }
+        .map_err(|e| Error(format!("{}: {e}", self.name())))
+    }
 }
 
 /// Where an external filter runs: the site's directory or the page's
@@ -255,6 +305,7 @@ pub enum Cwd {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FilterEntry {
+    builtin: Option<Builtin>,
     wasm: Option<PathBuf>,
     lua: Option<PathBuf>,
     external: Option<PathBuf>,
@@ -264,11 +315,14 @@ struct FilterEntry {
 impl TryFrom<FilterEntry> for Filter {
     type Error = &'static str;
     fn try_from(e: FilterEntry) -> Result<Filter, Self::Error> {
-        match (e.wasm, e.lua, e.external, e.cwd) {
-            (Some(p), None, None, None) => Ok(Filter::Wasm(p)),
-            (None, Some(p), None, None) => Ok(Filter::Lua(p)),
-            (None, None, Some(p), cwd) => Ok(Filter::External(p, cwd)),
-            _ => Err("a filter is one of `wasm`, `lua` or `external`; `cwd` is an external filter's"),
+        match (e.builtin, e.wasm, e.lua, e.external, e.cwd) {
+            (Some(b), None, None, None, None) => Ok(Filter::Builtin(b)),
+            (None, Some(p), None, None, None) => Ok(Filter::Wasm(p)),
+            (None, None, Some(p), None, None) => Ok(Filter::Lua(p)),
+            (None, None, None, Some(p), cwd) => Ok(Filter::External(p, cwd)),
+            _ => Err(
+                "a filter is one of `builtin`, `wasm`, `lua` or `external`; `cwd` is an external filter's",
+            ),
         }
     }
 }
@@ -458,8 +512,13 @@ impl Libpandoc {
             options["sandbox"] = json!({ "read": self.dirs });
         }
         let site = self.dirs[0].as_path();
+        let to = options["to"].as_str().unwrap_or_default().to_string();
         for (f, default) in filters {
             run.push(match f {
+                Filter::Builtin(b) => {
+                    let (b, to) = (*b, to.clone());
+                    libpandoc::Filter::func(move |doc, _| Ok(b.run(doc, &to)?))
+                }
                 Filter::Wasm(p) => libpandoc::Filter::Wasm(self.wasm[p].clone()),
                 Filter::Lua(p) => libpandoc::Filter::lua(&p.to_string_lossy()),
                 Filter::External(p, cwd) => match cwd.unwrap_or(default) {
@@ -693,6 +752,82 @@ pub(crate) fn write_options(to: &Writer) -> Value {
     options
 }
 
+/// A read's filters in two: those of the pandoc call, and the built-in ones
+/// after the last other, which [`read_document`] runs on the document the
+/// call gave. So they cost no pass through JSON, as they would inside it.
+#[cfg(any(feature = "libpandoc", feature = "webview"))]
+pub(crate) fn read_filters(from: &Reader) -> (&[Filter], &[Filter]) {
+    let other = |f: &Filter| !matches!(f, Filter::Builtin(_));
+    let n = from.filters.iter().rposition(other).map_or(0, |i| i + 1);
+    from.filters.split_at(n)
+}
+
+/// The document a read's pandoc call gave (`json`), after the filters that
+/// [`read_filters`] left for here.
+#[cfg(any(feature = "libpandoc", feature = "webview"))]
+pub(crate) fn read_document(json: &[u8], after: &[Filter]) -> Result<Document> {
+    let mut doc = panir::from_slice(json).map_err(|e| Error(e.to_string()))?;
+    for f in after {
+        if let Filter::Builtin(b) = f {
+            b.run(&mut doc, "json")?;
+        }
+    }
+    Ok(doc)
+}
+
+/// What of a write is left for its pandoc call.
+#[cfg(any(feature = "libpandoc", feature = "webview"))]
+pub(crate) struct Call<'a> {
+    /// The document, as JSON.
+    pub input: String,
+    /// The filters, each with where an external one runs by default.
+    pub filters: Vec<(&'a Filter, Cwd)>,
+    pub post: Option<fn(&mut Document)>,
+}
+
+/// The write of `doc` as `to` says, its first steps done: the built-in
+/// filters before any other, and `post` if no filter is left, run here, on
+/// the document before it goes in, not as filters inside the call: the same
+/// document, without pandoc writing it out and reading it back (on 1.4 MB
+/// of JSON, 0.16 s of a 0.73 s call in the sandbox, 0.06 s natively).
+#[cfg(any(feature = "libpandoc", feature = "webview"))]
+pub(crate) fn write_call<'a>(doc: &Document, to: &'a Writer) -> Result<Call<'a>> {
+    let mut filters =
+        (to.page_filters.iter().map(|f| (f, Cwd::Page))).chain(to.filters.iter().map(|f| (f, Cwd::Site)));
+    let (mut first, mut rest) = (vec![], vec![]);
+    for f in filters.by_ref() {
+        match f.0 {
+            Filter::Builtin(b) => first.push(*b),
+            _ => {
+                rest.push(f);
+                break;
+            }
+        }
+    }
+    rest.extend(filters);
+    let (now, post) = match rest.is_empty() {
+        true => (to.post, None),
+        false => (None, to.post),
+    };
+    let input = if first.is_empty() && now.is_none() {
+        panir::to_string(doc)
+    } else {
+        let mut doc = doc.clone();
+        for b in first {
+            b.run(&mut doc, &to.format)?;
+        }
+        if let Some(f) = now {
+            f(&mut doc);
+        }
+        panir::to_string(&doc)
+    };
+    Ok(Call {
+        input,
+        filters: rest,
+        post,
+    })
+}
+
 #[cfg(feature = "libpandoc")]
 impl Engine for Libpandoc {
     fn read(&self, source: &[u8], from: &Reader, trust: Trust) -> Result<Document> {
@@ -715,7 +850,8 @@ impl Engine for Libpandoc {
                 Ok(())
             }));
         }
-        let filters = from.filters.iter().map(|f| (f, Cwd::Site));
+        let (filters, after) = read_filters(&from);
+        let filters = filters.iter().map(|f| (f, Cwd::Site));
         let json = self.pandoc(
             options,
             source,
@@ -725,7 +861,7 @@ impl Engine for Libpandoc {
             None,
             trust,
         )?;
-        panir::from_slice(&json).map_err(|e| Error(e.to_string()))
+        read_document(&json, after)
     }
 
     fn write(&self, doc: &Document, to: &Writer, trust: Trust) -> Result<Vec<u8>> {
@@ -734,27 +870,14 @@ impl Engine for Libpandoc {
             Trust::Trusted => Cow::Borrowed(to),
         };
         let options = write_options(&to);
-        // With no filter before it, `post` runs here, on the document before
-        // it goes in, not as a filter inside the call: the same document,
-        // without pandoc writing it out and reading it back (on 1.4 MB of
-        // JSON, 0.16 s of a 0.73 s call in the sandbox, 0.06 s natively).
-        let (post, input) = match to.post {
-            Some(f) if to.page_filters.is_empty() && to.filters.is_empty() => {
-                let mut doc = doc.clone();
-                f(&mut doc);
-                (None, panir::to_string(&doc))
-            }
-            post => (post, panir::to_string(doc)),
-        };
-        let filters =
-            (to.page_filters.iter().map(|f| (f, Cwd::Page))).chain(to.filters.iter().map(|f| (f, Cwd::Site)));
+        let call = write_call(doc, &to)?;
         self.pandoc(
             options,
-            input.as_bytes(),
+            call.input.as_bytes(),
             vec![],
-            filters,
+            call.filters.into_iter(),
             to.input.as_deref(),
-            post,
+            call.post,
             trust,
         )
     }
@@ -765,10 +888,10 @@ impl Engine for Libpandoc {
 }
 
 #[cfg(all(test, feature = "libpandoc"))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn writer(filters: Vec<Filter>) -> Writer {
+    pub(crate) fn writer(filters: Vec<Filter>) -> Writer {
         Writer {
             format: "html5".into(),
             template: None,
@@ -811,5 +934,93 @@ mod tests {
             assert_eq!(engine.write(&doc, &writer(vec![]), trust).unwrap(), inside);
         }
         assert_eq!(doc.blocks.len(), 1, "the caller's document is left as it was");
+    }
+
+    pub(crate) const XREF: Filter = Filter::Builtin(Builtin::PandocXref);
+
+    /// pandoc-xref's own examples, by name.
+    pub(crate) fn examples() -> Vec<(String, Vec<u8>)> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/xref");
+        let files = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+        let pages = files.filter(|p| p.extension().is_some_and(|e| e == "md"));
+        let all: Vec<_> = pages
+            .map(|p| (p.display().to_string(), std::fs::read(&p).unwrap()))
+            .collect();
+        assert_eq!(all.len(), 9);
+        all
+    }
+
+    /// The built-in pandoc-xref makes of its examples what the program
+    /// does, in HTML and LaTeX, sections numbered or not: at the write
+    /// before the call and inside it (after a Lua filter), and at the read
+    /// after the call and inside it; in an untrusted site too.
+    #[test]
+    fn the_built_in_xref_is_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let lua = dir.path().join("identity.lua");
+        std::fs::write(&lua, "return {}\n").unwrap();
+        let lua = Filter::Lua(lua);
+        // (cargo makes it with the tests, in `examples` of a folder above theirs)
+        let program = cfg!(feature = "subprocess").then(|| {
+            let name = format!("examples/pandoc-xref{}", std::env::consts::EXE_SUFFIX);
+            let tests = std::env::current_exe().unwrap();
+            let program = tests.ancestors().map(|d| d.join(&name)).find(|p| p.is_file());
+            Filter::External(
+                program.expect("cargo build -p parasite --example pandoc-xref"),
+                None,
+            )
+        });
+        let dirs = vec![dir.path().to_path_buf()];
+        let engine = Libpandoc::new(dirs, std::iter::empty(), Programs::default()).unwrap();
+        let (trusted, untrusted) = (Trust::Trusted, Trust::Untrusted);
+        for (name, text) in examples() {
+            let doc = (engine.read(&text, &Reader::plain("markdown"), trusted)).unwrap();
+            for (to, number_sections) in [("html5", false), ("html5", true), ("latex", true)] {
+                let write = |filters, trust| {
+                    let mut w = writer(filters);
+                    (w.format, w.number_sections) = (to.into(), number_sections);
+                    String::from_utf8(engine.write(&doc, &w, trust).unwrap()).unwrap()
+                };
+                let plain = write(vec![], trusted);
+                let ours = write(vec![XREF], trusted);
+                assert_ne!(ours, plain, "{name}");
+                if let Some(p) = &program {
+                    assert_eq!(ours, write(vec![p.clone()], trusted), "{name} {to}");
+                }
+                assert_eq!(ours, write(vec![lua.clone(), XREF], trusted), "{name} {to}");
+                assert_eq!(ours, write(vec![XREF, lua.clone()], trusted), "{name} {to}");
+                assert_eq!(ours, write(vec![XREF], untrusted), "{name} {to}");
+            }
+            let read = |filters, trust| {
+                let from = Reader {
+                    filters,
+                    ..Reader::plain("markdown")
+                };
+                engine.read(&text, &from, trust).unwrap()
+            };
+            let ours = read(vec![XREF], trusted);
+            assert_ne!(ours, doc, "{name}");
+            if let Some(p) = &program {
+                assert_eq!(ours, read(vec![p.clone()], trusted), "{name}");
+            }
+            assert_eq!(ours, read(vec![XREF, lua.clone()], trusted), "{name}");
+            assert_eq!(ours, read(vec![XREF], untrusted), "{name}");
+        }
+    }
+
+    /// The caches' keys say the version that is linked.
+    #[test]
+    fn the_built_in_versions() {
+        let lock = include_str!("../../Cargo.lock").replace("\r\n", "\n");
+        let version = Builtin::PandocXref.version();
+        let [name, number, commit] = version.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("{version}");
+        };
+        let package = format!("name = \"{name}\"\nversion = \"{number}\"\n");
+        let (_, rest) = lock.split_once(&package).expect(version);
+        assert!(
+            rest.lines().next().unwrap().ends_with(&format!("#{commit}\"")),
+            "{version}"
+        );
     }
 }

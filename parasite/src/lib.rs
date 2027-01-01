@@ -462,6 +462,8 @@ pub struct Site {
     sidebar_template: Option<PathBuf>,
     /// What opening left out, and why: the first warnings of each build.
     left_out: Vec<String>,
+    /// The programs among them that the site names as filters.
+    programs_left_out: Vec<String>,
     /// Directories in the site that hold no sources (the output, the theme).
     skip: Vec<PathBuf>,
     /// The reader's settings and the site inputs, hashed.
@@ -607,6 +609,7 @@ impl Site {
 
         // the filters this build runs, and the profiles it makes
         let mut left_out = Vec::new();
+        let mut programs_left_out = Vec::new();
         let mut code = Vec::new();
         config.profiles.entry(HTML.into()).or_default();
         let read = &config.read;
@@ -618,6 +621,7 @@ impl Site {
                 trust,
                 &options.programs,
                 &mut left_out,
+                &mut programs_left_out,
                 &mut code,
             )
         };
@@ -843,7 +847,9 @@ impl Site {
             profiles,
             named,
             listing_templates,
+            warnings: left_out.clone(),
             left_out,
+            programs_left_out,
             builtin,
             config,
             root,
@@ -859,7 +865,6 @@ impl Site {
             engine,
             programs: options.programs,
             index,
-            warnings: Vec::new(),
             images,
             resizing: false,
             previews: BTreeMap::new(),
@@ -932,9 +937,18 @@ impl Site {
         Ok(entries.0)
     }
 
-    /// What the last build left out, and why: one line each.
+    /// What opening the site left out, and why, one line each; after a
+    /// build, what the build did too.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
+    }
+
+    /// The filters left out because they are programs, which this build or
+    /// this trust does not run: each `external` one's name, once, as the
+    /// config has it (`pandoc-crossref`, `filters/f.py`). Each is in
+    /// [`Site::warnings`] too, in words.
+    pub fn programs_left_out(&self) -> &[String] {
+        &self.programs_left_out
     }
 
     /// Where the pages are written.
@@ -3114,8 +3128,10 @@ impl Site {
 }
 
 /// The filters of `fs` this build runs (DESIGN, "Trust"), their files
-/// resolved; a warning for each left out, in `left_out`, and what they
-/// are, for the reads' key, in `code`.
+/// resolved; a warning for each left out, in `left_out` (and a program's
+/// name in `programs_left_out`), and what they are, for the reads' key, in
+/// `code`.
+#[allow(clippy::too_many_arguments)]
 fn runnable(
     fs: &[Filter],
     whose: &str,
@@ -3123,17 +3139,25 @@ fn runnable(
     trust: Trust,
     programs: &Programs,
     left_out: &mut Vec<String>,
+    programs_left_out: &mut Vec<String>,
     code: &mut Vec<Vec<u8>>,
 ) -> Result<Vec<Filter>> {
     let mut run = Vec::new();
     for f in fs {
-        let (Filter::Wasm(p) | Filter::Lua(p) | Filter::External(p, _)) = f;
         if let Err(why) = may_run(f, trust) {
-            left_out.push(format!("{whose}: filter `{}`: {why}: skipped", p.display()));
+            let name = f.name();
+            left_out.push(format!("{whose}: filter `{name}`: {why}: skipped"));
+            if matches!(f, Filter::External(..)) && !programs_left_out.contains(&name) {
+                programs_left_out.push(name);
+            }
             continue;
         }
         let f = match f {
-            Filter::Wasm(_) | Filter::Lua(_) => {
+            Filter::Builtin(b) => {
+                code.push(b.version().into());
+                f.clone()
+            }
+            Filter::Wasm(p) | Filter::Lua(p) => {
                 // the site's own, else the one installed under that name
                 let own = root.join(p);
                 let extension = if matches!(f, Filter::Wasm(_)) {
@@ -3154,9 +3178,9 @@ fn runnable(
                     _ => Filter::Lua(real),
                 }
             }
-            // a program by its name, on `PATH`, or by its path in the site
-            Filter::External(_, _) if p.components().count() == 1 => f.clone(),
-            Filter::External(_, cwd) => Filter::External(root.join(p), *cwd),
+            // a program by its path in the site, or by its name, on `PATH`
+            Filter::External(p, cwd) if p.components().count() != 1 => Filter::External(root.join(p), *cwd),
+            Filter::External(..) => f.clone(),
         };
         code.push(format!("{f:?}").into_bytes());
         run.push(f);

@@ -40,6 +40,8 @@ libpandoc-sys = { workspace = true, optional = true }
 # "Notebooks"); in libpandoc-rs already, and needed without it too
 pandadown.workspace = true
 panir.workspace = true
+# the filter `{ builtin = "pandoc-xref" }` (DESIGN, "Filters"): panir alone
+pandoc-xref.workspace = true
 serde = { version = "1", features = ["derive"] }
 # `raw_value`: a notebook's cells replaced where they are in its text
 serde_json = { version = "1", features = ["raw_value"] }
