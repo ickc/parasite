@@ -1267,10 +1267,10 @@ table, so every theme and writer shows it), in the div whose id is its
 `id`, else after the content. Globs are read as written (pandoc reads
 `*/*.md` in metadata as emphasis; the stars are put back). Matching is
 O(N) per listing page a build, in memory, from the records. A page's own
-`listing` is taken out of what the template sees. A page has 100 listings at
-most, a table's `fields` each counted as one, 100 galleries, 100 `tags` and
-100 `categories` (each one's page shows all of them): more is the
-page's error (5,000 listings, 20 KB of front matter, took half a minute and
+`listing` is taken out of what the template sees. In a site that is not
+trusted a page has 100 listings at most, a table's `fields` each counted as
+one, 100 galleries, 100 `tags` and 100 `categories` (each one's page shows
+all of them): more is the page's error (5,000 listings, 20 KB of front matter, took half a minute and
 2.8 GB in a site of 200 pages). A glob is matched in a time that is its length
 by the name's, however many stars it has.
 

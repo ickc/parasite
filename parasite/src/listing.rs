@@ -44,9 +44,9 @@ pub struct Listing {
     pub items: Vec<MetaValue>,
 }
 
-/// How many listings a page may have, one with `fields` counted as so many:
-/// each is of every page it names, so a front matter of 20 KB with 5,000 took
-/// half a minute in a site of 200 pages.
+/// How many listings a page of a site that is not trusted may have, one with
+/// `fields` counted as so many: each is of every page it names, so a front
+/// matter of 20 KB with 5,000 took half a minute in a site of 200 pages.
 const MOST: usize = 100;
 
 /// An error if a page's listings are more than [`MOST`].

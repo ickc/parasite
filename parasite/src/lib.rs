@@ -2124,8 +2124,10 @@ impl Site {
         // the items of the YAML files its listings name, read with it (as
         // every read), the files as included files
         let mut listings = listing::listings(doc.meta.get("listing"));
-        listing::bounded(&listings)?;
-        listing::few_tags(&doc.meta)?;
+        if self.trust == Trust::Untrusted {
+            listing::bounded(&listings)?;
+            listing::few_tags(&doc.meta)?;
+        }
         for l in &mut listings {
             let files: Vec<String> = l.yaml().map(String::from).collect();
             for f in files {
