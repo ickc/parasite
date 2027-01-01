@@ -1556,8 +1556,10 @@ library and `libpandoc.wasm`, so that the two always match and nothing else
 is installed. The binary is `bin/para`. It finds the library by a relative
 rpath (`$ORIGIN/../lib`, libpandoc-rs's `LIBPANDOC_RPATH`; Windows looks
 beside the program, where `pandoc.dll` is), and the module by its own place
-(`../share/libpandoc/libpandoc.wasm` from the directory it is in, links
-resolved), which it gives libpandoc-rs in place of the path built in;
+(`../share/libpandoc/libpandoc.wasm` from the `bin` it is in, links
+resolved; on Windows, from a conda environment's `Library\bin`, also the
+environment's `share`, where a noarch package installs; only places of the
+installation, as the module is the sandbox), which it gives libpandoc-rs in place of the path built in;
 `LIBPANDOC_WASM` still names another. The programs a site may start
 (`pixi.toml`) are not in it: they are the builder's ("Trust").
 
