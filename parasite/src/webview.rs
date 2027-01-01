@@ -167,12 +167,12 @@ impl WebView {
         post: Option<fn(&mut Document)>,
         trust: Trust,
     ) -> Result<Vec<u8>> {
-        let to = options["to"].as_str().unwrap_or_default().to_string();
+        let told = options.clone();
         for f in filters {
             let entry = match f {
                 Filter::Builtin(b) => {
-                    let (b, to) = (*b, to.clone());
-                    first.step(move |doc| b.run(doc, &to));
+                    let (b, told) = (*b, told.clone());
+                    first.step(move |doc| b.run(doc, &told));
                     continue;
                 }
                 Filter::Wasm(p) => json!({"type": "wasm", "blob": self.wasm[p]}),
@@ -243,14 +243,21 @@ impl Engine for WebView {
             });
         }
         let (filters, after) = read_filters(from);
-        let json = self.pandoc(options, source.to_vec(), first, filters.iter(), None, trust)?;
-        read_document(&json, after)
+        let json = self.pandoc(
+            options.clone(),
+            source.to_vec(),
+            first,
+            filters.iter(),
+            None,
+            trust,
+        )?;
+        read_document(&json, after, &options)
     }
 
     fn write(&self, doc: &Document, to: &Writer, trust: Trust) -> Result<Vec<u8>> {
         let to = &*to.in_wasm();
         let options = write_options(to);
-        let call = write_call(doc, to)?;
+        let call = write_call(doc, to, &options)?;
         let filters = call.filters.into_iter().map(|f| f.0);
         let input = call.input.into_bytes();
         self.pandoc(options, input, Entries::default(), filters, call.post, trust)

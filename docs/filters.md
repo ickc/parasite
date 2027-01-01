@@ -44,6 +44,11 @@ filters: [diagrams]
 They run in the order written: the read's, then the page's, then the
 output's, then citations.
 
+Every filter is told the page's `number-sections` and `top-level-division`, as a
+Lua filter of pandoc's is (`PANDOC_WRITER_OPTIONS`); an external or wasm filter
+finds them in the environment variable of that name, as JSON
+(`{"number-sections": true, …}`), which pandoc itself does not set.
+
 An external filter speaks pandoc's JSON, so any filter that works with
 `pandoc --filter` works here. `cwd` says whether it runs in the site's folder
 or the page's. A Lua filter finds its page's source as

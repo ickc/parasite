@@ -275,15 +275,18 @@ impl Builtin {
     /// commit, as `Cargo.lock` has them (`the_built_in_versions`).
     pub(crate) fn version(self) -> &'static str {
         match self {
-            Builtin::PandocXref => "pandoc-xref 0.3.0 ae24b0a3f53ca496fcd0788664669514ae6f9408",
+            Builtin::PandocXref => "pandoc-xref 0.3.1 383328dc2e4513262fb464b1f182166f1181f793",
         }
     }
 
-    /// Runs on `doc`, told what an external filter is told: the output
-    /// format's name, `to` without its extensions.
-    pub(crate) fn run(self, doc: &mut Document, to: &str) -> Result<()> {
+    /// Runs on `doc`, told what every other filter is told: the output
+    /// format's name, without its extensions, and pandoc's options for the
+    /// call (`number-sections`, `top-level-division`, the variables).
+    pub(crate) fn run(self, doc: &mut Document, options: &Value) -> Result<()> {
         let mut conversion = panir::Conversion::default();
+        let to = options["to"].as_str().unwrap_or_default();
         conversion.format = to.split(['+', '-']).next().map(String::from);
+        conversion.options = Some(options.clone());
         match self {
             Builtin::PandocXref => pandoc_xref::xref(doc, &conversion),
         }
@@ -347,6 +350,10 @@ pub struct Reader {
     pub input: Option<PathBuf>,
     /// pandoc's `--metadata-file`: its keys under the document's own.
     pub metadata_file: Option<PathBuf>,
+    /// What the page is written with (the [`Writer`]'s), for the filters:
+    /// pandoc's readers do not look at them.
+    pub number_sections: bool,
+    pub top_level_division: Option<String>,
 }
 
 impl Reader {
@@ -360,6 +367,8 @@ impl Reader {
             include: None,
             input: None,
             metadata_file: None,
+            number_sections: false,
+            top_level_division: None,
         }
     }
 }
@@ -512,12 +521,12 @@ impl Libpandoc {
             options["sandbox"] = json!({ "read": self.dirs });
         }
         let site = self.dirs[0].as_path();
-        let to = options["to"].as_str().unwrap_or_default().to_string();
+        let told = options.clone();
         for (f, default) in filters {
             run.push(match f {
                 Filter::Builtin(b) => {
-                    let (b, to) = (*b, to.clone());
-                    libpandoc::Filter::func(move |doc, _| Ok(b.run(doc, &to)?))
+                    let (b, told) = (*b, told.clone());
+                    libpandoc::Filter::func(move |doc, _| Ok(b.run(doc, &told)?))
                 }
                 Filter::Wasm(p) => libpandoc::Filter::Wasm(self.wasm[p].clone()),
                 Filter::Lua(p) => libpandoc::Filter::lua(&p.to_string_lossy()),
@@ -542,8 +551,9 @@ impl Libpandoc {
 
 /// A JSON filter: the program, run in `dir` (pandoc would run it in the
 /// working directory, which a library does not choose), given the
-/// document on its standard input and the output format as its argument;
-/// found and given its environment as `programs` says.
+/// document on its standard input, the output format as its argument and the
+/// writer's options as libpandoc gives them to the programs it runs
+/// (`PANDOC_WRITER_OPTIONS`, which pandoc has for Lua filters only); found and given its environment as `programs` says.
 #[cfg(all(feature = "subprocess", feature = "libpandoc"))]
 fn external<'a>(program: &Path, dir: &Path, programs: &Programs) -> Result<libpandoc::Filter<'a>> {
     use std::io::Write as _;
@@ -559,6 +569,9 @@ fn external<'a>(program: &Path, dir: &Path, programs: &Programs) -> Result<libpa
             }
             None => programs.command(&program),
         };
+        if let Some(w) = &conversion.writer_options {
+            command.env("PANDOC_WRITER_OPTIONS", w.to_string());
+        }
         let mut child = command
             .arg(conversion.format.as_deref().unwrap_or_default())
             .current_dir(&dir)
@@ -706,6 +719,12 @@ pub(crate) fn read_options(from: &Reader) -> Value {
     if let Some(i) = &from.input {
         options["input-name"] = json!(i);
     }
+    if from.number_sections {
+        options["number-sections"] = json!(true);
+    }
+    if let Some(d) = &from.top_level_division {
+        options["top-level-division"] = json!(d);
+    }
     options
 }
 
@@ -763,13 +782,13 @@ pub(crate) fn read_filters(from: &Reader) -> (&[Filter], &[Filter]) {
 }
 
 /// The document a read's pandoc call gave (`json`), after the filters that
-/// [`read_filters`] left for here.
+/// [`read_filters`] left for here, told the call's `options`.
 #[cfg(any(feature = "libpandoc", feature = "webview"))]
-pub(crate) fn read_document(json: &[u8], after: &[Filter]) -> Result<Document> {
+pub(crate) fn read_document(json: &[u8], after: &[Filter], options: &Value) -> Result<Document> {
     let mut doc = panir::from_slice(json).map_err(|e| Error(e.to_string()))?;
     for f in after {
         if let Filter::Builtin(b) = f {
-            b.run(&mut doc, "json")?;
+            b.run(&mut doc, options)?;
         }
     }
     Ok(doc)
@@ -790,8 +809,9 @@ pub(crate) struct Call<'a> {
 /// the document before it goes in, not as filters inside the call: the same
 /// document, without pandoc writing it out and reading it back (on 1.4 MB
 /// of JSON, 0.16 s of a 0.73 s call in the sandbox, 0.06 s natively).
+/// `options` are the call's ([`write_options`]).
 #[cfg(any(feature = "libpandoc", feature = "webview"))]
-pub(crate) fn write_call<'a>(doc: &Document, to: &'a Writer) -> Result<Call<'a>> {
+pub(crate) fn write_call<'a>(doc: &Document, to: &'a Writer, options: &Value) -> Result<Call<'a>> {
     let mut filters =
         (to.page_filters.iter().map(|f| (f, Cwd::Page))).chain(to.filters.iter().map(|f| (f, Cwd::Site)));
     let (mut first, mut rest) = (vec![], vec![]);
@@ -814,7 +834,7 @@ pub(crate) fn write_call<'a>(doc: &Document, to: &'a Writer) -> Result<Call<'a>>
     } else {
         let mut doc = doc.clone();
         for b in first {
-            b.run(&mut doc, &to.format)?;
+            b.run(&mut doc, options)?;
         }
         if let Some(f) = now {
             f(&mut doc);
@@ -853,7 +873,7 @@ impl Engine for Libpandoc {
         let (filters, after) = read_filters(&from);
         let filters = filters.iter().map(|f| (f, Cwd::Site));
         let json = self.pandoc(
-            options,
+            options.clone(),
             source,
             first,
             filters,
@@ -861,7 +881,7 @@ impl Engine for Libpandoc {
             None,
             trust,
         )?;
-        read_document(&json, after)
+        read_document(&json, after, &options)
     }
 
     fn write(&self, doc: &Document, to: &Writer, trust: Trust) -> Result<Vec<u8>> {
@@ -870,7 +890,7 @@ impl Engine for Libpandoc {
             Trust::Trusted => Cow::Borrowed(to),
         };
         let options = write_options(&to);
-        let call = write_call(doc, &to)?;
+        let call = write_call(doc, &to, &options)?;
         self.pandoc(
             options,
             call.input.as_bytes(),
@@ -991,20 +1011,23 @@ pub(crate) mod tests {
                 assert_eq!(ours, write(vec![XREF, lua.clone()], trusted), "{name} {to}");
                 assert_eq!(ours, write(vec![XREF], untrusted), "{name} {to}");
             }
-            let read = |filters, trust| {
-                let from = Reader {
-                    filters,
-                    ..Reader::plain("markdown")
+            for number_sections in [false, true] {
+                let read = |filters, trust| {
+                    let from = Reader {
+                        filters,
+                        number_sections,
+                        ..Reader::plain("markdown")
+                    };
+                    engine.read(&text, &from, trust).unwrap()
                 };
-                engine.read(&text, &from, trust).unwrap()
-            };
-            let ours = read(vec![XREF], trusted);
-            assert_ne!(ours, doc, "{name}");
-            if let Some(p) = &program {
-                assert_eq!(ours, read(vec![p.clone()], trusted), "{name}");
+                let ours = read(vec![XREF], trusted);
+                assert_ne!(ours, doc, "{name}");
+                if let Some(p) = &program {
+                    assert_eq!(ours, read(vec![p.clone()], trusted), "{name}");
+                }
+                assert_eq!(ours, read(vec![XREF, lua.clone()], trusted), "{name}");
+                assert_eq!(ours, read(vec![XREF], untrusted), "{name}");
             }
-            assert_eq!(ours, read(vec![XREF, lua.clone()], trusted), "{name}");
-            assert_eq!(ours, read(vec![XREF], untrusted), "{name}");
         }
     }
 
