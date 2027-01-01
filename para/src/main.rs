@@ -51,25 +51,36 @@ fn main() -> ExitCode {
     }
 }
 
-/// The libpandoc.wasm unpacked with this `para` (the sandbox an untrusted
-/// site builds in): `share/libpandoc/` beside the directory it is in, as a
-/// release is laid out, wherever that was unpacked. It stands for the one
-/// whose path was built in; `LIBPANDOC_WASM` still names another.
+/// The libpandoc.wasm installed with this `para` (the sandbox an untrusted
+/// site builds in): [`module_beside`] it, wherever that is. It stands for the
+/// one whose path was built in; `LIBPANDOC_WASM` still names another.
 fn give_module() {
     // (resolved: `para` started through a link to it)
     let Ok(exe) = std::env::current_exe().and_then(|e| e.canonicalize()) else {
         return;
     };
-    if let Some(module) = module_beside(&exe) {
+    if let Some(module) = module_beside(&exe, cfg!(windows)) {
         libpandoc::binding::sandboxed::give_wasm(module);
     }
 }
 
-/// The module of the release holding the program `exe`, if there is one.
-fn module_beside(exe: &Path) -> Option<PathBuf> {
-    let root = exe.parent()?.parent()?;
-    let module = root.join("share").join("libpandoc").join("libpandoc.wasm");
-    module.is_file().then_some(module)
+/// libpandoc.wasm of the installation holding the program `exe`:
+/// `share/libpandoc/` beside the `bin` it is in (a release as unpacked, a
+/// conda or pixi environment's prefix). On `windows` also, for a program in a
+/// conda environment's `Library\bin`, the environment's own `share`, where a
+/// package for every platform installs. A program in any other folder has no
+/// installation to look in: never the working directory, `PATH` or
+/// `CONDA_PREFIX`, the module being the sandbox.
+fn module_beside(exe: &Path, windows: bool) -> Option<PathBuf> {
+    let named = |dir: &Path, name: &str| dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name));
+    let bin = exe.parent().filter(|d| named(d, "bin"))?;
+    let root = bin.parent()?;
+    let environment = root.parent().filter(|_| windows && named(root, "Library"));
+    [Some(root), environment]
+        .into_iter()
+        .flatten()
+        .map(|r| r.join("share").join("libpandoc").join("libpandoc.wasm"))
+        .find(|m| m.is_file())
 }
 
 fn run(args: Vec<String>) -> Result<ExitCode, String> {
@@ -269,11 +280,24 @@ mod tests {
     fn the_module_beside_the_program() {
         let tmp = tempfile::tempdir().unwrap();
         let exe = tmp.path().join("bin").join("para");
-        assert_eq!(module_beside(&exe), None);
-        let share = tmp.path().join("share/libpandoc");
-        fs::create_dir_all(&share).unwrap();
-        fs::write(share.join("libpandoc.wasm"), "").unwrap();
-        assert_eq!(module_beside(&exe), Some(share.join("libpandoc.wasm")));
+        assert_eq!(module_beside(&exe, false), None);
+        let put = |prefix: &Path| {
+            let share = prefix.join("share").join("libpandoc");
+            fs::create_dir_all(&share).unwrap();
+            fs::write(share.join("libpandoc.wasm"), "").unwrap();
+            share.join("libpandoc.wasm")
+        };
+        let module = put(tmp.path());
+        assert_eq!(module_beside(&exe, false), Some(module.clone()));
+        // a program that is not in a `bin` has no installation
+        assert_eq!(module_beside(&tmp.path().join("tools").join("para"), false), None);
+        // a conda environment's `Library\bin` on Windows: its prefix's share
+        let library = tmp.path().join("Library").join("bin").join("para.exe");
+        assert_eq!(module_beside(&library, true), Some(module));
+        assert_eq!(module_beside(&library, false), None);
+        // and the one beside `bin` comes first
+        let beside = put(&tmp.path().join("Library"));
+        assert_eq!(module_beside(&library, true), Some(beside));
     }
 
     #[test]
