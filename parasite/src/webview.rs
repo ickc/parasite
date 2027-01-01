@@ -738,7 +738,9 @@ mod tests {
                 let filters = head["options"]["filters"].as_array().cloned();
                 let filters = filters.unwrap_or_default().into_iter().map(|f| {
                     let Some(i) = f["index"].as_u64() else {
-                        return libpandoc::Filter::Pandoc(f);
+                        // (the Lua filter, as the page's pandoc names it)
+                        let path = paths::host(f["path"].as_str().unwrap());
+                        return libpandoc::Filter::lua(path.to_str().unwrap());
                     };
                     let b = b.clone();
                     libpandoc::Filter::raw(move |doc, _| Ok(b.host(id, i as usize, doc.to_vec())?))
