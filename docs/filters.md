@@ -3,13 +3,20 @@ title: Filters
 description: pandoc filters for every page, one output, or the pages that ask.
 ---
 
-A filter is one of three kinds:
+A filter is one of four kinds:
 
 | | Runs in | Needs a [trusted](trust.md) site |
 |---|---|---|
+| `{ builtin = "pandoc-xref" }` | `para` itself | no |
 | `{ wasm = "f.wasm" }` | A WebAssembly sandbox with no files | no |
 | `{ lua = "f.lua" }` | pandoc | yes |
 | `{ external = "pandoc-crossref" }` | A program on `PATH`, or a path in the site | yes |
+
+One filter is built in, [pandoc-xref](https://ickc.github.io/pandoc-xref/): it
+numbers figures, tables, equations, listings, sections and theorems, and makes
+`@fig:curve` a link that reads "Figure 1". It is the release of pandoc-xref that
+the [changelog](https://github.com/ickc/parasite/blob/main/CHANGELOG.md) names;
+for another, install that one and name it as `external` or `wasm`.
 
 A wasm or Lua filter that is installed needs no path: `{ wasm = "pandoc-xref" }`
 is `pandoc-xref.wasm`, looked for in the site's folder, then, as pandoc does,
@@ -23,7 +30,7 @@ Say where each applies:
 filters = [{ lua = "filters/dates.lua" }]
 
 [profiles.html]                 # one output
-filters = [{ external = "pandoc-crossref" }]
+filters = [{ builtin = "pandoc-xref" }]
 
 [filters]                       # for the pages that name it
 diagrams = { external = "filters/diagrams.py", cwd = "page" }

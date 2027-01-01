@@ -3,6 +3,16 @@
 `para`'s numbered releases. Tags up to `v0.4.3` are the Python generator this
 repository held before (`pandoc-para` on PyPI), a different program.
 
+## Unreleased
+
+- pandoc-xref (0.3.0) is built in: `{ builtin = "pandoc-xref" }`, wherever a
+  filter is named, numbers figures, tables, equations, listings, sections and
+  theorems and the references to them, with nothing to install, in a site you
+  have not trusted too.
+- The library: `Site::warnings` says what opening the site left out from the
+  opening on, no longer only after a build, and `Site::programs_left_out` names
+  the programs left out that every HTML page has as filters.
+
 ## 0.6.0
 
 - The bar's last entries that are icons alone (GitHub, a feed) stand at its

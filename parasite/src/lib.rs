@@ -462,6 +462,8 @@ pub struct Site {
     sidebar_template: Option<PathBuf>,
     /// What opening left out, and why: the first warnings of each build.
     left_out: Vec<String>,
+    /// The programs among them that are filters of every HTML page.
+    programs_left_out: Vec<String>,
     /// Directories in the site that hold no sources (the output, the theme).
     skip: Vec<PathBuf>,
     /// The reader's settings and the site inputs, hashed.
@@ -671,6 +673,16 @@ impl Site {
             }
         }
         left_out.append(&mut skipped);
+        // the programs among those left out that every HTML page goes through
+        let mut programs_left_out = Vec::new();
+        for f in read.filters.iter().chain(&config.profiles[HTML].filters) {
+            if matches!(f, Filter::External(..)) && may_run(f, trust).is_err() {
+                let name = f.name();
+                if !programs_left_out.contains(&name) {
+                    programs_left_out.push(name);
+                }
+            }
+        }
         // the include step's roots: the site, and those the config names
         // (outside the site, trusted only: DESIGN, "Trust")
         let includes = config.read.include_roots.as_ref().map(|roots| {
@@ -843,7 +855,9 @@ impl Site {
             profiles,
             named,
             listing_templates,
+            warnings: left_out.clone(),
             left_out,
+            programs_left_out,
             builtin,
             config,
             root,
@@ -859,7 +873,6 @@ impl Site {
             engine,
             programs: options.programs,
             index,
-            warnings: Vec::new(),
             images,
             resizing: false,
             previews: BTreeMap::new(),
@@ -932,9 +945,21 @@ impl Site {
         Ok(entries.0)
     }
 
-    /// What the last build left out, and why: one line each.
+    /// What opening the site left out, and why, one line each; after a
+    /// build, what the build did too.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
+    }
+
+    /// The programs left out that every HTML page (what [`Site::preview`]
+    /// makes) would go through, which this build or this trust does not
+    /// run: each `external` filter of `[read]` and of the profile `html`,
+    /// by its name as the config has it (`pandoc-crossref`,
+    /// `filters/f.py`), once. Without them each page is another than the
+    /// site's. Another profile's, or one that only the pages naming it run
+    /// (`[filters]`), is in [`Site::warnings`] alone, where these are too.
+    pub fn programs_left_out(&self) -> &[String] {
+        &self.programs_left_out
     }
 
     /// Where the pages are written.
@@ -3127,13 +3152,16 @@ fn runnable(
 ) -> Result<Vec<Filter>> {
     let mut run = Vec::new();
     for f in fs {
-        let (Filter::Wasm(p) | Filter::Lua(p) | Filter::External(p, _)) = f;
         if let Err(why) = may_run(f, trust) {
-            left_out.push(format!("{whose}: filter `{}`: {why}: skipped", p.display()));
+            left_out.push(format!("{whose}: filter `{}`: {why}: skipped", f.name()));
             continue;
         }
         let f = match f {
-            Filter::Wasm(_) | Filter::Lua(_) => {
+            Filter::Builtin(b) => {
+                code.push(b.version().into());
+                f.clone()
+            }
+            Filter::Wasm(p) | Filter::Lua(p) => {
                 // the site's own, else the one installed under that name
                 let own = root.join(p);
                 let extension = if matches!(f, Filter::Wasm(_)) {
@@ -3154,9 +3182,9 @@ fn runnable(
                     _ => Filter::Lua(real),
                 }
             }
-            // a program by its name, on `PATH`, or by its path in the site
-            Filter::External(_, _) if p.components().count() == 1 => f.clone(),
-            Filter::External(_, cwd) => Filter::External(root.join(p), *cwd),
+            // a program by its path in the site, or by its name, on `PATH`
+            Filter::External(p, cwd) if p.components().count() != 1 => Filter::External(root.join(p), *cwd),
+            Filter::External(..) => f.clone(),
         };
         code.push(format!("{f:?}").into_bytes());
         run.push(f);

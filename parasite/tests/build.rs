@@ -1735,6 +1735,72 @@ fn an_installed_filter_by_its_name() {
     assert!(open("CONDA_PREFIX", env.path().into()).is_err());
 }
 
+/// The built-in filter wherever a filter is named, in an untrusted site;
+/// one that is not built in, or has a `cwd`, is an error that says so.
+#[test]
+fn a_built_in_filter() {
+    let f = Fixture::blog(1);
+    let site = f.site();
+    let figure = "![A](a.png){#fig:a}\n\nSee @fig:a.\n";
+    let post = |rest: &str| format!("---\ntitle: Two\ndate: 2001-01-01\n{rest}---\n\n{figure}");
+    let xref = "{ builtin = \"pandoc-xref\" }";
+    for (config, rest) in [
+        (format!("[read]\nfilters = [{xref}]\n"), ""),
+        (format!("[profiles.html]\nfilters = [{xref}]\n"), ""),
+        (format!("[filters]\nxref = {xref}\n"), "filters: [xref]\n"),
+    ] {
+        fs::write(site.join("parasite.toml"), format!("{BLOG}\n{config}")).unwrap();
+        fs::write(site.join("posts/c/two.md"), post(rest)).unwrap();
+        let mut s = f.open(Trust::Untrusted).unwrap();
+        s.build().unwrap();
+        assert!(warned(&s).is_empty(), "{:?}", warned(&s));
+        let page = f.out("c/two/index.html").replace('\u{a0}', " ");
+        assert!(page.contains("Figure 1:"), "{config}: {page}");
+        assert!(!page.contains("@fig:a"), "{config}: {page}");
+    }
+    let refused = |filter: &str| {
+        let config = format!("{BLOG}\n[read]\nfilters = [{filter}]\n");
+        fs::write(site.join("parasite.toml"), config).unwrap();
+        f.open(Trust::Trusted).err().unwrap().to_string()
+    };
+    let e = refused("{ builtin = \"pandoc-crossref\" }");
+    assert!(
+        e.contains("`pandoc-crossref`") && e.contains("`pandoc-xref`"),
+        "{e}"
+    );
+    let e = refused("{ builtin = \"pandoc-xref\", cwd = \"page\" }");
+    assert!(e.contains("`cwd` is an external filter's"), "{e}");
+}
+
+/// A program left out is named as data where every HTML page would go
+/// through it (`[read]`, the profile `html`), once; another profile's and
+/// one that pages ask for by name are in the warnings alone.
+#[test]
+fn the_programs_every_page_lacks() {
+    let f = Fixture::blog(1);
+    let program = "{ external = \"f.py\" }";
+    for (config, named) in [
+        (format!("[read]\nfilters = [{program}]\n"), true),
+        (format!("[profiles.html]\nfilters = [{program}]\n"), true),
+        (
+            format!("[read]\nfilters = [{program}]\n[profiles.html]\nfilters = [{program}]\n"),
+            true,
+        ),
+        (
+            format!("[profiles.other]\nwriter = \"slidy\"\nfile = \"s.html\"\nfilters = [{program}]\n"),
+            false,
+        ),
+        (format!("[filters]\nf = {program}\n"), false),
+    ] {
+        fs::write(f.site().join("parasite.toml"), format!("{BLOG}\n{config}")).unwrap();
+        let site = f.open(Trust::Untrusted).unwrap();
+        let names: &[&str] = if named { &["f.py"] } else { &[] };
+        assert_eq!(site.programs_left_out(), names, "{config}");
+        let said = warned(&site).iter().filter(|w| w.contains("`f.py`")).count();
+        assert_eq!(said, config.matches("f.py").count(), "{config}");
+    }
+}
+
 /// Profiles, content per profile, the filters of each kind under each
 /// trust, citeproc and MathJax.
 #[test]
@@ -1816,7 +1882,11 @@ tex.packages = ["physics"]
     .unwrap();
 
     let mut site = f.open(Trust::Untrusted).unwrap();
+    // what is left out is said from the opening on, and once
+    let opened = warned(&site);
+    assert_eq!(site.programs_left_out(), ["f/ext.py"]);
     site.build().unwrap();
+    assert_eq!(warned(&site), opened);
     assert_eq!(site.check().unwrap().faults, vec![]);
     let mut warnings = warned(&site);
     warnings.sort();
@@ -1895,6 +1965,7 @@ tex.packages = ["physics"]
         assert!(page.contains("read-by-Meta-two.md-1"), "{page}");
         // (the PDF profile is made: no page asks for it)
         assert!(warned(&site).is_empty(), "{:?}", warned(&site));
+        assert!(site.programs_left_out().is_empty());
         // each where its `cwd` says: the read's in the page's directory,
         // the page's own in the site's
         let config = fs::read_to_string(f.site().join("parasite.toml")).unwrap();

@@ -44,7 +44,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::engine::{
-    Document, Engine, Filter, MakeEngine, Reader, Trust, Writer, read_options, write_options,
+    Document, Engine, Filter, MakeEngine, Reader, Trust, Writer, read_document, read_filters, read_options,
+    write_call, write_options,
 };
 use crate::{Error, Result, paths};
 
@@ -84,8 +85,29 @@ pub trait Bridge: Send + Sync {
     fn blob(&self, bytes: Vec<u8>) -> String;
 }
 
-/// A step of para's own on the document (the include step's, the theme's).
-type Step<'a> = Box<dyn FnMut(&mut Document) + 'a>;
+/// A step of para's own on the document (the include step's, a built-in
+/// filter, the theme's).
+type Step<'a> = Box<dyn FnMut(&mut Document) -> Result<()> + 'a>;
+
+/// A call's filters as the page is given them, and the steps of this
+/// process they name: one after another is one entry, `host`, so that the
+/// document goes between the two once for them all.
+#[derive(Default)]
+struct Entries<'a> {
+    entries: Vec<Value>,
+    steps: Vec<Vec<Step<'a>>>,
+}
+
+impl<'a> Entries<'a> {
+    fn step(&mut self, f: impl FnMut(&mut Document) -> Result<()> + 'a) {
+        if self.entries.last().is_none_or(|e| e["type"] != "host") {
+            self.entries
+                .push(json!({"type": "host", "index": self.steps.len()}));
+            self.steps.push(vec![]);
+        }
+        self.steps.last_mut().expect("one").push(Box::new(f));
+    }
+}
 
 /// pandoc in the page that `bridge` reaches.
 pub struct WebView {
@@ -134,22 +156,25 @@ impl WebView {
         }))
     }
 
-    /// One call: `steps` are para's own, named by `entries` as `host`
-    /// entries by their index; `filters` the site's, after them; `post`
-    /// after those, citeproc last (as [`crate::Libpandoc`]).
-    #[allow(clippy::too_many_arguments)]
+    /// One call: `first` the include step's, `filters` the site's, after
+    /// it; `post` after those, citeproc last (as [`crate::Libpandoc`]).
     fn pandoc<'a>(
         &self,
         mut options: Value,
         input: Vec<u8>,
-        mut entries: Vec<Value>,
-        mut steps: Vec<Step<'a>>,
+        mut first: Entries<'a>,
         filters: impl Iterator<Item = &'a Filter>,
         post: Option<fn(&mut Document)>,
         trust: Trust,
     ) -> Result<Vec<u8>> {
+        let to = options["to"].as_str().unwrap_or_default().to_string();
         for f in filters {
-            entries.push(match f {
+            let entry = match f {
+                Filter::Builtin(b) => {
+                    let (b, to) = (*b, to.clone());
+                    first.step(move |doc| b.run(doc, &to));
+                    continue;
+                }
                 Filter::Wasm(p) => json!({"type": "wasm", "blob": self.wasm[p]}),
                 Filter::Lua(p) => json!({"type": "lua", "path": paths::guest(p)}),
                 Filter::External(p, _) => {
@@ -158,12 +183,19 @@ impl WebView {
                         p.display()
                     )));
                 }
-            });
+            };
+            first.entries.push(entry);
         }
         if let Some(f) = post {
-            entries.push(json!({"type": "host", "index": steps.len()}));
-            steps.push(Box::new(f));
+            first.step(move |doc| {
+                f(doc);
+                Ok(())
+            });
         }
+        let Entries {
+            mut entries,
+            mut steps,
+        } = first;
         if options.get("bibliography").is_some() {
             entries.push(json!({"type": "citeproc"}));
         }
@@ -172,9 +204,11 @@ impl WebView {
         }
         let roots = (trust == Trust::Untrusted).then(|| self.dirs.clone());
         let mut host = |i: usize, json: &[u8]| -> std::result::Result<Vec<u8>, String> {
-            let step = steps.get_mut(i).ok_or("no such step")?;
+            let steps = steps.get_mut(i).ok_or("no such step")?;
             let mut doc: Document = panir::from_slice(json).map_err(|e| e.to_string())?;
-            step(&mut doc);
+            for step in steps {
+                step(&mut doc).map_err(|e| e.to_string())?;
+            }
             Ok(panir::to_string(&doc).into_bytes())
         };
         self.bridge.call(
@@ -196,42 +230,30 @@ impl Engine for WebView {
     fn read(&self, source: &[u8], from: &Reader, trust: Trust) -> Result<Document> {
         let from = &*from.in_wasm();
         let options = read_options(from);
-        let mut entries = vec![];
-        let mut steps: Vec<Step<'_>> = vec![];
+        let mut first = Entries::default();
         if let Some((roots, dir)) = &from.include {
-            entries.push(json!({"type": "host", "index": 0}));
-            steps.push(Box::new(move |doc| crate::quarto::includes(doc, dir, &roots[0])));
-            entries.push(json!({"type": "panclude", "roots": roots}));
-            entries.push(json!({"type": "host", "index": 1}));
-            steps.push(Box::new(move |doc| crate::quarto::unwrap(doc, dir, &roots[0])));
+            first.step(move |doc| {
+                crate::quarto::includes(doc, dir, &roots[0]);
+                Ok(())
+            });
+            first.entries.push(json!({"type": "panclude", "roots": roots}));
+            first.step(move |doc| {
+                crate::quarto::unwrap(doc, dir, &roots[0]);
+                Ok(())
+            });
         }
-        let json = self.pandoc(
-            options,
-            source.to_vec(),
-            entries,
-            steps,
-            from.filters.iter(),
-            None,
-            trust,
-        )?;
-        panir::from_slice(&json).map_err(|e| Error(e.to_string()))
+        let (filters, after) = read_filters(from);
+        let json = self.pandoc(options, source.to_vec(), first, filters.iter(), None, trust)?;
+        read_document(&json, after)
     }
 
     fn write(&self, doc: &Document, to: &Writer, trust: Trust) -> Result<Vec<u8>> {
         let to = &*to.in_wasm();
         let options = write_options(to);
-        // `post` before the call when no filter comes before it (as
-        // Libpandoc does: the same document)
-        let (post, input) = match to.post {
-            Some(f) if to.page_filters.is_empty() && to.filters.is_empty() => {
-                let mut doc = doc.clone();
-                f(&mut doc);
-                (None, panir::to_string(&doc))
-            }
-            post => (post, panir::to_string(doc)),
-        };
-        let filters = to.page_filters.iter().chain(&to.filters);
-        self.pandoc(options, input.into_bytes(), vec![], vec![], filters, post, trust)
+        let call = write_call(doc, to)?;
+        let filters = call.filters.into_iter().map(|f| f.0);
+        let input = call.input.into_bytes();
+        self.pandoc(options, input, Entries::default(), filters, call.post, trust)
     }
 
     fn version(&self) -> String {
@@ -691,6 +713,84 @@ mod tests {
             FileAnswer::Refused,
             "the call ended"
         );
+    }
+
+    /// The built-in filter in the page's engine makes what it makes in
+    /// libpandoc's (whose output is the program's): at a write and at a
+    /// read, before the call, inside it and after it, whatever the trust;
+    /// and inside a call, what follows it here is the same step.
+    #[cfg(feature = "libpandoc")]
+    #[test]
+    fn the_built_in_filter_as_libpandoc() {
+        use crate::engine::tests::{XREF, examples, writer};
+        let secs = Duration::from_secs(20);
+        let broker = Broker::new(secs, secs);
+        // (a page whose pandoc is libpandoc here)
+        let b = broker.clone();
+        let page = move || {
+            while let Some(m) = b.next(Duration::from_secs(5)) {
+                let (head, input) = unframe(&m).unwrap();
+                let id = head["id"].as_u64().unwrap();
+                if !head["query"].is_null() {
+                    b.answer(id, frame(&json!({"ok": true}), b"\"3.15\""));
+                    continue;
+                }
+                let filters = head["options"]["filters"].as_array().cloned();
+                let filters = filters.unwrap_or_default().into_iter().map(|f| {
+                    let Some(i) = f["index"].as_u64() else {
+                        // (the Lua filter, as the page's pandoc names it)
+                        let path = paths::host(f["path"].as_str().unwrap());
+                        return libpandoc::Filter::lua(path.to_str().unwrap());
+                    };
+                    let b = b.clone();
+                    libpandoc::Filter::raw(move |doc, _| Ok(b.host(id, i as usize, doc.to_vec())?))
+                });
+                let out = libpandoc::convert_with(&head["options"], Some(input), filters.collect());
+                b.answer(id, frame(&json!({"ok": true}), &out.unwrap().bytes));
+            }
+        };
+        std::thread::spawn(page);
+        let dir = tempfile::tempdir().unwrap();
+        let lua = dir.path().join("identity.lua");
+        std::fs::write(&lua, "return {}\n").unwrap();
+        let lua = Filter::Lua(lua);
+        let dirs = vec![dir.path().to_path_buf()];
+        let native = crate::Libpandoc::new(dirs.clone(), std::iter::empty(), Default::default()).unwrap();
+        let web = WebView::new(broker, dirs, &[]).unwrap();
+        for (name, text) in examples() {
+            for (trust, filters) in [
+                (Trust::Trusted, vec![XREF]),
+                (Trust::Trusted, vec![lua.clone(), XREF]),
+                (Trust::Trusted, vec![XREF, lua.clone()]),
+                (Trust::Untrusted, vec![XREF]),
+            ] {
+                let from = Reader {
+                    filters: filters.clone(),
+                    ..Reader::plain("markdown")
+                };
+                let doc = web.read(&text, &from, trust).unwrap();
+                assert_eq!(doc, native.read(&text, &from, trust).unwrap(), "{name}");
+                let doc = web.read(&text, &Reader::plain("markdown"), trust).unwrap();
+                for to in ["html5", "latex"] {
+                    let mut w = writer(filters.clone());
+                    w.format = to.into();
+                    let ours = web.write(&doc, &w, trust).unwrap();
+                    let theirs = native.write(&doc, &w, trust).unwrap();
+                    assert_eq!(
+                        String::from_utf8_lossy(&ours),
+                        String::from_utf8_lossy(&theirs),
+                        "{name} {to}"
+                    );
+                }
+            }
+        }
+        let mut all = Entries::default();
+        all.step(|_| Ok(()));
+        all.step(|_| Ok(()));
+        all.entries.push(json!({"type": "citeproc"}));
+        all.step(|_| Ok(()));
+        let host = |i: usize| json!({"type": "host", "index": i});
+        assert_eq!(all.entries, [host(0), json!({"type": "citeproc"}), host(1)]);
     }
 
     /// A call the page takes and never answers fails at the limit, and the

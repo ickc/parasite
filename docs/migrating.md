@@ -46,5 +46,5 @@ as these spellings of Quarto's are read:
 They are there to make moving easier, and a release before 1.0 may drop any of
 them, saying what to write instead.
 
-Other cross-references (`@fig-`, `@tbl-`) need pandoc-crossref, whose spelling
-differs, and other shortcodes have no counterpart.
+Other cross-references (`@fig-`, `@tbl-`) are pandoc-xref's, which is
+[built in](filters.md) and spells them `@fig:` and `@tbl:`, and other shortcodes have no counterpart.

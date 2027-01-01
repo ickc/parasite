@@ -23,6 +23,9 @@ libpandoc-sys = { git = "https://github.com/ickc/libpandoc-rs", rev = "f0ede6a77
 # the same pandadown and panir as libpandoc-rs's
 pandadown = { git = "https://github.com/ickc/pandadown", rev = "9a510844e511952f61dc12c1175c50e5e3491f07" }
 panir = { git = "https://github.com/ickc/panir", rev = "bc3c8bfa9e43809e33b6cde6dbc8aa209dfb44cb" }
+# the built-in filter (v0.3.0), on the same panir; its version is said in
+# `Builtin::version` too, for the caches' keys
+pandoc-xref = { git = "https://github.com/ickc/pandoc-xref", rev = "ae24b0a3f53ca496fcd0788664669514ae6f9408" }
 
 # libpandoc.wasm (60 MB) compiles in about 20 s optimised, minutes not
 [profile.dev.package."*"]

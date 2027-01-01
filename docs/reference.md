@@ -91,7 +91,7 @@ keep-inputs = false         # keep the code
 display = false             # with output = "all": read displayed Markdown, HTML and LaTeX
 
 [filters]                   # for the pages that name them
-name = { lua = "f.lua" }    # e.g.; or { wasm = … }, { external = …, cwd = "site" or "page" }
+name = { lua = "f.lua" }    # e.g.; or { builtin = "pandoc-xref" }, { wasm = … }, { external = …, cwd = "site" or "page" }
 ```
 
 # Outputs
