@@ -17,7 +17,7 @@ para build --sandbox  # as untrusted, this once
 |---|---|---|
 | pandoc | In a sandbox that sees only the site and its theme | Directly |
 | Files read | Inside the site | Wherever the configuration says |
-| Filters | wasm only | wasm, Lua and programs |
+| Filters | the built-in one and wasm | also Lua and programs |
 | LaTeX, Typst | Not run | Run |
 | Where it writes | Inside the site, or where you say with `-o` | Where the configuration says |
 

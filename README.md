@@ -27,7 +27,8 @@ private: `ickc/parasite-rs#N` in a commit's message is a pull request there.
   site.
 - **Untrusted by default**: a site directory you have not trusted (`para
   trust DIR`) is built with pandoc in a directory sandbox, its reads kept
-  inside the site, only its wasm filters run and no program started.
+  inside the site, of its own filters only the wasm ones run, and no program
+  started.
 - **Many outputs from one source**: HTML pages, slidy and reveal.js decks,
   PDFs by LaTeX or Typst (trusted sites), per page or per collection.
 - **Blogs and documentation**: collections, listings by year, tags and
@@ -42,8 +43,9 @@ private: `ickc/parasite-rs#N` in a commit's message is a pull request there.
 - **Search and a post graph**: Pagefind linked in as a library, and a
   graph of the posts' links and shared sources drawn by paragraphic's
   viewer.
-- **Filters**: wasm filters, Lua filters and external JSON filters (the
-  last two for trusted sites), and citeproc.
+- **Filters**: pandoc-xref built in (numbered figures, tables, equations and
+  theorems, and references to them), wasm filters, Lua filters and external
+  JSON filters (the last two for trusted sites), and citeproc.
 - **Two built-in themes**: `para` (small, no framework, light and dark; the
   default) and `ink` (para's page in black and white), both tested for
   accessibility (WCAG 2 AA), and a site may carry its own.

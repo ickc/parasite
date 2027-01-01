@@ -74,7 +74,7 @@ can write one can write the others.
 |---|---|---|
 | pandoc | libpandoc's directory sandbox (pandoc whole in libpandoc.wasm), seeing the site and the theme, read-only | in process |
 | reads | inside the site directory only, links resolved | wherever the config says |
-| the site's filters | wasm filters only (given no directory) | also Lua filters and external JSON filters |
+| the site's filters | the built-in one, and wasm filters (given no directory) | also Lua filters and external JSON filters |
 | programs | a tool (para.site chooses it and feeds it one confined file: pdf2svg) runs; a steered program (one the site names, or one whose input can make it read other files or run commands: an external filter, LaTeX, Typst) does not, and what needs one is skipped with one warning | run |
 | the site's own templates | read, in the sandbox: their partials are confined with them | read |
 | a listing's template | read when inside the site, and given to pandoc in the sandbox (pandoc's template language: data, no code); one outside it is left out, the listing shown as a list, one warning | read |
@@ -123,9 +123,12 @@ can write one can write the others.
   program of this class" (a `Program::Tool` whenever the build has
   `subprocess`, untrusted too, run by its resolved path in an empty working
   directory; a `Program::Steered` for a trusted site only), and
-  `engine::may_run(filter, trust)` "may it run this filter" (wasm always,
-  Lua trusted, external a steered program). `Site::open` asks them once and
-  keeps only what may run, so nothing later decides again.
+  `engine::may_run(filter, trust)` "may it run this filter" (a built-in
+  one and wasm always, Lua trusted, external a steered program).
+  `Site::open` asks them once and keeps only what may run, so nothing later
+  decides again. What it left out is `Site::warnings` from then on, a line
+  each, and the programs among the filters are `Site::programs_left_out`,
+  by name, for an application that says it in its own words.
 - **Where programs are found** (`Options::programs`, a `Programs`: `path`,
   directories searched first, and `env`, variables set). Every program a
   build starts (an external filter, pdf2svg, a PDF engine) is started
@@ -228,8 +231,8 @@ Nodes, each a pure function with a key (a hash of its inputs) and a value:
 
 - **A read:** para.site's and pandoc's versions, the trust mode, the
   reader, the source's path and its bytes' hash; the reads' settings (the
-  filters this build runs, a wasm or Lua filter by its bytes, a program by
-  its name; citeproc's bibliography and style by their bytes;
+  filters this build runs, a built-in one by its version and commit, a wasm
+  or Lua filter by its bytes, a program by its name; citeproc's bibliography and style by their bytes;
   `metadata-file`'s bytes; the include roots; and every setting the read
   consults, `[read]` and `[read.ipynb]` whole, `[media]` and `[files]`).
   The index records the settings: when they differ, every source is read
@@ -749,15 +752,15 @@ read, and how many have a fault, as a build says its counts.
 
 ## Filters
 
-In order of preference: a transform built into para.site (Rust, on panir);
-a wasm filter; a Lua filter (trusted sites); an external JSON filter
+In order of preference: a transform built into para.site (Rust, on panir),
+pandoc-xref among them, the one a site asks for by name; a wasm filter; a Lua filter (trusted sites); an external JSON filter
 (trusted sites, `subprocess`; it cannot ship in an editor on iOS, so
 nothing of para.site's own depends on one). Each filter left out is one
 warning, and the rest is built.
 
 - `[read] filters` run at the read, on every profile; `[profiles.NAME]
-  filters` at that profile's render. Each is a list of `{ wasm = "f.wasm"
-  }`, `{ lua = "f.lua" }` (paths from the site's root) and `{ external =
+  filters` at that profile's render. Each is a list of `{ builtin =
+  "pandoc-xref" }`, `{ wasm = "f.wasm" }`, `{ lua = "f.lua" }` (paths from the site's root) and `{ external =
   "program" }` (a name without `/` on `PATH`, else a path in the site), run
   in that order within the one pandoc call of the read or the render.
 - **citeproc** runs at the render, after the profile's filters, when
@@ -767,6 +770,27 @@ warning, and the rest is built.
   is its style in place of the site's, an input as its bibliography is
   (`a_template_listing_and_a_page_bibliography`). So a filter that must see one profile's content alone
   (pandoc-crossref) is a profile's filter and still runs before citeproc.
+- **The built-in filter** is [pandoc-xref](https://github.com/ickc/pandoc-xref),
+  numbers and cross-references, linked in as a library at a pinned commit
+  (`Cargo.toml`). It changes the document it is given, and opens no file,
+  reads no variable and starts nothing, so every site's is run, in every
+  engine and in a build without `subprocess`
+  (`a_built_in_filter`, `the_built_in_xref_is_the_program`,
+  `the_built_in_filter_as_libpandoc`). Any other name is the config's
+  error. `{ external = "pandoc-xref" }` and `{ wasm = "pandoc-xref" }` stay
+  what they say, never replaced by it: a site may pin another version.
+  - **It is told what the program is**, the output format's name alone, so
+    that the two make the same page. A wasm or Lua filter is told the
+    writer's options too, and pandoc-xref does differ by them: with
+    `number-sections` off it numbers a theorem within a section 0.1, as
+    LaTeX would, and told nothing, 1.1.
+  - **It costs no pass through JSON of its own.** A render gives pandoc the
+    document as JSON and a read takes it from pandoc so: a built-in filter
+    before any other at a render, or after every other at a read, runs on
+    the document before or after that, as the theme's transforms do. Between
+    others it runs inside the call, sharing one pass with a wasm or an
+    external filter or the theme's transforms beside it; only with none of
+    these beside it is there a pass more.
 - **Filters a page names.** `[filters]` maps the names pages give in their
   front matter's `filters:` to filters, gated as every filter; a page's run
   before its profile's, in its order. A name `[filters]` lacks is not run,
@@ -1589,7 +1613,8 @@ filters need belongs in pandoc or libpandoc, not here. It lives mostly in
   the step), or an entry neither form, is the page's error.
 - **Cross-references to equations.** `$$…$$ {#eq-x}` numbered (`\tag{n}`
   in a span with the id) and `@eq-x` a link, "Equation n" (`[-@eq-x]`:
-  "n"). Other kinds are not built; pandoc-crossref is the program for them.
+  "n"). The other kinds are pandoc-xref's, built in, in its own spelling
+  ("Filters").
 - **Spellings in the source.** The ```` ```{mermaid} ```` fence (read as
   ```` ```mermaid ````, a line rewrite before the read); an image's
   `fig-alt`; `.panel-tabset`; the callout classes and their `appearance`,
@@ -1688,8 +1713,10 @@ Not built, or built one way, by decision; each a rule with its reason.
   style sheet following the theme, none of Quarto's layer unless a deck
   uses a piece.
 - **PDFs by both Typst and LaTeX**, each a steered program.
+- **pandoc-xref is built in, and the only filter that is**: no plugin
+  interface, and no switch to leave it out (it is SIZE of `para`).
 - **pandoc-crossref stays a program**, an external filter of trusted sites
-  (`pixi.toml`), until a port on panir replaces it.
+  (`pixi.toml`). pandoc-xref does its work on panir, in another spelling.
 - **A pandoc default is kept** unless a site asks otherwise: so pandoc's
   LaTeX reaches the engine unchanged, and LuaLaTeX in a language needs
   `selnolig` in the TeX.
