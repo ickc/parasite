@@ -275,7 +275,7 @@ impl Builtin {
     /// commit, as `Cargo.lock` has them (`the_built_in_versions`).
     pub(crate) fn version(self) -> &'static str {
         match self {
-            Builtin::PandocXref => "pandoc-xref 0.3.1 383328dc2e4513262fb464b1f182166f1181f793",
+            Builtin::PandocXref => "pandoc-xref 0.3.1 f210caea0f202d77cc191ee41576b2104837eb77",
         }
     }
 

@@ -21,6 +21,10 @@ pub(crate) const ATTRIBUTE: &str = "gallery";
 /// What is a picture, by its extension (in lower case).
 const PICTURES: [&str; 7] = ["avif", "gif", "jpeg", "jpg", "png", "svg", "webp"];
 
+/// How many galleries a page of a site that is not trusted may have: each is
+/// every picture of its folder, and a folder can be named again and again.
+const MOST: usize = 100;
+
 /// Each gallery of `doc`, read from the source `source`, filled with its
 /// folder's pictures: the folders, resolved (the page's inputs). A folder
 /// is looked for from the source's directory, then from the site's root
@@ -36,6 +40,7 @@ pub(crate) fn galleries(doc: &mut Document, source: &str, root: &Path, trust: Tr
     impl VisitMut for G<'_> {
         fn visit_block(&mut self, x: &mut Block) {
             if let Block::Div(d) = x
+                && self.error.is_none()
                 && let Some(folder) = d.attr.get(ATTRIBUTE).map(String::from)
             {
                 match self.fill(&folder) {
@@ -55,6 +60,9 @@ pub(crate) fn galleries(doc: &mut Document, source: &str, root: &Path, trust: Tr
         /// The folder named `folder`, resolved, and the list of its pictures.
         fn fill(&self, folder: &str) -> Result<(PathBuf, Block)> {
             let fail = |why: &str| Error(format!("gallery `{folder}`: {why}"));
+            if self.trust == Trust::Untrusted && self.folders.len() == MOST {
+                return Err(fail(&format!("a page has {MOST} galleries at most")));
+            }
             let written = folder.trim_end_matches('/');
             let candidates = match written.strip_prefix('/') {
                 Some(p) => vec![crate::media::normal("", p)],
@@ -189,5 +197,24 @@ mod tests {
         assert!(picture("a.JPeG") && picture("b.webp") && !picture("c.txt") && !picture("png"));
         assert_eq!(encode("a b#c.jpg"), "a%20b%23c.jpg");
         assert_eq!(crate::media::decode(&encode("é ü.png")), "é ü.png");
+    }
+
+    /// As many galleries as a page may have, and one more.
+    #[test]
+    fn galleries_are_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        fs::create_dir(root.join("g")).unwrap();
+        let read = |n: usize, trust| {
+            let div = panir::Div {
+                attr: Attr::new("", &[], &[(ATTRIBUTE, "g")]),
+                content: vec![],
+            };
+            let mut doc = Document::new(vec![Block::from(div); n]);
+            galleries(&mut doc, "a.md", &root, trust).map(|f| f.len())
+        };
+        assert_eq!(read(MOST, Trust::Untrusted).unwrap(), MOST);
+        assert!(read(MOST + 1, Trust::Untrusted).is_err());
+        assert_eq!(read(MOST + 1, Trust::Trusted).unwrap(), MOST + 1);
     }
 }

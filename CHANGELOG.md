@@ -11,10 +11,10 @@ repository held before (`pandoc-para` on PyPI), a different program.
   libpandoc.wasm in the environment's `share\libpandoc\` too.
 - libpandoc.wasm is looked for beside `para` only when the folder holding it
   is named `bin`, as in every release.
-- pandoc-xref (0.3.1) is built in: `{ builtin = "pandoc-xref" }`, wherever a
-  filter is named, numbers figures, tables, equations, listings, sections and
-  theorems and the references to them, with nothing to install, in a site you
-  have not trusted too.
+- pandoc-xref (0.3.1, and since it bounds on what a small page becomes) is built
+  in: `{ builtin = "pandoc-xref" }`, wherever a filter is named, numbers
+  figures, tables, equations, listings, sections and theorems and the references
+  to them, with nothing to install, in a site you have not trusted too.
 - Filters are told how a page's sections are numbered. One of `[read]` was told
   that they are not, whatever the page said, and an external one nothing: so
   pandoc-xref as `{ wasm = … }` in `[read]` counted theorems within sections from
@@ -23,6 +23,11 @@ repository held before (`pandoc-para` on PyPI), a different program.
 - The library: `Site::warnings` says what opening the site left out from the
   opening on, no longer only after a build, and `Site::programs_left_out` names
   the programs left out that every HTML page has as filters.
+- In a site that is not trusted, what a page of a few kilobytes can ask for is
+  bounded: it has 100 listings at most, a table's fields each counted as one,
+  100 galleries, 100 tags and 100 categories; more is the page's error.
+- A glob with many stars (`contents`, `exclude`) no longer takes a time that
+  grows with the power of their number.
 
 ## 0.6.0
 

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
 use crate::record::{Record, relative};
+use crate::{Error, Result};
 
 /// A listing, as its page's front matter asks for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +42,38 @@ pub struct Listing {
     /// `path` a link as written), read with its page: a template's only.
     #[serde(default)]
     pub items: Vec<MetaValue>,
+}
+
+/// How many listings a page of a site that is not trusted may have, one with
+/// `fields` counted as so many: each is of every page it names, so a front
+/// matter of 20 KB with 5,000 took half a minute in a site of 200 pages.
+const MOST: usize = 100;
+
+/// An error if a page's listings are more than [`MOST`].
+pub(crate) fn bounded(listings: &[Listing]) -> Result<()> {
+    let shown: usize = listings.iter().map(|l| l.fields.len().max(1)).sum();
+    match shown > MOST {
+        true => Err(Error(format!(
+            "listing: {shown} listings and fields; a page has {MOST} at most"
+        ))),
+        false => Ok(()),
+    }
+}
+
+/// An error if a page's `tags` or `categories` are more than [`MOST`]: each
+/// makes a page, which shows this one with all of them.
+pub(crate) fn few_tags(meta: &panir::Meta) -> Result<()> {
+    for key in ["tags", "categories"] {
+        if let Some(MetaValue::MetaList(l)) = meta.get(key)
+            && l.len() > MOST
+        {
+            return Err(Error(format!(
+                "{key}: {} of them; a page has {MOST} at most",
+                l.len()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The listings `meta` (a page's `listing`) asks for: `default`, `table`,
@@ -386,27 +419,40 @@ pub(crate) fn excludes(pattern: &str, rel: &str) -> bool {
 /// Whether the path's names match the glob's: `*` any characters within
 /// a name, `**` any number of names.
 fn glob(pattern: &[&str], path: &[&str]) -> bool {
-    match (pattern.split_first(), path.split_first()) {
-        (None, None) => true,
-        (Some((&"**", rest)), _) => glob(rest, path) || (!path.is_empty() && glob(pattern, &path[1..])),
-        (Some((p, rest)), Some((n, more))) => name(p, n) && glob(rest, more),
-        _ => false,
-    }
+    matches(pattern, path, |p| *p == "**", |p, n| name(p, n))
 }
 
 /// Whether a name matches a pattern with `*`.
 fn name(pattern: &str, name: &str) -> bool {
-    match pattern.split_once('*') {
-        None => pattern == name,
-        Some((head, tail)) => {
-            let Some(rest) = name.strip_prefix(head) else {
-                return false;
-            };
-            (0..=rest.len())
-                .filter(|i| rest.is_char_boundary(*i))
-                .any(|i| self::name(tail, &rest[i..]))
+    matches(pattern.as_bytes(), name.as_bytes(), |p| *p == b'*', |p, n| p == n)
+}
+
+/// Whether `text` matches `pattern`, of which a `star` is any number of
+/// anything and another item one that it `is`. At a mismatch only the last
+/// star is made longer (an earlier one need not be, as the last takes whatever
+/// it would), so the time is at most the product of the two, not a power of it.
+fn matches<T>(pattern: &[T], text: &[T], star: impl Fn(&T) -> bool, is: impl Fn(&T, &T) -> bool) -> bool {
+    let (mut p, mut t) = (0, 0);
+    // after the last star, and where what follows it was last tried
+    let mut last = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some(x) if star(x) => {
+                p += 1;
+                last = Some((p, t));
+            }
+            Some(x) if is(x, &text[t]) => {
+                p += 1;
+                t += 1;
+            }
+            _ => {
+                let Some((after, from)) = last else { return false };
+                last = Some((after, from + 1));
+                (p, t) = (after, from + 1);
+            }
         }
     }
+    pattern[p..].iter().all(star)
 }
 
 /// The beginning of a document's first paragraph (not in a list or any
@@ -532,6 +578,44 @@ mod tests {
         ));
         assert!(!excludes("materials/exercise-*.md", "materials/README.md"));
         assert!(!excludes("materials/exercise-*.md", "x/materials/exercise-a.md"));
+    }
+
+    /// Patterns whose stars could be tried in very many ways.
+    #[test]
+    fn globs_of_many_stars() {
+        let a = "a".repeat(200);
+        assert!(name("a*é*c", "a-é-é-bc") && !name("a*b*c", "a-b") && name("**", ""));
+        assert!(name(&"*a".repeat(100), &a));
+        assert!(!name(&("*a".repeat(100) + "*b"), &a));
+        let path = vec!["a"; 200];
+        let pattern = |last| [["**", "a"].repeat(50), vec!["**", last]].concat();
+        assert!(glob(&pattern("a"), &path));
+        assert!(!glob(&pattern("b"), &path));
+    }
+
+    /// As many listings as a page may have, and one more; a table's fields
+    /// count.
+    #[test]
+    fn listings_are_bounded() {
+        let listing = |fields: usize| Listing {
+            fields: vec!["title".into(); fields],
+            ..Listing::default()
+        };
+        assert!(bounded(&vec![listing(0); MOST]).is_ok());
+        assert!(bounded(&vec![listing(5); MOST / 5]).is_ok());
+        assert!(bounded(&vec![listing(0); MOST + 1]).is_err());
+        assert!(bounded(&[listing(MOST), listing(0)]).is_err());
+    }
+
+    /// As many tags as a page may have, and one more.
+    #[test]
+    fn tags_are_bounded() {
+        let meta = |n: usize| {
+            let tags = vec![MetaValue::MetaString("t".into()); n];
+            panir::Meta::from_iter([("tags".into(), MetaValue::MetaList(tags))])
+        };
+        assert!(few_tags(&meta(MOST)).is_ok());
+        assert!(few_tags(&meta(MOST + 1)).is_err());
     }
 
     /// `*/*.md` as pandoc reads it (emphasis), its stars put back.
