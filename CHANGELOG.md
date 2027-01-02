@@ -3,7 +3,7 @@
 `para`'s numbered releases. Tags up to `v0.4.3` are the Python generator this
 repository held before (`pandoc-para` on PyPI), a different program.
 
-## Unreleased
+## 0.7.0
 
 - A row's head (`th` in a table's body) has the line of its row in the themes
   ink and para.
@@ -11,8 +11,7 @@ repository held before (`pandoc-para` on PyPI), a different program.
   libpandoc.wasm in the environment's `share\libpandoc\` too.
 - libpandoc.wasm is looked for beside `para` only when the folder holding it
   is named `bin`, as in every release.
-- pandoc-xref (0.3.1, and since it bounds on what a small page becomes) is built
-  in: `{ builtin = "pandoc-xref" }`, wherever a filter is named, numbers
+- pandoc-xref 0.4.0 is built in: `{ builtin = "pandoc-xref" }`, wherever a filter is named, numbers
   figures, tables, equations, listings, sections and theorems and the references
   to them, with nothing to install, in a site you have not trusted too.
 - Filters are told how a page's sections are numbered. One of `[read]` was told

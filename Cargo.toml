@@ -3,7 +3,7 @@ resolver = "3"
 members = ["parasite", "para"]
 
 [workspace.package]
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 # libpandoc-rs's (wasmtime's minimum)
 rust-version = "1.97"
@@ -25,7 +25,7 @@ pandadown = { git = "https://github.com/ickc/pandadown", rev = "9a510844e511952f
 panir = { git = "https://github.com/ickc/panir", rev = "bc3c8bfa9e43809e33b6cde6dbc8aa209dfb44cb" }
 # the built-in filter (v0.3.0), on the same panir; its version is said in
 # `Builtin::version` too, for the caches' keys
-pandoc-xref = { git = "https://github.com/ickc/pandoc-xref", rev = "f210caea0f202d77cc191ee41576b2104837eb77" }
+pandoc-xref = { git = "https://github.com/ickc/pandoc-xref", rev = "8e76550bdad0f81a71fd7282bd265252bae34eef" }
 
 # libpandoc.wasm (60 MB) compiles in about 20 s optimised, minutes not
 [profile.dev.package."*"]
