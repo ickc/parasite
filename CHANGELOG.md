@@ -3,7 +3,7 @@
 `para`'s numbered releases. Tags up to `v0.4.3` are the Python generator this
 repository held before (`pandoc-para` on PyPI), a different program.
 
-## Unreleased
+## 0.7.1
 
 - libpandoc v0.2.0: what the files a page includes may add to it is bounded
   (20 MB in all, a notebook's images not counted), in a site that is not trusted
