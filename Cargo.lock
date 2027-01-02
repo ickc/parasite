@@ -2036,7 +2036,7 @@ dependencies = [
 
 [[package]]
 name = "para"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "dirs",
  "libpandoc",
@@ -2049,7 +2049,7 @@ dependencies = [
 
 [[package]]
 name = "parasite"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "base64 0.22.1",
  "blake3",
