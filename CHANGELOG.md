@@ -3,6 +3,15 @@
 `para`'s numbered releases. Tags up to `v0.4.3` are the Python generator this
 repository held before (`pandoc-para` on PyPI), a different program.
 
+## Unreleased
+
+- libpandoc v0.2.0: what the files a page includes may add to it is bounded
+  (20 MB in all, a notebook's images not counted), in a site that is not trusted
+  too; a file included with `encoding="GBK"`, or another name the system knows,
+  is read in it; and a filter is told the names of the files as the `pandoc`
+  command tells it.
+- pandadown's fix of a page that stopped the build, with `wrap: auto`.
+
 ## 0.7.0
 
 - A row's head (`th` in a table's body) has the line of its row in the themes
