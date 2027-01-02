@@ -74,7 +74,7 @@ installer takes the one for the system's C library:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ickc/parasite/main/scripts/install | sh -s -- ~/.local/opt/para
-~/.local/opt/para/bin/para --version     # para 0.6.0 (the commit it was built from)
+~/.local/opt/para/bin/para --version     # para 0.7.0 (the commit it was built from)
 ```
 
 `scripts/install [DIR [RELEASE]]` downloads the release's tarball for the
@@ -122,7 +122,7 @@ may change what a site says or how it looks (`CHANGELOG.md`), so a site can
 pin one, by fetching the installer at its tag and naming it:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ickc/parasite/v0.6.0/scripts/install | sh -s -- ~/.local/opt/para v0.6.0
+curl -fsSL https://raw.githubusercontent.com/ickc/parasite/v0.7.0/scripts/install | sh -s -- ~/.local/opt/para v0.7.0
 ```
 
 `continuous` is the newest build of `main`, replaced on every push once CI has
